@@ -471,6 +471,16 @@ async function renderExecutiveOverview(teacher) {
     getExecutiveOverviewStats().catch(() => ({ teacherCount: 0, studentCount: 0, classRows: [], subjectRows: [] })),
     getSystemConfig().catch(() => ({})),
   ])
+  const executiveYear = Number(cfg.academicYear) || null
+  const executiveSemester = Number(cfg.semester) || null
+  let executiveWorkCalendar = null
+  if (executiveYear && executiveSemester) {
+    try {
+      executiveWorkCalendar = await getWorkCalendarEvents(executiveYear, executiveSemester)
+    } catch {
+      executiveWorkCalendar = null
+    }
+  }
   const subjectById = Object.fromEntries(stats.subjectRows.map(s => [s.id, s]))
 
   // จัดหมวดคอร์ส (ห้องเรียนที่เปิดจริง) ตามวิชาที่ผูกอยู่
@@ -542,12 +552,12 @@ async function renderExecutiveOverview(teacher) {
 
   // ไอคอนลัด "ระบบอื่นๆ" — ประกาศ/ปฏิทินปฏิบัติงาน (ทุกบัญชีเข้าได้เสมอ) + สภา/TERANGGANU/แก้ค้างเก่า
   // (ใช้ window._teacherOverviewSystems ที่ _applyRoleMenus คำนวณสิทธิ์ไว้แล้ว ไม่ query ซ้ำ)
-  const sidebarTileColors = { council: ['#B7ECDB', '#3F9C7E'], terangganu: ['#F6D6F0', '#D68AC7'], regrade: ['#E5E1DA', '#B3A990'] }
+  const sidebarTileColors = { council: ['#B7ECDB', '#3F9C7E'], terangganu: ['#F6D6F0', '#D68AC7'], 'asr-prayer': ['#CDEEDB', '#48A77E'], regrade: ['#E5E1DA', '#B3A990'] }
   const execSystemTiles = [
     { key: 'announcements', emoji: '📢', label: 'ประกาศ', from: '#CDD3F8', to: '#8F9AE8', onclick: `window._navTo('announcements-view')` },
     { key: 'work-calendar', emoji: '📅', label: 'ปฏิทิน<br>ปฏิบัติงาน', from: '#FCE7A8', to: '#E3B657', onclick: `window._navTo('work-calendar-view')` },
     ...(window._teacherOverviewSystems || [])
-      .filter(s => s.show && ['council', 'terangganu'].includes(s.key))
+      .filter(s => s.show && ['council', 'terangganu', 'asr-prayer'].includes(s.key))
       .map(s => {
         const [from, to] = sidebarTileColors[s.key] || ['#E4E4E7', '#9C9CA3']
         return { key: s.key, id: s.id, emoji: s.emoji, label: s.label, from, to, badge: s.badge, onclick: s.href ? `window.location.href='${s.href}'` : `window._navTo('${s.nav}')` }
@@ -576,36 +586,65 @@ async function renderExecutiveOverview(teacher) {
   ]
   const monitorLinksHtml = MONITOR_LINKS.map(m => `
     <a href="${m.href}" target="_blank" rel="noopener"
-      class="flex items-center gap-2.5 bg-white rounded-xl border border-gray-200 shadow-sm p-3 hover:shadow-md hover:border-slate-300 transition">
-      <span class="text-lg flex-shrink-0">${m.icon}</span>
-      <span class="text-xs font-semibold text-gray-600 leading-tight">${m.label}</span>
+      class="flex items-center gap-3 bg-white rounded-xl border border-gray-200 shadow-sm p-3 hover:shadow-md hover:border-slate-300 transition min-h-16">
+      <span class="w-9 h-9 rounded-xl bg-slate-50 flex items-center justify-center text-lg flex-shrink-0">${m.icon}</span>
+      <span class="text-sm font-semibold text-gray-700 leading-tight">${m.label}</span>
     </a>`).join('')
 
-  setContent(`<div class="animate-fade max-w-2xl">
-    <div class="mb-4 bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-      <p class="text-lg font-bold text-gray-800">👔 ${_htmlEsc(teacher?.full_name ?? 'ผู้บริหาร')}</p>
-    </div>
+  const termLabel = executiveYear && executiveSemester
+    ? `ปีการศึกษา ${executiveYear} · ภาคเรียนที่ ${executiveSemester}`
+    : 'ยังไม่ได้กำหนดภาคเรียนปัจจุบัน'
+  const calendarContent = executiveWorkCalendar === null
+    ? `<p class="text-sm text-amber-700 bg-amber-50 rounded-xl p-3">โหลดปฏิทินปฏิบัติงานไม่สำเร็จ หรือยังไม่ได้กำหนดภาคเรียน</p>`
+    : _renderWorkCalendarUpcoming(executiveWorkCalendar, cfg.semester_start)
+      || `<p class="text-sm text-gray-500 bg-gray-50 rounded-xl p-3">ไม่มีรายการใกล้ถึงกำหนดใน 14 วัน</p>`
 
-    ${regradeCtaHtml ? `<div class="mb-4">${regradeCtaHtml}</div>` : ''}
-
-    <div class="grid grid-cols-2 gap-3 mb-1" id="exec-stat-cards">
-      ${renderStatCards()}
-    </div>
-    <div id="exec-stat-detail">${renderStatDetail()}</div>
-
-    <div class="mt-5 mb-1 md:hidden">
-      <h4 class="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-2 px-0.5">ระบบอื่น ๆ</h4>
-      <div class="flex gap-3 overflow-x-auto pb-1" id="exec-icon-grid">
-        ${execIconGridHtml}
+  setContent(`<div class="animate-fade max-w-6xl mx-auto space-y-6">
+    <div class="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-emerald-50 shadow-sm p-5 md:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p class="text-xs font-bold tracking-wide text-indigo-500">ภาพรวมสำหรับผู้บริหาร</p>
+          <h2 class="mt-1 text-xl md:text-2xl font-extrabold text-gray-800">👔 ${_htmlEsc(teacher?.full_name ?? 'ผู้บริหาร')}</h2>
+        </div>
+        <span class="rounded-full border border-white bg-white/80 px-3 py-1.5 text-xs font-semibold text-gray-600 shadow-sm">${termLabel}</span>
       </div>
     </div>
 
-    <div class="mt-5">
-      <h4 class="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-2 px-0.5">🖥️ จอมอนิเตอร์</h4>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+    <section aria-labelledby="exec-stats-heading">
+      <div class="mb-3 flex items-end justify-between gap-3">
+        <div><h3 id="exec-stats-heading" class="text-base font-extrabold text-gray-800">ตัวเลขภาพรวม</h3><p class="text-xs text-gray-500 mt-0.5">ข้อมูลปัจจุบันของครู นักเรียน และการเปิดสอน</p></div>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="exec-stat-cards">
+      ${renderStatCards()}
+      </div>
+      <div id="exec-stat-detail">${renderStatDetail()}</div>
+    </section>
+
+    <section aria-labelledby="exec-followup-heading" class="grid lg:grid-cols-2 gap-4">
+      <div class="rounded-2xl border border-gray-200 bg-white shadow-sm p-4 md:p-5">
+        <h3 id="exec-followup-heading" class="text-base font-extrabold text-gray-800">สิ่งที่ต้องติดตาม</h3>
+        <p class="text-xs text-gray-500 mt-0.5 mb-3">กำหนดการใกล้ถึงและงานที่เปิดให้ดำเนินการ</p>
+        ${regradeCtaHtml ? `<div class="mb-3">${regradeCtaHtml}</div>` : ''}
+        ${calendarContent}
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white shadow-sm p-4 md:p-5">
+        <h3 class="text-base font-extrabold text-gray-800">ทางลัดระบบ</h3>
+        <p class="text-xs text-gray-500 mt-0.5 mb-4">แสดงเฉพาะระบบที่บัญชีนี้มีสิทธิ์เข้าใช้งาน</p>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 gap-y-4 justify-items-center" id="exec-icon-grid">
+          ${execIconGridHtml}
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="exec-monitors-heading">
+      <div class="mb-3">
+        <h3 id="exec-monitors-heading" class="text-base font-extrabold text-gray-800">🖥️ จอมอนิเตอร์</h3>
+        <p class="text-xs text-gray-500 mt-0.5">หน้าติดตามข้อมูลแบบเรียลไทม์และรายงาน</p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
         ${monitorLinksHtml}
       </div>
-    </div>
+    </section>
   </div>`)
   startRegradeMenuCountdowns()
 

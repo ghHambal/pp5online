@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1161'
+import { APP_VERSION } from './version.js?v=10.22.1162'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1162': [
+    'ปรับภาพรวมผู้บริหารให้เห็นตัวเลขสำคัญ งานใกล้ถึง ทางลัดระบบ และจอมอนิเตอร์ในหน้าเดียว พร้อมเพิ่มทางลัดติดตามละหมาดอัศรี',
+  ],
   '10.22.1161': [
     'ปรับป๊อบอัพเมนูที่ใช้บ่อยให้เปิดจากมุมขวาบนและขยายเป็นแผงเมนูด้านขวา',
   ],
