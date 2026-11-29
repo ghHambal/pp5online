@@ -22,7 +22,7 @@ import { getMyTeacherProfile, getMySubjects, getMyClasses, getMasterSubjects,
 import { promptpayQRDataURL } from './promptpay.js'
 import { COPY_TEMPLATE_CONFIG, getCopyTemplateId } from './sync.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1162'
+import { APP_VERSION } from './version.js?v=10.22.1163'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { initInstallPrompt } from './install-prompt.js'
@@ -3266,6 +3266,29 @@ function _teacherHasPrayerScannerPermission(cfg, profileRole = null) {
     profileRole === 'admin'
 }
 
+function _teacherAsrScanRound(access, now = new Date()) {
+  const settings = access?.settings
+  const assignments = Array.isArray(access?.assignments) ? access.assignments : []
+  if (!settings || !assignments.length) return null
+
+  const timeNow = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(now)
+  const inWindow = (start, end) => {
+    const from = String(start ?? '').slice(0, 8)
+    const to = String(end ?? '').slice(0, 8)
+    return /^\d{2}:\d{2}:\d{2}$/.test(from) && /^\d{2}:\d{2}:\d{2}$/.test(to) && timeNow >= from && timeNow < to
+  }
+
+  if (inWindow(settings.commuter_scan_start, settings.commuter_scan_end)) {
+    return assignments.some(row => row.role === 'color_scanner' && row.scope_type === 'color') ? 'commuter' : null
+  }
+  if (inWindow(settings.dorm_scan_start, settings.dorm_scan_end)) {
+    return assignments.some(row => row.role === 'dorm_scanner' && row.scope_type === 'dorm') ? 'dorm' : null
+  }
+  return null
+}
+
 async function _openTeacherScanLauncher() {
   if (!_teacher) return
   document.getElementById('teacher-scan-launcher')?.remove()
@@ -3302,7 +3325,7 @@ async function _openTeacherScanLauncher() {
   modal.querySelector('#scan-launcher-close')?.addEventListener('click', close)
 
   const body = modal.querySelector('#scan-launcher-body')
-  const [cfg, profileRes] = await Promise.all([
+  const [cfg, profileRes, asrAccessRes] = await Promise.all([
     getSystemConfig().catch(() => ({})),
     (async () => {
       try {
@@ -3311,7 +3334,13 @@ async function _openTeacherScanLauncher() {
         return { data: null }
       }
     })(),
+    Promise.resolve(supabase.rpc('asr_prayer_my_access')).catch(() => ({ data: null })),
   ])
+  if (_teacherAsrScanRound(asrAccessRes?.data)) {
+    close()
+    navigate('asr-prayer')
+    return
+  }
   const canPrayerScan = _teacherHasPrayerScannerPermission(cfg, profileRes?.data?.role ?? null)
   const cardBaseCls = 'group w-full text-left rounded-3xl border p-4 flex gap-3 items-start hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] transition shadow-[0_14px_30px_rgba(15,23,42,0.12)]'
   const scanCard = {
