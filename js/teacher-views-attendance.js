@@ -11,6 +11,7 @@ import {
   getStudentsByRoom, getStudentsByReligionRoom,
   createLeavePermission, closeLeavePermission,
   getActiveLeavePermissionsForClass, getClassLeaveHistory,
+  getPendingStudentRoomLeaveRequests, reviewStudentRoomLeaveRequest,
   getLeaveMaxActiveForClass, updateLeaveMaxActiveForClass,
   getLeaveMaxPerStudentWeekForClass, updateLeaveMaxPerStudentWeekForClass,
   getMyClasses, getClassSessionDOWs,
@@ -56,14 +57,16 @@ export async function renderAttendanceGrid(teacher, classData) {
     const curYear  = cfg.academicYear ?? cfg.academic_year ?? new Date().getFullYear() + 543
     const curSem   = cfg.semester ?? 1
     const srcClassId = classData.source_class_id ?? null
-    const [students, attRows, holidays, dowPattern, activeLeaves, classLeaves] = await Promise.all([
+    const [students, attRows, holidays, dowPattern, activeLeaves, classLeaves, pendingRoomLeaveRequests] = await Promise.all([
       getClassStudents(classData.id),
       getClassAttendanceAll(srcClassId ?? classData.id),   // source ถ้ามี
       getSchoolHolidays(curYear, curSem),
       getClassSessionDOWs(classData.id).catch(() => []),
       getActiveLeavePermissionsForClass(classData.id).catch(() => []),
       getClassLeaveHistory(classData.id, { week: 'current' }).catch(() => []),
+      getPendingStudentRoomLeaveRequests([classData.id]).catch(() => []),
     ])
+    const pendingRoomLeaveCount = pendingRoomLeaveRequests.length
     let leaveMaxActive = await getLeaveMaxActiveForClass(classData.id).catch(() => 3)
     let leaveMaxPerWeek = await getLeaveMaxPerStudentWeekForClass(classData.id).catch(() => 2)
     const isACDMVOC = ms?.subject_group === 'ACDMVOC'
@@ -170,7 +173,7 @@ export async function renderAttendanceGrid(teacher, classData) {
           <button id="btn-leave-quota"
             class="px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-100 rounded-lg font-semibold
                    hover:bg-amber-100 transition flex items-center gap-1">
-            🚪 <span class="hidden sm:inline">โควต้า</span> <span id="leave-quota-label">${Object.keys(activeLeaveMap).length}/${leaveMaxActive}</span>
+            🚪 <span class="hidden sm:inline">โควต้า</span> <span id="leave-quota-label">${Object.keys(activeLeaveMap).length + pendingRoomLeaveCount}/${leaveMaxActive}</span>
           </button>
           <button id="btn-att-import-studentcare-bulk"
             class="px-3 py-1.5 bg-indigo-600 text-white rounded-lg font-medium
@@ -604,12 +607,12 @@ export async function renderAttendanceGrid(teacher, classData) {
       
       // จำกัดการออกห้องพร้อมกันตามโควต้าของห้องเรียนนี้
       const activeOutCount = Object.keys(activeLeaveMap).length
-      if (activeOutCount >= leaveMaxActive) {
-        showToast(`ไม่อนุญาตให้ออกนอกห้องเพิ่ม เนื่องจากมีนักเรียนอยู่นอกห้องครบโควต้า ${leaveMaxActive} คนแล้ว`, 'warning')
+      if (activeOutCount + pendingRoomLeaveCount >= leaveMaxActive) {
+        showToast(`โควต้า ${leaveMaxActive} คนถูกใช้งานหรือจองคิวครบแล้ว`, 'warning')
         return
       }
       
-      _openLeaveRequestModal(teacher, classData, sid, name, img, activeLeaveMap, leaveMaxActive, () => renderAttendanceGrid(teacher, classData))
+      _openLeaveRequestModal(teacher, classData, sid, name, img, activeLeaveMap, leaveMaxActive, () => renderAttendanceGrid(teacher, classData), null, pendingRoomLeaveCount)
     })
 
     // คลิกป้ายเพื่อส่งกลับห้อง
@@ -902,7 +905,7 @@ function _openBulkCheckAllModal({ students, sessions, attMap, holidaySet, saveCl
   recompute()
 }
 
-export function _openLeaveRequestModal(teacher, classData, studentId, studentName, studentImg, activeLeaveMap, leaveMaxActive, onSave) {
+export function _openLeaveRequestModal(teacher, classData, studentId, studentName, studentImg, activeLeaveMap, leaveMaxActive, onSave, queuedRequest = null, pendingCount = 0) {
   const existing = document.getElementById('leave-request-modal')
   if (existing) existing.remove()
   
@@ -922,8 +925,8 @@ export function _openLeaveRequestModal(teacher, classData, studentId, studentNam
         <button id="btn-leave-close" class="text-gray-400 hover:text-gray-700 text-lg">✕</button>
       </div>
       <div class="rounded-2xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-800 flex items-center justify-between gap-3">
-        <span class="font-semibold">โควต้านอกห้องตอนนี้</span>
-        <span class="font-extrabold">${Object.keys(activeLeaveMap).length}/${leaveMaxActive} คน</span>
+        <span class="font-semibold">${queuedRequest ? 'คำขอนี้จองคิวไว้แล้ว' : 'โควต้านอกห้องตอนนี้'}</span>
+        <span class="font-extrabold">ออก ${Object.keys(activeLeaveMap).length} · รอ ${pendingCount}/${leaveMaxActive} คน</span>
       </div>
       
       <!-- ข้อมูลและรูปนักเรียน -->
@@ -974,9 +977,12 @@ export function _openLeaveRequestModal(teacher, classData, studentId, studentNam
         </div>
       </div>
       
+      <div class="${queuedRequest ? 'grid grid-cols-2 gap-2' : ''}">
+      ${queuedRequest ? '<button id="btn-leave-reject" type="button" class="w-full py-3 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold rounded-xl transition-all">ปฏิเสธคำขอ</button>' : ''}
       <button id="btn-leave-submit" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition-all">
         🚪 อนุมัติให้ออกนอกห้อง
       </button>
+      </div>
     </div>
   `
   document.body.appendChild(modal)
@@ -1055,7 +1061,11 @@ export function _openLeaveRequestModal(teacher, classData, studentId, studentNam
       submitBtn.disabled = true
       submitBtn.textContent = 'กำลังบันทึก...'
       submitBtn.classList.add('opacity-70', 'cursor-not-allowed')
-      await createLeavePermission(studentId, classData.id, teacher.id, reasonText, durationVal, leaveMaxActive)
+      if (queuedRequest) {
+        await reviewStudentRoomLeaveRequest(queuedRequest.id, 'approved', reasonText, durationVal, teacher.id)
+      } else {
+        await createLeavePermission(studentId, classData.id, teacher.id, reasonText, durationVal, leaveMaxActive)
+      }
       modal.remove()
       onSave()
       showSuccessModal({
@@ -1070,6 +1080,45 @@ export function _openLeaveRequestModal(teacher, classData, studentId, studentNam
       submitBtn.classList.remove('opacity-70', 'cursor-not-allowed')
     }
   })
+
+  modal.querySelector('#btn-leave-reject')?.addEventListener('click', async event => {
+    const button = event.currentTarget
+    if (button.disabled) return
+    button.disabled = true
+    button.textContent = 'กำลังบันทึก...'
+    try {
+      await reviewStudentRoomLeaveRequest(queuedRequest.id, 'rejected', null, null, teacher.id)
+      modal.remove()
+      onSave()
+      showToast(`ปฏิเสธคำขอของ ${studentName} แล้ว คืนโควต้าให้คิวเรียบร้อย`, 'success')
+    } catch (error) {
+      showToast(`บันทึกไม่สำเร็จ: ${getFriendlyErrorMessage(error)}`, 'error')
+      button.disabled = false
+      button.textContent = 'ปฏิเสธคำขอ'
+    }
+  })
+}
+
+export async function openQueuedStudentRoomLeaveRequest(teacher, classData, request, onDone = () => {}) {
+  const [activeRows, pendingRows, leaveMaxActive] = await Promise.all([
+    getActiveLeavePermissionsForClass(classData.id),
+    getPendingStudentRoomLeaveRequests([classData.id]),
+    getLeaveMaxActiveForClass(classData.id),
+  ])
+  const activeLeaveMap = Object.fromEntries(activeRows.map(row => [row.student_id, row]))
+  const student = request.students ?? {}
+  _openLeaveRequestModal(
+    teacher,
+    classData,
+    Number(request.student_id),
+    student.full_name || 'นักเรียน',
+    student.image_url || '',
+    activeLeaveMap,
+    leaveMaxActive,
+    onDone,
+    request,
+    pendingRows.length,
+  )
 }
 
 // ─── Attendance Statistics ────────────────────────────────────────────────────

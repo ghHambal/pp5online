@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1163'
+import { APP_VERSION } from './version.js?v=10.22.1164'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1164': [
+    'เพิ่มคำขอออกจากห้องจากหน้าโปรไฟล์นักเรียน พร้อมจองโควต้าตามลำดับคิว และแจ้งเตือนครูผู้สอนในระบบ',
+  ],
   '10.22.1163': [
     'มอบสิทธิ์สแกนอัศรีทุกหอให้ครูหอ 3 คน เพิ่มสิทธิ์สแกนนักเรียนไปกลับและนักเรียนหอพักให้รหัส 1087 และเปิดหน้าสแกนอัศรีจากปุ่มกล้องตามช่วงเวลา',
   ],

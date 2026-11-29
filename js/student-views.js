@@ -14,6 +14,8 @@ import {
   getMonthlyManualPrayerEntryCount,
   getStudentClassroomRole,
   getMyActiveLeavePermission, getMyLeaveHistory,
+  getStudentRoomLeaveCapacity, getMyPendingRoomLeaveRequests,
+  submitMyRoomLeaveRequest, cancelMyRoomLeaveRequest,
   updateStudentEmail, getMyClassAssignments, getMyAllAssignments, submitAssignment, getClassSyllabus,
   requestSubjectGroupChange, getMySubjectGroupRequests,
 } from './student-api.js'
@@ -28,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1163'
+import { APP_VERSION } from './version.js?v=10.22.1164'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3694,9 +3696,10 @@ async function _loadMyLeaveModalData(student, modal) {
   let activeTab = 'permit'
 
   try {
-    const [active, history] = await Promise.all([
+    const [active, history, pendingRequests] = await Promise.all([
       getMyActiveLeavePermission(student.id),
       getMyLeaveHistory(student.id),
+      getMyPendingRoomLeaveRequests(student.id),
     ])
 
     const violationCount = history.filter(h => h.status === 'overdue').length
@@ -3705,6 +3708,14 @@ async function _loadMyLeaveModalData(student, modal) {
 
     const renderPermitTab = () => {
       let activeHtml = ''
+      const pendingHtml = pendingRequests.map(request => {
+        const subject = request.classes?.master_subjects?.subject_name || request.classes?.class_name || 'ห้องเรียน'
+        return `<div class="flex items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-indigo-50 p-3">
+          <div class="min-w-0"><p class="text-xs font-bold text-indigo-800">🕒 รอครูอนุมัติ · ${_esc(subject)}</p>
+            <p class="mt-1 text-[11px] text-indigo-600">คำขอจองโควต้าไว้แล้ว ระบบเรียงคิวตามเวลาที่ส่ง</p></div>
+          <button type="button" data-cancel-pending-room-leave="${_esc(request.id)}" class="shrink-0 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100">ยกเลิกคิว</button>
+        </div>`
+      }).join('')
       if (active) {
         const subjectName = active.classes?.master_subjects?.subject_name || active.classes?.class_name || '—'
         activeHtml = `
@@ -3730,12 +3741,17 @@ async function _loadMyLeaveModalData(student, modal) {
             <p class="text-sm font-extrabold ${tier.badgeText} mt-0.5">${violationCount}/3 ครั้ง</p>
           </div>
         </div>
+        ${pendingHtml}
         ${activeHtml}
         <div class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 leading-relaxed">
           ⚠️ <strong>ข้อควรระวัง:</strong> เมื่อได้รับอนุญาตออกนอกห้องแล้ว นักเรียนต้อง<strong>กลับเข้าห้องให้ทันเวลาที่กำหนดทุกครั้ง</strong>
           หากไม่กลับเข้าห้อง หรือกลับไม่ทันเวลา สะสมครบ <strong>3 ครั้ง</strong> จะถูก<strong>ระงับสิทธิ์การขออนุญาตออกนอกห้อง</strong>
           และระบบจะ<strong>หักคะแนนความประพฤติ</strong>ในระบบดูแลนักเรียน
         </div>
+        <button type="button" id="btn-student-room-leave-request" ${active ? 'disabled' : ''}
+          class="w-full rounded-2xl px-4 py-3 text-sm font-bold text-white shadow-sm transition ${active ? 'bg-gray-300 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99]'}">
+          📝 ขออนุญาตออกจากห้อง
+        </button>
       `
     }
 
@@ -3800,6 +3816,22 @@ async function _loadMyLeaveModalData(student, modal) {
         updateTimer()
         modal._leaveTimer = setInterval(updateTimer, 1000)
       }
+      body.querySelector('#btn-student-room-leave-request')?.addEventListener('click', () => {
+        _openStudentRoomLeaveRequestModal(student, modal)
+      })
+      body.querySelectorAll('[data-cancel-pending-room-leave]').forEach(button => button.addEventListener('click', async () => {
+        button.disabled = true
+        try {
+          await cancelMyRoomLeaveRequest(button.dataset.cancelPendingRoomLeave)
+          showToast('ยกเลิกคำขอแล้ว คืนโควต้าให้คิวเรียบร้อย', 'success')
+          if (modal._leaveTimer) clearInterval(modal._leaveTimer)
+          modal.remove()
+          _openMyLeaveModal(student)
+        } catch (error) {
+          button.disabled = false
+          showToast(getFriendlyErrorMessage(error) || 'ยกเลิกคำขอไม่สำเร็จ', 'error')
+        }
+      }))
     }
 
     modal.querySelectorAll('.leave-tab-btn').forEach(btn => {
@@ -3813,6 +3845,96 @@ async function _loadMyLeaveModalData(student, modal) {
     render()
   } catch (err) {
     body.innerHTML = `<p class="text-xs text-red-500 text-center py-6">โหลดข้อมูลไม่สำเร็จ: ${_esc(getFriendlyErrorMessage(err))}</p>`
+  }
+}
+
+async function _openStudentRoomLeaveRequestModal(student, parentModal) {
+  document.getElementById('student-room-leave-request-modal')?.remove()
+  const modal = document.createElement('div')
+  modal.id = 'student-room-leave-request-modal'
+  modal.className = 'fixed inset-0 z-[360] flex items-center justify-center bg-black/50 p-4'
+  modal.innerHTML = `
+    <section class="max-h-[85dvh] w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+      <header class="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+        <div><h3 class="font-bold text-gray-800">📝 ขออนุญาตออกจากห้อง</h3><p class="mt-1 text-xs text-gray-500">คำขอจะจองโควต้าไว้ตามลำดับที่ส่ง</p></div>
+        <button type="button" data-room-leave-close class="rounded-full px-3 py-2 text-2xl leading-none text-gray-400">×</button>
+      </header>
+      <div data-room-leave-classes class="max-h-[65dvh] space-y-3 overflow-y-auto p-4"><p class="py-6 text-center text-sm text-gray-400">กำลังตรวจสอบคาบเรียน...</p></div>
+    </section>`
+  document.body.append(modal)
+  modal.querySelector('[data-room-leave-close]')?.addEventListener('click', () => modal.remove())
+
+  const list = modal.querySelector('[data-room-leave-classes]')
+  try {
+    const [{ linked = [] }, pending, active, config] = await Promise.all([
+      getStudentDailySchedule(student.id),
+      getMyPendingRoomLeaveRequests(student.id),
+      getMyActiveLeavePermission(student.id),
+      getSystemConfig().catch(() => ({})),
+    ])
+    if (active) {
+      list.innerHTML = '<p class="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">ขณะนี้คุณได้รับอนุญาตให้ออกจากห้องอยู่แล้ว</p>'
+      return
+    }
+    const now = new Date()
+    const nowMinutes = now.getHours() * 60 + now.getMinutes()
+    const currentClasses = linked.filter(row => {
+      if (config.academicYear && Number(row.cls?.academic_year) !== Number(config.academicYear)) return false
+      if (config.semester && Number(row.cls?.semester) !== Number(config.semester)) return false
+      const start = String(row.period?.start_time ?? '').slice(0, 5).split(':').map(Number)
+      const end = String(row.period?.end_time ?? '').slice(0, 5).split(':').map(Number)
+      if (start.length !== 2 || end.length !== 2 || !start.every(Number.isFinite) || !end.every(Number.isFinite)) return false
+      const startMinutes = start[0] * 60 + start[1]
+      const endMinutes = end[0] * 60 + end[1]
+      return nowMinutes >= startMinutes && nowMinutes < endMinutes
+    })
+    if (!currentClasses.length) {
+      list.innerHTML = '<p class="rounded-2xl bg-gray-50 p-4 text-center text-sm leading-relaxed text-gray-600">ไม่พบคาบเรียนที่กำลังสอนในขณะนี้ กรุณาส่งคำขอระหว่างคาบเรียนที่มีตารางสอนในระบบ</p>'
+      return
+    }
+
+    const cards = await Promise.all(currentClasses.map(async row => {
+      const cls = row.cls
+      if (!cls?.id) return ''
+      const capacity = await getStudentRoomLeaveCapacity(cls.id)
+      const ownRequest = pending.find(request => Number(request.class_id) === Number(cls.id))
+      const subject = cls.master_subjects?.subject_name || cls.class_name || 'ห้องเรียน'
+      const queued = Number(capacity.pending) || 0
+      const activeCount = Number(capacity.active) || 0
+      const canRequest = capacity.can_request === true && !ownRequest
+      const buttonText = ownRequest ? 'ยกเลิกคำขอที่รออยู่' : canRequest ? 'ส่งคำขอและเข้าคิว' : 'โควต้าถูกจองครบแล้ว'
+      return `<article class="rounded-2xl border border-gray-200 p-4">
+        <div class="flex items-start justify-between gap-3">
+          <div><p class="font-bold text-gray-800">${_esc(subject)}</p><p class="mt-1 text-xs text-gray-500">คาบ ${_esc(row.sched?.period_no ?? '')} · ห้อง ${_esc(cls.class_name ?? '—')}</p></div>
+          <span class="whitespace-nowrap rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-700">ออก ${activeCount} · รอ ${queued} / ${Number(capacity.max_active) || 0}</span>
+        </div>
+        ${ownRequest ? '<p class="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">คำขอของคุณอยู่ในคิวแล้ว ครูจะพิจารณาตามลำดับที่ส่ง</p>' : ''}
+        <button type="button" data-room-leave-action data-class-id="${Number(cls.id)}" data-request-id="${_esc(ownRequest?.id ?? '')}" ${!canRequest && !ownRequest ? 'disabled' : ''}
+          class="mt-3 w-full rounded-xl px-4 py-2.5 text-xs font-bold transition ${ownRequest ? 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50' : canRequest ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'cursor-not-allowed bg-gray-100 text-gray-400'}">${buttonText}</button>
+      </article>`
+    }))
+    list.innerHTML = cards.filter(Boolean).join('') || '<p class="text-center text-sm text-gray-500">ไม่พบข้อมูลห้องเรียนในคาบนี้</p>'
+    list.querySelectorAll('[data-room-leave-action]').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true
+      try {
+        if (button.dataset.requestId) {
+          await cancelMyRoomLeaveRequest(button.dataset.requestId)
+          showToast('ยกเลิกคำขอแล้ว คืนโควต้าให้คิวเรียบร้อย', 'success')
+        } else {
+          await submitMyRoomLeaveRequest(Number(button.dataset.classId))
+          showToast('ส่งคำขอเข้าคิวแล้ว รอครูพิจารณา', 'success')
+        }
+        modal.remove()
+        if (parentModal._leaveTimer) clearInterval(parentModal._leaveTimer)
+        parentModal.remove()
+        _openMyLeaveModal(student)
+      } catch (error) {
+        showToast(getFriendlyErrorMessage(error) || 'ดำเนินการไม่สำเร็จ กรุณาลองใหม่', 'error')
+        button.disabled = false
+      }
+    }))
+  } catch (error) {
+    list.innerHTML = `<p class="rounded-2xl bg-red-50 p-4 text-sm text-red-700">ตรวจสอบคิวไม่สำเร็จ: ${_esc(getFriendlyErrorMessage(error))}</p>`
   }
 }
 

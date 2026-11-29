@@ -332,7 +332,7 @@ export async function getStudentDailySchedule(studentId) {
   // ดึง class_ids ทั้งหมดที่นักเรียนลงทะเบียน
   const { data: enrollment } = await supabase
     .from('class_students')
-    .select('class_id, classes(id, class_name, master_subjects(subject_name, subject_code, subject_group, teachers(full_name)))')
+    .select('class_id, classes(id, class_name, academic_year, semester, master_subjects(subject_name, subject_code, subject_group, teachers(full_name)))')
     .eq('student_id', studentId)
   if (!enrollment?.length) return { linked: [], unlinked: [] }
 
@@ -850,6 +850,36 @@ export async function getMyLeaveHistory(studentId, limit = 50) {
     .limit(limit)
   if (error) throw error
   return data || []
+}
+
+export async function getStudentRoomLeaveCapacity(classId) {
+  const { data, error } = await supabase.rpc('get_student_room_leave_capacity', { p_class_id: classId })
+  if (error) throw error
+  return data
+}
+
+export async function getMyPendingRoomLeaveRequests(studentId) {
+  const { data, error } = await supabase
+    .from('student_room_leave_requests')
+    .select('id, class_id, status, created_at, expires_at, classes(class_name, master_subjects(subject_name))')
+    .eq('student_id', studentId)
+    .eq('status', 'pending')
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function submitMyRoomLeaveRequest(classId) {
+  const { data, error } = await supabase.rpc('submit_student_room_leave_request', { p_class_id: classId })
+  if (error) throw error
+  return data
+}
+
+export async function cancelMyRoomLeaveRequest(requestId) {
+  const { data, error } = await supabase.rpc('cancel_student_room_leave_request', { p_request_id: requestId })
+  if (error) throw error
+  return data
 }
 
 // ─── Assignments (งานที่มอบหมาย) ────────────────────────────────────────────────

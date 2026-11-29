@@ -5199,6 +5199,32 @@ export async function getOutStudentsCount(classId) {
   return count ?? 0
 }
 
+export async function getPendingStudentRoomLeaveRequests(classIds) {
+  const ids = [...new Set((classIds ?? []).map(Number).filter(Number.isFinite))]
+  if (!ids.length) return []
+  const { data, error } = await supabase
+    .from('student_room_leave_requests')
+    .select('id, student_id, class_id, created_at, expires_at, students(id, full_name, student_code, image_url), classes(id, class_name, master_subjects(subject_name))')
+    .eq('status', 'pending')
+    .gt('expires_at', new Date().toISOString())
+    .in('class_id', ids)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function reviewStudentRoomLeaveRequest(requestId, status, reason = null, durationMinutes = null, teacherId = null) {
+  const { data, error } = await supabase.rpc('review_student_room_leave_request', {
+    p_request_id: requestId,
+    p_status: status,
+    p_reason: reason,
+    p_duration_minutes: durationMinutes,
+    p_teacher_id: teacherId,
+  })
+  if (error) throw error
+  return data
+}
+
 export async function getStudentLeaveCountThisWeek(studentId, classId) {
   const { start, end } = _currentWeekRange()
   const { count, error } = await supabase
@@ -5265,31 +5291,13 @@ export async function createLeavePermissionByAnyTeacher(studentId, issuingTeache
 }
 
 export async function createLeavePermission(studentId, classId, teacherId, reason, durationMinutes, maxActive = null) {
-  const weeklyLimit = await getLeaveMaxPerStudentWeekForClass(classId)
-  const weeklyCount = await getStudentLeaveCountThisWeek(studentId, classId)
-  if (weeklyCount >= weeklyLimit) {
-    throw new Error(`นักเรียนคนนี้ขอออกนอกห้องครบ ${weeklyLimit} ครั้งในสัปดาห์นี้แล้ว`)
-  }
-
-  const limit = maxActive === null ? await getLeaveMaxActiveForClass(classId) : _normalizeLeaveMaxActive(maxActive)
-  const activeOutCount = await getOutStudentsCount(classId)
-  if (activeOutCount >= limit) {
-    throw new Error(`ไม่อนุญาตให้ออกเพิ่ม เนื่องจากมีนักเรียนอยู่นอกห้องครบ ${limit} คนแล้ว`)
-  }
-
-  const { data, error } = await supabase
-    .from('student_leave_permissions')
-    .insert({
-      student_id: studentId,
-      class_id: classId,
-      teacher_id: teacherId,
-      reason: reason,
-      allowed_duration: durationMinutes,
-      status: 'active'
-    })
-    .select()
-    .single()
-  
+  const { data, error } = await supabase.rpc('create_student_room_leave_permission', {
+    p_student_id: studentId,
+    p_class_id: classId,
+    p_teacher_id: teacherId,
+    p_reason: reason,
+    p_duration_minutes: durationMinutes,
+  })
   if (error) throw error
   return data
 }
