@@ -21,7 +21,7 @@ import {
   getCouncilRosterTemplates, saveCouncilRosterTemplate, deleteCouncilRosterTemplate,
   getCouncilDailyDutyCalendar, saveCouncilDailyDutyAttendance,
   getCouncilSavingsOverview, recordCouncilSavingsDeposit, reverseCouncilSavingsDeposit,
-  getCouncilPositions, getCouncilMembers, getCouncilOfficerAssignments, getCouncilOfficerSettings, saveCouncilOfficerSettings, assignCouncilOfficer,
+  getCouncilPositions, getCouncilMembers, getCouncilOfficerAssignments, assignCouncilOfficer,
   createCouncilPosition, updateCouncilPosition, deleteCouncilPosition,
   getCouncilElectionConfigs, getMyCouncilApplications, getMyCouncilMembership,
   submitCouncilApplication, getPendingEndorsements, getEndorsementPhrases,
@@ -324,10 +324,9 @@ async function init() {
     || councilTerms[0]
   selectedCouncilTermId = defaultTerm?.id ?? null
   const electionYearForTerm = Number(defaultTerm?.academic_year || cfg.academicYear) || (new Date().getFullYear() + 543)
-  const [members, elections, officers, officerSettings] = await Promise.all([
+  const [members, elections, officers] = await Promise.all([
     getCouncilMembers(null, selectedCouncilTermId), getCouncilElectionConfigs(null, selectedCouncilTermId),
     getCouncilOfficerAssignments(selectedCouncilTermId).catch(() => []),
-    getCouncilOfficerSettings(selectedCouncilTermId).catch(() => ({ dual_role_genders: ['M'] })),
   ])
   applyBranding(cfg)
 
@@ -379,10 +378,8 @@ async function init() {
   // ประธานสภา (chair) — นักเรียนที่ล็อกอินอยู่และมีสมาชิกภาพ active ในตำแหน่งที่ is_elected=true
   // ได้สิทธิ์จัดการกิจกรรม/ประกาศเท่าแอดมิน (RLS คุมไว้แล้ว ดู patch_council_phase3_activities_news.sql)
   const isChair = role === 'student' && membership.some(m => m.status === 'active' && m.council_positions?.is_elected)
-  const isSavingsTreasurer = role === 'student' && (
-    membership.some(m => m.status === 'active' && m.position_role === 'head' && (m.council_positions?.position_name ?? '').includes('เหรัญญิก'))
-    || officers.some(assignment => assignment.role_key === 'treasurer' && Number(assignment.student_id) === Number(student?.id))
-  )
+  const isSavingsTreasurer = role === 'student' && membership.some(m =>
+    m.status === 'active' && m.council_positions?.position_name === 'เหรัญญิก')
   // สิทธิ์สร้างกิจกรรม/การประชุมเองได้ทันที (ไม่ใช่แค่จัดการกิจกรรมที่มีอยู่แล้วผ่าน owner_member_id)
   // — ประธานสภาได้เสมอ + สมาชิกที่แอดมิน/ประธานมอบสิทธิ์ can_create_activities ไว้ล่วงหน้า
   // เพศของสภาที่ตัวเองเป็นประธานอยู่ — ใช้จำกัดขอบเขตตอนมอบสิทธิ์สร้างกิจกรรมให้สมาชิกคนอื่น
@@ -416,7 +413,7 @@ async function init() {
   ctx = {
     role, isAdmin, isChair, isCouncilAdvisor, isSavingsTreasurer, isStudentAffairsHead, isSchoolDirector, isExecutive,
     canCreateActivities, chairGender, canScanIbadatPrayer,
-    student, applications, membership, positions, members, elections, officers, officerSettings, cfg,
+    student, applications, membership, positions, members, elections, officers, cfg,
     teacher, homeroomMainRooms, pendingEndorsements, endorsementPhrases, advisorPositionIds,
   }
   electionYear = electionYearForTerm
@@ -440,7 +437,6 @@ async function switchCouncilTerm(termId) {
   const term = councilTerms.find(t => String(t.id) === String(termId))
   if (!term || String(term.id) === String(selectedCouncilTermId)) return
   selectedCouncilTermId = term.id
-  councilDualRoleGenderDraft = null
   councilSavingsSnapshot = null
   councilSavingsTermId = null
   councilSavingsLoadError = false
@@ -452,19 +448,17 @@ async function switchCouncilTerm(termId) {
   if (dutyCalendarMonth < startMonth) dutyCalendarMonth = startMonth
   if (dutyCalendarMonth > endMonth) dutyCalendarMonth = endMonth
   electionYear = Number(term.academic_year)
-  const [members, elections, applications, membership, officers, officerSettings] = await Promise.all([
+  const [members, elections, applications, membership, officers] = await Promise.all([
     getCouncilMembers(null, term.id).catch(() => []),
     getCouncilElectionConfigs(null, term.id).catch(() => []),
     ctx.student ? getMyCouncilApplications(ctx.student.id, term.id).catch(() => []) : Promise.resolve([]),
     ctx.student ? getMyCouncilMembership(ctx.student.id, term.id).catch(() => []) : Promise.resolve([]),
     getCouncilOfficerAssignments(term.id).catch(() => []),
-    getCouncilOfficerSettings(term.id).catch(() => ({ dual_role_genders: ['M'] })),
   ])
-  ctx.members = members; ctx.elections = elections; ctx.officers = officers; ctx.officerSettings = officerSettings
+  ctx.members = members; ctx.elections = elections; ctx.officers = officers
   if (ctx.student) {
     ctx.applications = applications; ctx.membership = membership
-    ctx.isSavingsTreasurer = membership.some(m => m.status === 'active' && m.position_role === 'head' && (m.council_positions?.position_name ?? '').includes('เหรัญญิก'))
-      || officers.some(assignment => assignment.role_key === 'treasurer' && Number(assignment.student_id) === Number(ctx.student.id))
+    ctx.isSavingsTreasurer = membership.some(m => m.status === 'active' && m.council_positions?.position_name === 'เหรัญญิก')
     ctx.isChair = membership.some(m => m.status === 'active' && m.council_positions?.is_elected)
     ctx.canCreateActivities = ctx.isChair || membership.some(m => m.status === 'active' && m.can_create_activities)
     ctx.chairGender = membership.find(m => m.status === 'active' && m.council_positions?.is_elected)?.council_positions?.gender ?? null
@@ -978,7 +972,7 @@ function renderApplyView() {
   }
 
   const gender = normalizeGender(ctx.student.gender)
-  const positionsForGender = ctx.positions.filter(p => p.gender === gender)
+  const positionsForGender = ctx.positions.filter(p => p.gender === gender && !['เลขานุการ', 'เหรัญญิก'].includes(p.position_name))
   const appliedIds = new Set(ctx.applications.filter(a => a.status !== 'rejected').map(a => a.position_id))
   const openPositions = positionsForGender.filter(p => p.position_name !== UNASSIGNED_POSITION_NAME && !appliedIds.has(p.id))
 
@@ -3189,26 +3183,23 @@ function renderCouncilSavingsView() {
 let rosterGenderTab = 'all'
 let rosterSearch = ''
 let rosterDepartmentId = 'all'
-let councilDualRoleGenderDraft = null
-
-function openCouncilOfficerModal(roleKey) {
+function openCouncilOfficerModal(roleKey, gender) {
   if (!(ctx.isAdmin || ctx.isCouncilAdvisor) || !termIsEditable()) return
   const roleNames = { secretary: 'เลขานุการ', treasurer: 'เหรัญญิก' }
   const roleName = roleNames[roleKey]
-  if (!roleName) return
+  if (!roleName || !['M', 'W'].includes(gender)) return
   document.getElementById('council-officer-modal')?.remove()
   let selectedStudentId = null
   let query = ''
-  const currentOfficerId = (ctx.officers ?? []).find(row => row.role_key === roleKey)?.student_id
-  const allowedDualRoleGenders = ctx.officerSettings?.dual_role_genders ?? ['M']
   const activeMembers = [...new Map((ctx.members ?? []).filter(member => member.status === 'active')
+    .filter(member => member.council_positions?.gender === gender)
     .sort((a, b) => (a.council_positions?.sort_order ?? 99) - (b.council_positions?.sort_order ?? 99))
     .map(member => [Number(member.student_id), member])).values()]
   const modal = document.createElement('div')
   modal.id = 'council-officer-modal'
   modal.className = 'fixed inset-0 z-[300] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4'
   modal.innerHTML = `<div class="bg-[var(--surface)] rounded-2xl shadow-2xl w-full max-w-xl p-5 max-h-[88vh] flex flex-col">
-    <div class="flex items-center justify-between gap-3 mb-3"><div><h2 class="text-base font-extrabold text-[var(--ink)]">เลือก${roleName}</h2><p class="mt-1 text-xs text-[var(--muted)]">เลือกจากสมาชิกสภาปัจจุบันทั้งสองฝั่ง สมาชิกยังอยู่ฝ่ายเดิมได้</p></div><button type="button" data-close-officer-modal class="text-2xl text-[var(--muted)]">×</button></div>
+    <div class="flex items-center justify-between gap-3 mb-3"><div><h2 class="text-base font-extrabold text-[var(--ink)]">เลือก${roleName}สภา${GENDER_LABEL[gender]}</h2><p class="mt-1 text-xs text-[var(--muted)]">เลือกสมาชิกสภา${GENDER_LABEL[gender]}ที่ยังดำรงสมาชิกภาพ และผู้ดำรงตำแหน่งเดิมจะถูกแทนที่</p></div><button type="button" data-close-officer-modal class="text-2xl text-[var(--muted)]">×</button></div>
     <input id="council-officer-search" type="search" placeholder="ค้นหาชื่อ รหัส ห้อง หรือฝ่าย" class="w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)]">
     <div id="council-officer-results" class="mt-3 min-h-0 flex-1 overflow-y-auto space-y-2"></div>
     <div class="mt-3 flex gap-2"><button type="button" data-close-officer-modal class="flex-1 rounded-xl border border-[var(--line)] px-4 py-2.5 text-sm font-bold text-[var(--ink-2)]">ยกเลิก</button><button type="button" id="council-officer-save" disabled class="flex-1 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">ยืนยันเลือก</button></div>
@@ -3222,8 +3213,9 @@ function openCouncilOfficerModal(roleKey) {
   const renderResults = () => {
     const q = query.trim().toLocaleLowerCase()
     const choices = activeMembers.filter(member => {
-      const holdsOtherOfficerRole = (ctx.officers ?? []).some(row => row.role_key !== roleKey && Number(row.student_id) === Number(member.student_id))
-      if (holdsOtherOfficerRole && !allowedDualRoleGenders.includes(member.council_positions?.gender)) return false
+      const holdsOtherOfficerRole = (ctx.officers ?? []).some(row =>
+        Number(row.student_id) === Number(member.student_id) && !(row.role_key === roleKey && row.gender === gender))
+      if (holdsOtherOfficerRole) return false
       return !q || [member.students?.full_name, member.students?.student_code, member.students?.main_room,
         member.council_positions?.position_name, GENDER_LABEL[member.council_positions?.gender]]
         .some(value => String(value ?? '').toLocaleLowerCase().includes(q))
@@ -3241,9 +3233,10 @@ function openCouncilOfficerModal(roleKey) {
     if (!selectedStudentId) return
     button.disabled = true; button.textContent = 'กำลังบันทึก…'
     try {
-      await assignCouncilOfficer({ termId: selectedCouncilTermId, role: roleKey, studentId: selectedStudentId })
+      await assignCouncilOfficer({ termId: selectedCouncilTermId, role: roleKey, gender, studentId: selectedStudentId })
+      ctx.members = await getCouncilMembers(null, selectedCouncilTermId).catch(() => ctx.members)
       ctx.officers = await getCouncilOfficerAssignments(selectedCouncilTermId).catch(() => ctx.officers)
-      showToast(`กำหนด${roleName}แล้ว ✅`, 'success')
+      showToast(`กำหนด${roleName}สภา${GENDER_LABEL[gender]}แล้ว ✅`, 'success')
       close(); render()
     } catch (error) {
       showToast('บันทึกไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error')
@@ -3326,18 +3319,19 @@ function renderRosterView() {
   const presidentMembers = list.filter(member => member.council_positions?.is_elected)
   const vicePresidents = list.filter(member => member.council_positions?.position_name === 'รองประธานสภานักเรียน')
   const roleNames = { secretary: 'เลขานุการ', treasurer: 'เหรัญญิก' }
-  const dualRoleGenders = councilDualRoleGenderDraft ?? ctx.officerSettings?.dual_role_genders ?? ['M']
-  const officerSettingsEditable = (ctx.isAdmin || ctx.isCouncilAdvisor) && termIsEditable()
-  const dualRoleLabel = dualRoleGenders.length ? dualRoleGenders.map(gender => GENDER_LABEL[gender]).join('และ') : 'ไม่มี'
-  const officerSettingsControl = officerSettingsEditable
-    ? `<div class="mb-4 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-2)] p-3"><p class="text-sm font-bold text-[var(--ink)]">อนุญาตให้รับควบสองตำแหน่งได้</p><p class="mt-1 text-xs text-[var(--muted)]">เลือกเพศที่สมาชิกคนเดียวสามารถเป็นทั้งเลขานุการและเหรัญญิกในวาระนี้ได้ · ค่าปัจจุบัน: ${esc(dualRoleLabel)}</p><div class="mt-3 flex flex-wrap items-center justify-center gap-2">${[['M', 'ชาย'], ['W', 'หญิง']].map(([gender, label]) => `<button type="button" class="btn-toggle-council-dual-role rounded-lg border px-4 py-2 text-sm font-bold ${dualRoleGenders.includes(gender) ? 'border-[var(--primary)] bg-[var(--primary)] text-white' : 'border-[var(--line)] bg-[var(--surface)] text-[var(--ink-2)]'}" data-gender="${gender}">${dualRoleGenders.includes(gender) ? '✓ ' : ''}${label}</button>`).join('')}<button type="button" class="btn-save-council-officer-settings rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-bold text-white">บันทึกการตั้งค่า</button></div></div>`
-    : `<p class="mb-4 rounded-xl bg-[var(--bg-2)] p-3 text-center text-xs text-[var(--muted)]">เพศที่รับควบตำแหน่งได้ในวาระนี้: <strong>${esc(dualRoleLabel)}</strong></p>`
-  const officerSection = rosterDepartmentId === 'all' ? `<section class="mb-5 rounded-2xl border border-[var(--gold-soft-line)] bg-[var(--surface)] p-4 sm:p-5"><h2 class="mb-4 text-center text-base font-extrabold text-[var(--gold-ink)]">ตำแหน่งส่วนกลาง</h2>${officerSettingsControl}<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">${Object.entries(roleNames).map(([roleKey, roleName]) => {
-    const assignment = (ctx.officers ?? []).find(row => row.role_key === roleKey)
-    const assignedMember = assignment?.student_id ? (ctx.members ?? []).find(member => member.status === 'active' && Number(member.student_id) === Number(assignment.student_id)) : null
-    const visibleMember = assignedMember && (rosterGenderTab === 'all' || assignedMember.council_positions?.gender === rosterGenderTab) ? assignedMember : null
-    const editable = (ctx.isAdmin || ctx.isCouncilAdvisor) && termIsEditable()
-    return `<article class="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-2)] p-4 text-center"><h3 class="text-sm font-extrabold text-[var(--primary)]">${roleName}</h3>${visibleMember ? `<div class="mt-3">${studentPhoto(visibleMember.students, 'w-16 h-20 mx-auto')}<p class="mt-2 text-sm font-bold text-[var(--ink)]">${esc(visibleMember.students?.full_name ?? 'ไม่ระบุชื่อ')}</p><p class="mt-0.5 text-xs text-[var(--muted)]">${esc(visibleMember.students?.student_code ?? '')} · ${esc(visibleMember.students?.main_room ?? 'ไม่ระบุห้อง')}</p><p class="mt-1 text-xs text-[var(--muted)]">สังกัด ${esc(visibleMember.council_positions?.position_name ?? 'สมาชิกสภา')}</p></div>` : `<p class="my-5 rounded-xl border border-dashed border-[var(--line)] p-4 text-xs text-[var(--muted)]">${assignedMember && rosterGenderTab !== 'all' ? `ผู้ดำรงตำแหน่งอยู่ในสภา${GENDER_LABEL[assignedMember.council_positions?.gender]}` : assignment?.student_id ? 'ผู้ดำรงตำแหน่งไม่มีสมาชิกภาพสภาปัจจุบัน' : 'ยังไม่ได้กำหนดผู้ดำรงตำแหน่ง'}</p>`}${editable ? `<div class="mt-3 flex gap-2"><button type="button" class="btn-assign-council-officer flex-1 rounded-lg border border-[var(--primary-soft-line)] bg-[var(--primary-soft)] px-3 py-2 text-xs font-bold text-[var(--primary)]" data-role="${roleKey}">${assignment?.student_id ? 'เปลี่ยนผู้ดำรงตำแหน่ง' : 'เลือกผู้ดำรงตำแหน่ง'}</button>${assignment?.student_id ? `<button type="button" class="btn-clear-council-officer rounded-lg border border-[var(--bad-soft-line)] px-3 py-2 text-xs font-bold text-[var(--bad)]" data-role="${roleKey}" data-name="${roleName}">ถอด</button>` : ''}</div>` : ''}</article>`
+  const editableOfficerSlots = (ctx.isAdmin || ctx.isCouncilAdvisor) && termIsEditable()
+  const officerSlots = [['M', 'ชาย'], ['W', 'หญิง']]
+    .filter(([gender]) => rosterGenderTab === 'all' || rosterGenderTab === gender)
+    .flatMap(([gender, genderLabel]) => Object.entries(roleNames).map(([roleKey, roleName]) => ({ gender, genderLabel, roleKey, roleName })))
+  const officerSection = rosterDepartmentId === 'all' ? `<section class="mb-5 rounded-2xl border border-[var(--gold-soft-line)] bg-[var(--surface)] p-4 sm:p-5"><h2 class="mb-1 text-center text-base font-extrabold text-[var(--gold-ink)]">เลขานุการและเหรัญญิก</h2><p class="mb-4 text-center text-xs text-[var(--muted)]">กำหนดแยกสภาชายและหญิง รวม 4 ตำแหน่ง · สมาชิกหนึ่งคนรับได้หนึ่งตำแหน่ง</p><div class="grid grid-cols-1 gap-3 sm:grid-cols-2">${officerSlots.map(({ gender, genderLabel, roleKey, roleName }) => {
+    const assignment = (ctx.officers ?? []).find(row => row.role_key === roleKey && row.gender === gender)
+    const assignedMember = assignment?.membership_id ? (ctx.members ?? []).find(member =>
+      Number(member.id) === Number(assignment.membership_id) && member.status === 'active') : null
+    const regularMembership = assignedMember ? (ctx.members ?? []).find(member =>
+      member.status === 'active' && Number(member.student_id) === Number(assignedMember.student_id)
+      && member.council_positions?.gender === gender
+      && !['เลขานุการ', 'เหรัญญิก'].includes(member.council_positions?.position_name)) : null
+    return `<article class="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-2)] p-4 text-center"><h3 class="text-sm font-extrabold text-[var(--primary)]">${roleName}สภา${genderLabel}</h3>${assignedMember ? `<div class="mt-3">${studentPhoto(assignedMember.students, 'w-16 h-20 mx-auto')}<p class="mt-2 text-sm font-bold text-[var(--ink)]">${esc(assignedMember.students?.full_name ?? 'ไม่ระบุชื่อ')}</p><p class="mt-0.5 text-xs text-[var(--muted)]">${esc(assignedMember.students?.student_code ?? '')} · ${esc(assignedMember.students?.main_room ?? 'ไม่ระบุห้อง')}</p>${regularMembership ? `<p class="mt-1 text-xs text-[var(--muted)]">สังกัด ${esc(regularMembership.council_positions?.position_name ?? 'สมาชิกสภา')}</p>` : ''}</div>` : '<p class="my-5 rounded-xl border border-dashed border-[var(--line)] p-4 text-xs text-[var(--muted)]">ยังไม่ได้กำหนดผู้ดำรงตำแหน่ง</p>'}${editableOfficerSlots ? `<div class="mt-3 flex gap-2"><button type="button" class="btn-assign-council-officer flex-1 rounded-lg border border-[var(--primary-soft-line)] bg-[var(--primary-soft)] px-3 py-2 text-xs font-bold text-[var(--primary)]" data-role="${roleKey}" data-gender="${gender}">${assignedMember ? 'เปลี่ยนผู้ดำรงตำแหน่ง' : 'เลือกผู้ดำรงตำแหน่ง'}</button>${assignedMember ? `<button type="button" class="btn-clear-council-officer rounded-lg border border-[var(--bad-soft-line)] px-3 py-2 text-xs font-bold text-[var(--bad)]" data-role="${roleKey}" data-gender="${gender}" data-name="${roleName}สภา${genderLabel}">ถอด</button>` : ''}</div>` : ''}</article>`
   }).join('')}</div></section>` : ''
   const departmentSections = (rosterDepartmentId === 'all' ? departmentOptions : departmentOptions.filter(name => name === rosterDepartmentId)).map(name => {
     const visibleMembers = list.filter(member => member.council_positions?.position_name === name)
@@ -3368,7 +3362,7 @@ function renderRosterView() {
 function openMemberModal({ mode, gender, member }) {
   if (!(ctx.isAdmin || ctx.isCouncilAdvisor) || !termIsEditable()) return
   document.getElementById('member-modal')?.remove()
-  const positionsForGender = ctx.positions.filter(p => p.gender === gender)
+  const positionsForGender = ctx.positions.filter(p => p.gender === gender && !['เลขานุการ', 'เหรัญญิก'].includes(p.position_name))
   let selectedStudent = mode === 'edit' ? member.students : null
   let searchTimer = null
 
@@ -5172,14 +5166,16 @@ function renderSettingsPositions() {
   }
   const section = gender => {
     const label = gender === 'M' ? '👦 ฝ่ายชาย' : '👧 ฝ่ายหญิง'
-    const rows = byGender[gender].map(p => `
-      <form class="position-row-form flex items-center gap-2 py-2 border-b border-[var(--line-soft)] last:border-0" data-id="${p.id}">
-        <input name="position_name" value="${esc(p.position_name)}" class="flex-1 min-w-0 border border-[var(--line)] rounded-[10px] px-2.5 py-1.5 text-sm bg-[var(--surface)] text-[var(--ink)]" />
-        <input name="seats_count" type="number" min="1" value="${p.seats_count}" class="w-16 border border-[var(--line)] rounded-[10px] px-2 py-1.5 text-sm text-center bg-[var(--surface)] text-[var(--ink)]" />
-        ${p.is_elected ? '<span class="text-[0.625rem] font-bold px-2 py-1 rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] flex-shrink-0">มาจากเลือกตั้ง</span>' : ''}
-        <button type="submit" class="text-xs font-bold text-[var(--primary)] flex-shrink-0 px-2 py-1.5">บันทึก</button>
-        <button type="button" class="btn-delete-position text-[var(--bad)] flex-shrink-0 px-1 text-lg leading-none" data-id="${p.id}" title="ลบตำแหน่ง">✕</button>
-      </form>`).join('')
+    const rows = byGender[gender].map(p => ['เลขานุการ', 'เหรัญญิก'].includes(p.position_name)
+      ? `<div class="flex items-center justify-between gap-2 py-2 border-b border-[var(--line-soft)] last:border-0"><span class="text-sm font-bold text-[var(--ink)]">${esc(p.position_name)}</span><span class="text-[0.625rem] text-[var(--muted)]">กำหนดรายชื่อในหน้าสภาของเรา</span></div>`
+      : `
+        <form class="position-row-form flex items-center gap-2 py-2 border-b border-[var(--line-soft)] last:border-0" data-id="${p.id}">
+          <input name="position_name" value="${esc(p.position_name)}" class="flex-1 min-w-0 border border-[var(--line)] rounded-[10px] px-2.5 py-1.5 text-sm bg-[var(--surface)] text-[var(--ink)]" />
+          <input name="seats_count" type="number" min="1" value="${p.seats_count}" class="w-16 border border-[var(--line)] rounded-[10px] px-2 py-1.5 text-sm text-center bg-[var(--surface)] text-[var(--ink)]" />
+          ${p.is_elected ? '<span class="text-[0.625rem] font-bold px-2 py-1 rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] flex-shrink-0">มาจากเลือกตั้ง</span>' : ''}
+          <button type="submit" class="text-xs font-bold text-[var(--primary)] flex-shrink-0 px-2 py-1.5">บันทึก</button>
+          <button type="button" class="btn-delete-position text-[var(--bad)] flex-shrink-0 px-1 text-lg leading-none" data-id="${p.id}" title="ลบตำแหน่ง">✕</button>
+        </form>`).join('')
     return `
       <div class="bg-[var(--surface)] rounded-2xl shadow-[0_4px_12px_rgba(23,32,42,0.07)] border border-[var(--line-soft)] p-4">
         <p class="text-sm font-bold text-[var(--ink-2)] mb-2">${label}</p>
@@ -6703,48 +6699,23 @@ function wireContentEvents() {
     render()
   }))
   document.querySelectorAll('.btn-assign-council-officer').forEach(btn => {
-    btn.addEventListener('click', () => openCouncilOfficerModal(btn.dataset.role))
+    btn.addEventListener('click', () => openCouncilOfficerModal(btn.dataset.role, btn.dataset.gender))
   })
   document.querySelectorAll('.btn-clear-council-officer').forEach(btn => {
     btn.addEventListener('click', async () => {
       const role = btn.dataset.role
+      const gender = btn.dataset.gender
       if (!confirm(`ถอดผู้ดำรงตำแหน่ง${btn.dataset.name}หรือไม่?`)) return
       btn.disabled = true
       try {
-        await assignCouncilOfficer({ termId: selectedCouncilTermId, role, studentId: null })
+        await assignCouncilOfficer({ termId: selectedCouncilTermId, role, gender, studentId: null })
+        ctx.members = await getCouncilMembers(null, selectedCouncilTermId).catch(() => ctx.members)
         ctx.officers = await getCouncilOfficerAssignments(selectedCouncilTermId).catch(() => ctx.officers)
         showToast('ถอดผู้ดำรงตำแหน่งแล้ว', 'success')
         render()
       } catch (error) {
         showToast('ถอดตำแหน่งไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error')
         btn.disabled = false
-      }
-    })
-  })
-  document.querySelectorAll('.btn-toggle-council-dual-role').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const selected = councilDualRoleGenderDraft ?? ctx.officerSettings?.dual_role_genders ?? ['M']
-      councilDualRoleGenderDraft = selected.includes(btn.dataset.gender)
-        ? selected.filter(gender => gender !== btn.dataset.gender)
-        : [...selected, btn.dataset.gender]
-      render()
-    })
-  })
-  document.querySelectorAll('.btn-save-council-officer-settings').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const dualRoleGenders = councilDualRoleGenderDraft ?? ctx.officerSettings?.dual_role_genders ?? ['M']
-      btn.disabled = true
-      btn.textContent = 'กำลังบันทึก…'
-      try {
-        await saveCouncilOfficerSettings({ termId: selectedCouncilTermId, dualRoleGenders })
-        ctx.officerSettings = await getCouncilOfficerSettings(selectedCouncilTermId)
-        councilDualRoleGenderDraft = null
-        showToast('บันทึกสิทธิ์รับควบตำแหน่งแล้ว', 'success')
-        render()
-      } catch (error) {
-        showToast('บันทึกการตั้งค่าไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error')
-        btn.disabled = false
-        btn.textContent = 'บันทึกการตั้งค่า'
       }
     })
   })

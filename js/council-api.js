@@ -172,30 +172,31 @@ export async function getCouncilPositions() {
 // ─── บทบาทส่วนกลางของสภา (เลขานุการ/เหรัญญิก) ──────────────────────────────
 export async function getCouncilOfficerAssignments(termId) {
   if (!termId) return []
-  const { data, error } = await supabase.from('council_officer_assignments')
-    .select('term_id, role_key, student_id').eq('term_id', termId)
+  const { data: positions, error: positionsError } = await supabase.from('council_positions')
+    .select('id, gender, position_name').eq('is_active', true).in('position_name', ['เลขานุการ', 'เหรัญญิก'])
+  if (positionsError) throw positionsError
+  if (!positions?.length) return []
+  const roleByPositionId = new Map(positions.map(position => [
+    Number(position.id), position.position_name === 'เลขานุการ' ? 'secretary' : 'treasurer',
+  ]))
+  const positionById = new Map(positions.map(position => [Number(position.id), position]))
+  const { data, error } = await supabase.from('council_members')
+    .select('id, term_id, student_id, position_id')
+    .eq('term_id', termId).eq('status', 'active').in('position_id', [...roleByPositionId.keys()])
   if (error) throw error
-  return data ?? []
+  return (data ?? []).map(member => ({
+    membership_id: member.id,
+    term_id: member.term_id,
+    student_id: member.student_id,
+    position_id: member.position_id,
+    role_key: roleByPositionId.get(Number(member.position_id)),
+    gender: positionById.get(Number(member.position_id))?.gender,
+  }))
 }
 
-export async function getCouncilOfficerSettings(termId) {
-  if (!termId) return { dual_role_genders: ['M'] }
-  const { data, error } = await supabase.from('council_officer_settings')
-    .select('term_id, dual_role_genders').eq('term_id', termId).maybeSingle()
-  if (error) throw error
-  return data ?? { term_id: termId, dual_role_genders: ['M'] }
-}
-
-export async function saveCouncilOfficerSettings({ termId, dualRoleGenders }) {
-  const { error } = await supabase.rpc('save_council_officer_settings', {
-    p_term_id: termId, p_dual_role_genders: dualRoleGenders ?? [],
-  })
-  if (error) throw error
-}
-
-export async function assignCouncilOfficer({ termId, role, studentId }) {
+export async function assignCouncilOfficer({ termId, role, gender, studentId }) {
   const { error } = await supabase.rpc('assign_council_officer', {
-    p_term_id: termId, p_role_key: role, p_student_id: studentId ?? null,
+    p_term_id: termId, p_role_key: role, p_gender: gender, p_student_id: studentId ?? null,
   })
   if (error) throw error
 }
