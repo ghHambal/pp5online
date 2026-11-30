@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1166'
+import { APP_VERSION } from './version.js?v=10.22.1167'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -330,6 +330,15 @@ function _hasScannerPermissionForToday(student, cfg = {}) {
 }
 
 function _prayerScanWindow(cfg = {}, extended = false) {
+  const dayKeys = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu']
+  const dayKey = dayKeys[new Date().getDay()]
+  const dayStart = dayKey ? cfg[`prayerScan${dayKey}StartTime`] : null
+  const dayEnd = dayKey ? cfg[`prayerScan${dayKey}EndTime`] : null
+  if (dayStart && dayEnd) {
+    const start = _timeToMinutes(dayStart, DEFAULT_PRAYER_SCAN_START)
+    const end = _timeToMinutes(dayEnd, DEFAULT_PRAYER_SCAN_END)
+    return { start, end, startLabel: _minutesToTime(start), endLabel: _minutesToTime(end) }
+  }
   const start = _timeToMinutes(cfg.prayerScanStartTime, DEFAULT_PRAYER_SCAN_START)
   const normalEnd = _timeToMinutes(cfg.prayerScanEndTime, DEFAULT_PRAYER_SCAN_END)
   const extendedEnd = _timeToMinutes(cfg.prayerScanExtendedEndTime, DEFAULT_PRAYER_SCAN_EXTENDED_END)
@@ -4107,7 +4116,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1166')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1167')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })

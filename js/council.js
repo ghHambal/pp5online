@@ -3,7 +3,7 @@ import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { createAIPromptCopyGate } from './ai-prompt-gate.js'
 import { getMyStudentProfile } from './student-api.js'
-import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers } from './api.js'
+import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
@@ -553,6 +553,7 @@ function getNavItems() {
   items.push({ id: 'news', icon: '📣', label: 'ประกาศ', group: 'council' })
   items.push({ id: 'roster', icon: '🏛️', label: 'สภาของเรา', group: 'council' })
   if (ctx.canScanIbadatPrayer) items.push({ id: 'ibadatScanner', icon: '🕌', label: 'ผู้สแกนละหมาด', group: 'council' })
+  if (ctx.isChair && ctx.chairGender === 'W') items.push({ id: 'prayerDuty', icon: '🗓️', label: 'เวรสแกนละหมาด', group: 'council' })
   if (ctx.isAdmin || ctx.isChair || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)) items.push({ id: 'dutyTracker', icon: '🗓️', label: 'บันทึกเวรรายวัน', group: 'council' })
   items.push({ id: 'activities', icon: '📅', label: 'กิจกรรม/การเข้าร่วม', group: 'council' })
   if (ctx.isAdmin || ctx.isCouncilAdvisor || ctx.isSavingsTreasurer || ctx.membership.some(m => m.status === 'active')) {
@@ -5581,6 +5582,172 @@ function renderChairTeamView() {
   return html || `<p class="text-sm text-[var(--muted-2)] text-center py-16">ยังไม่มีรายการรอดำเนินการ</p>`
 }
 
+async function openCouncilPrayerDutyManager() {
+  if (ctx?.role !== 'student' || !ctx?.isChair || ctx?.chairGender !== 'W') {
+    return showToast('หน้านี้ใช้ได้เฉพาะประธานสภานักเรียนหญิง', 'error')
+  }
+  if (document.getElementById('council-prayer-duty-overlay')) return
+
+  const overlay = document.createElement('div')
+  overlay.id = 'council-prayer-duty-overlay'
+  overlay.className = 'fixed inset-0 z-[200] overflow-y-auto bg-[var(--bg)] p-3 sm:p-5'
+  overlay.innerHTML = `<div class="mx-auto max-w-4xl">
+    <header class="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] px-4 py-3">
+      <h1 class="text-lg font-bold text-[var(--ink)]">เวรสแกนละหมาดปกติ</h1>
+      <button type="button" id="council-prayer-duty-close" class="rounded-xl border border-[var(--line)] px-3 py-2 text-sm font-bold text-[var(--ink-2)] hover:bg-[var(--surface-2)]">← กลับระบบสภา</button>
+    </header>
+    <main id="council-prayer-duty-content" class="space-y-4"><div class="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--muted)]">กำลังโหลดรายชื่อและตารางเวร…</div></main>
+  </div>`
+  document.body.append(overlay)
+  overlay.querySelector('#council-prayer-duty-close')?.addEventListener('click', () => overlay.remove())
+
+  try {
+    const activeTerm = councilTerms.find(term => term.status === 'active')
+    if (!activeTerm) throw new Error('ไม่พบวาระสภาที่กำลังดำรงตำแหน่ง')
+    const [members, config] = await Promise.all([
+      getCouncilMembers(null, activeTerm.id),
+      getSystemConfig(),
+    ])
+    const femaleMembers = members.filter(member => member.status === 'active'
+      && normalizeGender(member.council_positions?.gender) === 'W'
+      && member.students?.id && member.students?.student_code)
+    const memberIds = [...new Set(femaleMembers.map(member => Number(member.students.id)).filter(Number.isFinite))]
+    const { data: scannerPermissions, error: scannerError } = memberIds.length
+      ? await supabase.from('students').select('id, can_scan_prayer').in('id', memberIds)
+      : { data: [], error: null }
+    if (scannerError) throw scannerError
+    const permittedIds = new Set((scannerPermissions ?? []).filter(row => row.can_scan_prayer).map(row => Number(row.id)))
+    const candidates = femaleMembers
+      .filter(member => permittedIds.has(Number(member.students.id)))
+      .map(member => ({
+        id: Number(member.students.id),
+        code: String(member.students.student_code).trim(),
+        name: member.students.full_name ?? 'ไม่ระบุชื่อ',
+        room: member.students.main_room ?? 'ไม่ระบุห้อง',
+        position: member.council_positions?.position_name ?? 'สมาชิกสภา',
+        image: member.students.image_url || member.students.photo_url || '',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'th'))
+
+    const days = [
+      { key: 'Sun', name: 'วันอาทิตย์' }, { key: 'Mon', name: 'วันจันทร์' },
+      { key: 'Tue', name: 'วันอังคาร' }, { key: 'Wed', name: 'วันพุธ' },
+      { key: 'Thu', name: 'วันพฤหัสบดี' },
+    ]
+    const configCodes = value => [...new Set(String(value ?? '').split(/[\s,]+/).map(code => code.trim()).filter(Boolean))]
+    const dayDrafts = Object.fromEntries(days.map(day => [day.key, {
+      start: String(config[`prayerScan${day.key}StartTime`] || config.prayerScanStartTime || '12:20').slice(0, 5),
+      end: String(config[`prayerScan${day.key}EndTime`] || config.prayerScanEndTime || '12:50').slice(0, 5),
+      codes: new Set(configCodes(config[`prayerScanner${day.key}`]).filter(code => candidates.some(student => student.code === code))),
+    }]))
+    let activeDay = 'Sun'
+    const panel = overlay.querySelector('#council-prayer-duty-content')
+
+    const drawDay = () => {
+      const draft = dayDrafts[activeDay]
+      const day = days.find(item => item.key === activeDay)
+      const candidateHtml = candidates.map(student => `<label class="prayer-duty-candidate flex items-center gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--surface)] p-3 hover:bg-[var(--surface-2)]" data-search="${esc(`${student.name} ${student.code} ${student.room} ${student.position}`.toLowerCase())}">
+        <input type="checkbox" class="prayer-duty-member h-4 w-4 rounded border-[var(--line)] accent-[var(--ok)]" value="${student.id}" ${draft.codes.has(student.code) ? 'checked' : ''}>
+        ${student.image ? `<img src="${esc(student.image)}" alt="" class="h-11 w-9 rounded-lg object-cover object-top">` : `<span class="grid h-11 w-9 place-items-center rounded-lg bg-[var(--surface-2)] text-sm font-bold text-[var(--ink-2)]">${esc(student.name.slice(0, 1))}</span>`}
+        <span class="min-w-0 flex-1"><b class="block truncate text-sm text-[var(--ink)]">${esc(student.name)}</b><span class="block truncate text-xs text-[var(--muted)]">${esc(student.code)} · ${esc(student.room)} · ${esc(student.position)}</span></span>
+      </label>`).join('')
+
+      panel.innerHTML = `<section class="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-4 sm:p-5">
+        <h2 class="text-base font-bold text-[var(--ink)]">กำหนดผู้สแกนและเวลาแยกตามวัน</h2>
+        <p class="mt-1 text-sm text-[var(--muted)]">เลือกได้เฉพาะสมาชิกหญิงในวาระปัจจุบันที่ได้รับสิทธิ์สแกนละหมาดจากฝ่ายอีบาดัตแล้ว</p>
+        <p class="mt-1 text-xs text-[var(--muted)]">เวลาเริ่มและสิ้นสุดที่ตั้งในหน้านี้ใช้กับระบบสแกนละหมาดปกติของวันนั้น</p>
+      </section>
+      <nav class="flex gap-2 overflow-x-auto rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-2" role="tablist" aria-label="เลือกวันจัดเวร">
+        ${days.map(item => `<button type="button" role="tab" aria-selected="${item.key === activeDay}" data-prayer-duty-day="${item.key}" class="shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold ${item.key === activeDay ? 'bg-[var(--primary)] text-white' : 'text-[var(--ink-2)] hover:bg-[var(--surface-2)]'}">${item.name}</button>`).join('')}
+      </nav>
+      <form id="council-prayer-duty-form" class="space-y-4">
+        <section class="grid gap-3 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-4 sm:grid-cols-2 sm:p-5">
+          <label class="text-sm font-semibold text-[var(--ink-2)]">${day.name} · เริ่มสแกน<input name="start" type="time" value="${esc(draft.start)}" required class="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-3 font-mono text-base text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-45)]"></label>
+          <label class="text-sm font-semibold text-[var(--ink-2)]">${day.name} · สิ้นสุดการสแกน<input name="end" type="time" value="${esc(draft.end)}" required class="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-3 font-mono text-base text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-45)]"></label>
+        </section>
+        <section class="overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)]">
+          <div class="space-y-3 border-b border-[var(--line-soft)] p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold text-[var(--ink)]">สมาชิกผู้รับเวร · ${draft.codes.size} คน</h3><p class="text-xs text-[var(--muted)]">${candidates.length ? `เลือกจากสมาชิกที่มีสิทธิ์สแกน ${candidates.length} คน` : 'ยังไม่มีสมาชิกที่ได้รับสิทธิ์สแกน'}</p></div><button type="button" id="prayer-duty-select-visible" ${candidates.length ? '' : 'disabled'} class="rounded-xl border border-[var(--line)] px-3 py-2 text-xs font-bold text-[var(--ink-2)] disabled:opacity-50">เลือก/ยกเลิกที่แสดง</button></div>
+            <input id="prayer-duty-search" type="search" autocomplete="off" placeholder="ค้นหาชื่อ รหัส ห้อง หรือฝ่าย" class="w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-45)]">
+          </div>
+          <div id="prayer-duty-candidates" class="grid max-h-[55vh] gap-2 overflow-auto p-3 sm:grid-cols-2">${candidateHtml || '<p class="col-span-full rounded-xl border border-dashed border-[var(--line)] p-6 text-center text-sm text-[var(--muted)]">ไม่มีรายชื่อที่เลือกได้ กรุณาให้ฝ่ายอีบาดัตมอบสิทธิ์สแกนก่อน</p>'}</div>
+        </section>
+        <button type="submit" class="w-full rounded-xl bg-[var(--ok)] px-4 py-3 text-sm font-bold text-white hover:brightness-95 disabled:opacity-50">บันทึกเวรและเวลาของ${day.name}</button>
+      </form>`
+
+      const form = panel.querySelector('#council-prayer-duty-form')
+      const captureDraft = () => {
+        if (!form) return
+        dayDrafts[activeDay].start = form.elements.start.value
+        dayDrafts[activeDay].end = form.elements.end.value
+        dayDrafts[activeDay].codes = new Set([...form.querySelectorAll('.prayer-duty-member:checked')]
+          .map(input => candidates.find(student => student.id === Number(input.value))?.code).filter(Boolean))
+      }
+      form?.addEventListener('input', event => {
+        captureDraft()
+        if (event.target.id === 'prayer-duty-search') {
+          const query = event.target.value.trim().toLowerCase()
+          panel.querySelectorAll('.prayer-duty-candidate').forEach(row => row.classList.toggle('hidden', !!query && !row.dataset.search.includes(query)))
+        }
+        const count = form.querySelectorAll('.prayer-duty-member:checked').length
+        const title = form.querySelector('h3')
+        if (title) title.textContent = `สมาชิกผู้รับเวร · ${count} คน`
+      })
+      form?.addEventListener('change', captureDraft)
+      panel.querySelector('#prayer-duty-select-visible')?.addEventListener('click', () => {
+        const visible = [...panel.querySelectorAll('.prayer-duty-candidate:not(.hidden) .prayer-duty-member')]
+        const select = visible.length > 0 && !visible.every(input => input.checked)
+        visible.forEach(input => { input.checked = select })
+        captureDraft()
+        const title = form.querySelector('h3')
+        if (title) title.textContent = `สมาชิกผู้รับเวร · ${draft.codes.size} คน`
+      })
+      form?.addEventListener('submit', async event => {
+        event.preventDefault()
+        captureDraft()
+        const submit = form.querySelector('button[type="submit"]')
+        if (!draft.start || !draft.end || draft.start >= draft.end) {
+          showToast('เวลาเริ่มสแกนต้องอยู่ก่อนเวลาสิ้นสุด', 'warning')
+          return
+        }
+        submit.disabled = true
+        submit.textContent = 'กำลังบันทึก…'
+        try {
+          const studentIds = candidates.filter(student => draft.codes.has(student.code)).map(student => student.id)
+          const { data, error } = await supabase.rpc('set_council_prayer_scanner_duty', {
+            p_day: activeDay,
+            p_student_ids: studentIds,
+            p_start_time: draft.start,
+            p_end_time: draft.end,
+          })
+          if (error) throw error
+          const savedCodes = new Set(configCodes(data?.scanner_codes))
+          draft.codes = new Set(candidates.filter(student => savedCodes.has(student.code)).map(student => student.code))
+          config[`prayerScan${activeDay}StartTime`] = data?.start_time ?? draft.start
+          config[`prayerScan${activeDay}EndTime`] = data?.end_time ?? draft.end
+          showToast(`บันทึกเวรและเวลา${day.name}แล้ว`, 'success')
+          drawDay()
+        } catch (error) {
+          showToast('บันทึกเวรไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error')
+          submit.disabled = false
+          submit.textContent = `บันทึกเวรและเวลาของ${day.name}`
+        }
+      })
+    }
+
+    panel.addEventListener('click', event => {
+      const tab = event.target.closest('[data-prayer-duty-day]')
+      if (!tab || tab.dataset.prayerDutyDay === activeDay) return
+      activeDay = tab.dataset.prayerDutyDay
+      drawDay()
+    })
+    drawDay()
+  } catch (error) {
+    const panel = overlay.querySelector('#council-prayer-duty-content')
+    if (panel) panel.innerHTML = `<div class="rounded-2xl border border-[var(--bad-soft-line)] bg-[var(--bad-soft)] p-5 text-sm text-[var(--bad)]">โหลดหน้าจัดเวรไม่สำเร็จ: ${esc(getFriendlyErrorMessage(error))}</div>`
+  }
+}
+
 async function openCouncilIbadatPrayerAdmin() {
   if (!ctx?.canScanIbadatPrayer) return showToast('บัญชีนี้ไม่มีสิทธิ์จัดการผู้สแกนฝ่ายอีบาดัต', 'error')
   if (document.getElementById('council-ibadat-prayer-admin-overlay')) return
@@ -6323,6 +6490,12 @@ function render() {
   if (activeView === 'ibadatScanner') {
     content.innerHTML = '<div class="py-16 text-center text-sm text-[var(--muted)]">กำลังเปิดหน้ามอบสิทธิ์สแกนเนอร์…</div>'
     openCouncilIbadatPrayerAdmin()
+    return
+  }
+
+  if (activeView === 'prayerDuty') {
+    content.innerHTML = '<div class="py-16 text-center text-sm text-[var(--muted)]">กำลังเปิดหน้าจัดเวรสแกนละหมาด…</div>'
+    openCouncilPrayerDutyManager()
     return
   }
 
