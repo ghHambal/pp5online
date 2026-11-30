@@ -24,6 +24,17 @@ const hasCanvasInk = (ctx, canvas) => {
   for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) return true
   return false
 }
+const snapshotCanvas = canvas => {
+  const snapshot = document.createElement('canvas')
+  snapshot.width = canvas.width
+  snapshot.height = canvas.height
+  snapshot.getContext('2d').drawImage(canvas, 0, 0)
+  return snapshot
+}
+const restoreCanvas = (ctx, canvas, snapshot) => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(snapshot, 0, 0)
+}
 const asText = value => Array.isArray(value) ? value.map(v => typeof v === 'string' ? v : JSON.stringify(v)).join('\n') : value == null ? '' : String(value)
 const asInt = (value, fallback = null) => Number.isFinite(Number(value)) ? Math.trunc(Number(value)) : fallback
 const isoDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? '')) ? String(value) : null
@@ -87,14 +98,18 @@ function bindReflectionNote(box) {
     return { x: (event.clientX - rect.left) * canvas.width / rect.width, y: (event.clientY - rect.top) * canvas.height / rect.height }
   }
   canvas.addEventListener('pointerdown', event => {
-    event.preventDefault(); event.stopPropagation(); undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height)); if (undoStack.length > 20) undoStack.shift(); drawing = true; hasDrawing = true; canvas.setPointerCapture?.(event.pointerId)
+    event.preventDefault(); event.stopPropagation(); undoStack.push(snapshotCanvas(canvas)); if (undoStack.length > 12) undoStack.shift(); drawing = true; hasDrawing = true; canvas.setPointerCapture?.(event.pointerId)
     const p = point(event); ctx.beginPath(); ctx.moveTo(p.x, p.y); applyCanvasBrush(ctx, pen.value, size.value, color.value)
   })
   canvas.addEventListener('pointermove', event => {
     if (!drawing) return
-    event.preventDefault(); event.stopPropagation(); const p = point(event); ctx.lineTo(p.x, p.y); applyCanvasBrush(ctx, pen.value, size.value, color.value); ctx.stroke()
+    event.preventDefault(); event.stopPropagation();
+    const points = event.getCoalescedEvents?.() ?? [event]
+    applyCanvasBrush(ctx, pen.value, size.value, color.value)
+    for (const sample of points) { const p = point(sample); ctx.lineTo(p.x, p.y) }
+    ctx.stroke()
   })
-  const endDrawing = event => { event.stopPropagation(); drawing = false; hasDrawing = hasCanvasInk(ctx, canvas) }
+  const endDrawing = event => { event.stopPropagation(); drawing = false }
   for (const eventName of ['pointerup', 'pointercancel']) canvas.addEventListener(eventName, endDrawing)
   mode.addEventListener('change', syncMode)
   color.addEventListener('input', () => { applyCanvasBrush(ctx, pen.value, size.value, color.value); paintTextStyle() })
@@ -103,7 +118,7 @@ function bindReflectionNote(box) {
   font.addEventListener('change', paintTextStyle)
   box.querySelector('[data-note-undo]').addEventListener('click', () => {
     const previous = undoStack.pop()
-    if (previous) ctx.putImageData(previous, 0, 0)
+    if (previous) restoreCanvas(ctx, canvas, previous)
     hasDrawing = hasCanvasInk(ctx, canvas)
   })
   box.querySelector('[data-note-clear]').addEventListener('click', () => { ctx.clearRect(0, 0, canvas.width, canvas.height); undoStack.length = 0; hasDrawing = false })
@@ -786,9 +801,19 @@ function bindPad(box) {
     else { ctx.clearRect(0, 0, canvas.width, canvas.height); undoStack.length = 0; drawn = false; applyCanvasBrush(ctx, pen.value, size.value, color.value) }
   }
   const pos = e => { const r = canvas.getBoundingClientRect(), p = e.touches?.[0] ?? e; return { x:(p.clientX-r.left)*canvas.width/r.width, y:(p.clientY-r.top)*canvas.height/r.height } }
-  const start = e => { if (mode.value !== 'draw') return; e.preventDefault(); e.stopPropagation(); undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height)); if (undoStack.length > 20) undoStack.shift(); drawing = true; drawn = true; last = pos(e); canvas.setPointerCapture?.(e.pointerId); applyCanvasBrush(ctx, pen.value, size.value, color.value) }
-  const move = e => { if (!drawing) return; e.preventDefault(); e.stopPropagation(); const p=pos(e); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); applyCanvasBrush(ctx, pen.value, size.value, color.value); ctx.stroke(); last=p }
-  const end = e => { e?.stopPropagation(); drawing = false; drawn = hasCanvasInk(ctx, canvas) }
+  const start = e => { if (mode.value !== 'draw') return; e.preventDefault(); e.stopPropagation(); undoStack.push(snapshotCanvas(canvas)); if (undoStack.length > 12) undoStack.shift(); drawing = true; drawn = true; last = pos(e); canvas.setPointerCapture?.(e.pointerId); applyCanvasBrush(ctx, pen.value, size.value, color.value) }
+  const move = e => {
+    if (!drawing) return
+    e.preventDefault(); e.stopPropagation()
+    const points = e.getCoalescedEvents?.() ?? [e]
+    applyCanvasBrush(ctx, pen.value, size.value, color.value)
+    for (const sample of points) {
+      const p = pos(sample)
+      ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke()
+      last = p
+    }
+  }
+  const end = e => { e?.stopPropagation(); drawing = false }
   canvas.addEventListener('pointerdown', start); canvas.addEventListener('pointermove', move); canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end)
   mode.addEventListener('change', setMode)
   const updateSource = () => {
@@ -812,7 +837,7 @@ function bindPad(box) {
   typed.addEventListener('input', renderTyped); font.addEventListener('change', renderTyped)
   box.querySelector('[data-sign-undo]').addEventListener('click', () => {
     const previous = undoStack.pop()
-    if (previous) ctx.putImageData(previous, 0, 0)
+    if (previous) restoreCanvas(ctx, canvas, previous)
     drawn = hasCanvasInk(ctx, canvas)
   })
   box.querySelector('[data-sign-clear]').addEventListener('click', () => { ctx.clearRect(0,0,canvas.width,canvas.height); undoStack.length = 0; if (mode.value === 'type') typed.value = ''; drawn=false })

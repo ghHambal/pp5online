@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1167'
+import { APP_VERSION } from './version.js?v=10.22.1168'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1168': [
+    'ปรับพื้นที่เขียนลายมือและลายเซ็นให้ลากเขียนต่อเนื่องขึ้น ลดอาการหน่วงระหว่าง stroke และรองรับจุดสัมผัสที่อุปกรณ์ส่งมาเป็นชุด',
+  ],
   '10.22.1167': [
     'เพิ่มเมนูประธานสภาหญิงสำหรับจัดเวรสแกนละหมาดปกติและตั้งเวลาเริ่ม–สิ้นสุดแยกตามวัน',
   ],
