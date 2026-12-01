@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1172'
+import { APP_VERSION } from './version.js?v=10.22.1173'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1173': [
+    'เพิ่มสถานะละหมาดอัตโนมัติให้นักเรียนแกนนำที่สแกนละหมาด และแจ้งนักเรียนไปรับ QR Code ใหม่พร้อมยืนยันรับบัตรจากหน้าพิมพ์ QR',
+  ],
   '10.22.1172': [
     'ปรับ QR เช็กชื่อให้เปิดได้ทันที พร้อมปุ่มทุกคาบเหมือนในฟอร์ม และรองรับเลขคาบเรียนมากกว่า 8',
   ],

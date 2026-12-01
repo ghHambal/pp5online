@@ -16,7 +16,7 @@ import {
   openEmailLinkPrompt,
   completeGoogleEmailLink,
 } from './student-views.js'
-import { getSystemConfig, getAcademicTerms, updateLastSeen, logLogin, getActiveAnnouncements, getDepartments } from './api.js'
+import { getSystemConfig, getAcademicTerms, updateLastSeen, logLogin, getActiveAnnouncements, getDepartments, getMyPendingQrPickupNotice } from './api.js'
 import { academicTermKey, collectAcademicTerms, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { getRegradeConfig, getMyRegradeSubjects } from './regrade-api.js'
 import { showRegradeOverviewPopup } from './regrade-overview-notice.js'
@@ -152,6 +152,33 @@ async function _checkTerangganuSurveyNudge() {
   } catch { /* ไม่ block */ }
 }
 
+async function _checkQrPickupNotice() {
+  try {
+    const pending = await getMyPendingQrPickupNotice(_student?.id)
+    if (!pending || document.getElementById('qr-pickup-notice')) return
+
+    const overlay = document.createElement('div')
+    overlay.id = 'qr-pickup-notice'
+    overlay.className = 'fixed inset-0 z-[210] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4'
+    overlay.setAttribute('role', 'alertdialog')
+    overlay.setAttribute('aria-modal', 'true')
+    overlay.setAttribute('aria-labelledby', 'qr-pickup-notice-title')
+    overlay.innerHTML = `
+      <section class="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+        <button type="button" data-close-qr-pickup aria-label="ปิด" class="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full text-2xl text-gray-400 hover:bg-gray-100">×</button>
+        <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-3xl">🪪</div>
+        <h2 id="qr-pickup-notice-title" class="text-center text-xl font-extrabold text-slate-900">QR Code ใหม่พร้อมรับแล้ว</h2>
+        <p class="mt-3 text-center text-sm leading-relaxed text-slate-600">กรุณาไปรับ QR Code ที่ห้องปกครอง และเตรียมค่าบริการ <strong class="text-emerald-700">5 บาท</strong></p>
+        <p class="mt-2 text-center text-xs text-gray-400">ข้อความนี้จะแสดงอีกครั้งจนกว่าครูหรือแอดมินจะยืนยันว่ารับบัตรแล้ว</p>
+        <button type="button" data-close-qr-pickup class="mt-6 w-full rounded-xl bg-emerald-600 px-4 py-3 font-bold text-white hover:bg-emerald-700">รับทราบ</button>
+      </section>`
+    document.body.append(overlay)
+    overlay.querySelectorAll('[data-close-qr-pickup]').forEach(button => button.addEventListener('click', () => overlay.remove()))
+  } catch (error) {
+    console.warn('Could not load QR pickup notice:', error)
+  }
+}
+
 // ── Web Push Notifications ────────────────────────────────────────────────────
 async function _registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return
@@ -253,6 +280,7 @@ async function init() {
   _bindNav()
   initInstallPrompt()
   navigate('overview')
+  _checkQrPickupNotice()
 
   _startStudentPolling()   // polling 30 วิ
   if (_student?.profile_id) injectFeedbackWidget({ profileId: _student.profile_id, role: 'student', name: _student.full_name })

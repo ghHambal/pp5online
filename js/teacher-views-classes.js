@@ -7394,7 +7394,7 @@ async function _initQrRequestsPanel(containerEl, { teacher, cols, showCode, show
           </div>
           <div class="flex flex-wrap gap-1.5 mt-2">
             ${isPending ? `<button type="button" data-action="fulfill" data-id="${r.id}" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px]">🖨️ ทำเสร็จแล้ว (พิมพ์บัตร)</button>` : ''}
-            <button type="button" data-action="toggle-pickup" data-id="${r.id}" class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border ${r.picked_up_at ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}">🤝 ${r.picked_up_at ? 'มารับแล้ว' : 'มารับหรือยัง'}</button>
+            ${r.printed_at ? `<button type="button" data-action="toggle-pickup" data-id="${r.id}" class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border ${r.picked_up_at ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-50'}">🤝 ${r.picked_up_at ? 'รับ QR Code แล้ว' : 'ยืนยันรับ QR Code แล้ว'}</button>` : ''}
             <button type="button" data-action="toggle-fine" data-id="${r.id}" class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border ${r.fine_paid_at ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}">💰 ${r.fine_paid_at ? 'ชำระค่าปรับแล้ว' : 'ชำระค่าปรับหรือยัง'}</button>
             <button type="button" data-action="delete" data-id="${r.id}" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[11px]">🗑️ ลบ</button>
           </div>
@@ -7560,6 +7560,7 @@ async function _initQrRequestsPanel(containerEl, { teacher, cols, showCode, show
       await setQrReissueRequestStatus(id, field, next)
       req[field] = next
       _renderRequestsList()
+      if (field === 'picked_up_at') showToast(next ? 'ยืนยันรับ QR Code แล้ว ปิดการแจ้งเตือนของนักเรียนแล้ว' : 'ยกเลิกการยืนยันรับ QR Code แล้ว', 'success')
     } catch (err) {
       showToast('บันทึกไม่สำเร็จ: ' + (getFriendlyErrorMessage(err)), 'error')
     }

@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1172'
+import { APP_VERSION } from './version.js?v=10.22.1173'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -4201,7 +4201,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1172')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1173')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -5128,6 +5128,32 @@ export async function renderStudentPrayerScanner(student, options = {}) {
 
     // Append queue
     queue.push(newRecord)
+
+    // นักเรียนแกนนำที่รับหน้าที่สแกนอยู่ที่จุดละหมาด ให้บันทึกสถานะของตนเองเป็นละหมาด
+    // เมื่อมีการสแกนนักเรียนสำเร็จครั้งแรกของวัน โดยใช้คิวเดิมเพื่อรองรับกรณีออฟไลน์
+    const scannerId = Number(operatorUser?.id)
+    const scannerAlreadyQueued = queue.some(item => Number(item.student_id) === scannerId && item.check_date === today)
+    const scannerAlreadyRecorded = window._syncedStudentIdsToday.has(scannerId)
+    if (!isOperatorTeacher && operatorUser?.can_scan_prayer && scannerId && scannerId !== Number(student.id) && !scannerAlreadyQueued && !scannerAlreadyRecorded) {
+      queue.push({
+        student_id: scannerId,
+        main_room: operatorUser.main_room,
+        check_date: today,
+        status: 'pray',
+        week_number: weekN,
+        location: activeLocation,
+        full_name: operatorUser.full_name,
+        student_code: operatorUser.student_code,
+        scanned_by: null,
+        input_method: 'qr',
+        scanner_code: null,
+        scanner_name: null,
+        scanner_room: null,
+        scanner_gender: null,
+        same_room_flag: false,
+      })
+      window._syncedStudentIdsToday.add(scannerId)
+    }
     localStorage.setItem('prayer_scan_queue', JSON.stringify(queue))
 
     // Add to device history

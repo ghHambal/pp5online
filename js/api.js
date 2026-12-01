@@ -1319,6 +1319,21 @@ export async function getMyOpenQrReissueRequest(studentId) {
   return data ?? null
 }
 
+// แจ้งเตือนรับบัตรเฉพาะรายการที่พิมพ์แล้วและยังไม่ยืนยันรับจริง
+export async function getMyPendingQrPickupNotice(studentId) {
+  if (!studentId) return null
+  const { data, error } = await supabase.from('qr_reissue_requests')
+    .select('id, printed_at, picked_up_at')
+    .eq('student_id', studentId)
+    .not('printed_at', 'is', null)
+    .is('picked_up_at', null)
+    .order('printed_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data ?? null
+}
+
 export async function getQrReissueRequests({ limit = 200 } = {}) {
   const { data, error } = await supabase.from('qr_reissue_requests')
     .select('id, student_id, requested_at, printed_at, picked_up_at, fine_paid_at, reissue_log_id, feedback_id, students(id, student_code, full_name, main_room)')
