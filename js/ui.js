@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1169'
+import { APP_VERSION } from './version.js?v=10.22.1170'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1170': [
+    'เพิ่มแถบเวลาถอยหลังบน QR เช็กชื่อ และปรับฟอร์มให้เริ่มต้นสถานะว่าง โดยบันทึกเฉพาะนักเรียนที่เลือกสถานะแล้ว',
+  ],
   '10.22.1169': [
     'เพิ่ม QR เช็กชื่อรายคาบ ให้นักเรียนสแกนจากหน้าโปรไฟล์และบันทึกสถานะกลับเข้าฟอร์มครูอัตโนมัติ พร้อมตรวจสิทธิ์ห้องและอายุ QR',
   ],

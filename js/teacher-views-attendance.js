@@ -1847,7 +1847,7 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
       <div class="overflow-y-auto flex-1 px-4 py-2 space-y-1">
         ${students.map((s, i) => {
           const savedStatus = attMap[s.id]?.[sessN] ?? null
-          const cur = savedStatus ?? (delegateMode ? null : 'present')
+          const cur = savedStatus
           return `<div class="flex items-center gap-1.5 py-1.5 border-b border-gray-50" data-modal-sid="${s.id}">
             <span class="text-gray-400 text-xs w-5 text-right flex-shrink-0">${i+1}</span>
             ${s.image_url
@@ -2460,14 +2460,13 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
     saveBtn.disabled = true; saveBtn.textContent = 'กำลังบันทึก...'
     const targetSessions = (hasMulti && syncEnabled) ? sameDateSessions.map(s => s.n) : [sessN]
     try {
-      const studentStatuses = students.map(s => {
+      const studentStatuses = students.flatMap(s => {
         const row    = modal.querySelector(`[data-modal-sid="${s.id}"]`)
 
         // หาปุ่มที่ active (มีสีจาก STATUS_LIST.color)
         const active = Array.from(row?.querySelectorAll('.att-modal-status') ?? [])
           .find(b => !b.className.includes('bg-white'))
-        const status = active?.dataset.status ?? 'present'
-        return { student: s, status }
+        return active ? [{ student: s, status: active.dataset.status }] : []
       })
       const allRecords = []
       for (const sn of targetSessions) {
@@ -2485,12 +2484,12 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
           const row = modal.querySelector(`[data-modal-sid="${allRecords[i].student_id}"]`)
           if (row?.querySelector('[data-att-touched]')?.dataset.attTouched !== '1') allRecords.splice(i, 1)
         }
-        if (!allRecords.length) {
-          showToast('เลือกสถานะนักเรียนอย่างน้อย 1 คนก่อนบันทึก', 'warning')
-          saveBtn.disabled = false
-          saveBtn.textContent = '💾 บันทึกการเช็คชื่อ'
-          return
-        }
+      }
+      if (!allRecords.length) {
+        showToast('เลือกสถานะนักเรียนอย่างน้อย 1 คนก่อนบันทึก', 'warning')
+        saveBtn.disabled = false
+        saveBtn.textContent = '💾 บันทึกการเช็คชื่อ'
+        return
       }
       await saveAttendance(allRecords)
       allRecords.forEach(r => {
@@ -2530,7 +2529,12 @@ async function _openAttendanceCheckinQrModal({ token, className, subjectName, da
       <div class="mx-auto my-5 flex h-64 w-64 items-center justify-center rounded-2xl border border-gray-100 bg-white shadow-inner">
         <canvas data-qr class="h-56 w-56"></canvas>
       </div>
-      <p data-expiry class="text-sm font-bold text-amber-600">QR นี้ใช้ได้ 90 วินาที</p>
+      <div class="mx-auto mt-1 w-full max-w-xs">
+        <div class="h-2.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="เวลาที่ QR ใช้งานได้" aria-valuemin="0" aria-valuemax="90" aria-valuenow="90">
+          <div data-expiry-bar class="h-full w-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-500 transition-[width] duration-1000 ease-linear"></div>
+        </div>
+        <p data-expiry class="mt-2 text-sm font-bold text-amber-600">QR นี้ใช้ได้ 90 วินาที</p>
+      </div>
       <p class="mt-2 text-xs leading-relaxed text-gray-500">ให้นักเรียนเปิดหน้าโปรไฟล์ในระบบ แล้วกด “เปิดกล้องเช็กชื่อ / เช็กอิน” เพื่อสแกน QR นี้</p>
       <button type="button" data-close class="mt-5 w-full rounded-xl border border-gray-200 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-50">กลับไปเช็คชื่อ</button>
     </div>`
@@ -2560,13 +2564,20 @@ async function _openAttendanceCheckinQrModal({ token, className, subjectName, da
   }
   let secondsLeft = 90
   const expiry = modal.querySelector('[data-expiry]')
+  const expiryBar = modal.querySelector('[data-expiry-bar]')
+  const progressBar = modal.querySelector('[role="progressbar"]')
   timer = setInterval(() => {
     secondsLeft -= 1
     if (!expiry?.isConnected) { clearInterval(timer); return }
+    const progress = Math.max(0, (secondsLeft / 90) * 100)
+    if (expiryBar) expiryBar.style.width = `${progress}%`
+    if (progressBar) progressBar.setAttribute('aria-valuenow', String(secondsLeft))
     expiry.textContent = secondsLeft > 0 ? `QR นี้ใช้ได้อีก ${secondsLeft} วินาที` : 'QR หมดอายุแล้ว ปิดหน้าต่างแล้วกดแสดง QR ใหม่'
     if (secondsLeft <= 0) {
       clearInterval(timer)
       modal.querySelector('[data-qr]')?.classList.add('opacity-20')
+      expiryBar?.classList.replace('from-amber-400', 'from-gray-400')
+      expiryBar?.classList.replace('to-emerald-500', 'to-gray-400')
     }
   }, 1000)
   return closed
