@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1168'
+import { APP_VERSION } from './version.js?v=10.22.1169'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3214,6 +3214,11 @@ export async function renderStudentProfile(student, onLogout) {
           <span class="text-center text-[9px] font-semibold leading-tight sm:text-[11px]">ขอบัตร QR</span>
         </button>
       </div>
+      <button id="btn-stu-attendance-checkin" type="button"
+        class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
+        <span class="text-lg" aria-hidden="true">📷</span>
+        <span>เปิดกล้องเช็กชื่อ / เช็กอิน</span>
+      </button>
     </div>
 
     <button type="button" id="btn-stu-my-certificates-profile" class="relative overflow-hidden bg-gradient-to-r from-amber-500 to-yellow-500 rounded-2xl border border-amber-400 shadow-md p-4 sm:p-5 mb-4 text-white flex items-center justify-between gap-4 hover:opacity-95 active:scale-[0.98] transition-all w-full text-left">
@@ -3242,6 +3247,7 @@ export async function renderStudentProfile(student, onLogout) {
   `)
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
+  document.getElementById('btn-stu-attendance-checkin')?.addEventListener('click', _openStudentAttendanceQrScanner)
   document.getElementById('btn-stu-leave-request')?.addEventListener('click', () => renderStudentLeaveRequests(student))
   document.getElementById('btn-stu-contact-admin')?.addEventListener('click', () => {
     window._openFeedbackWidget?.()
@@ -3653,6 +3659,68 @@ export async function renderStudentProfile(student, onLogout) {
       modal.remove()
     })
   })
+}
+
+async function _openStudentAttendanceQrScanner() {
+  document.getElementById('student-attendance-checkin-modal')?.remove()
+  const modal = document.createElement('div')
+  modal.id = 'student-attendance-checkin-modal'
+  modal.className = 'fixed inset-0 z-[320] flex items-center justify-center bg-black/70 p-4'
+  modal.innerHTML = `
+    <div class="w-full max-w-sm rounded-3xl bg-white p-5 text-center shadow-2xl">
+      <div class="flex items-center justify-between gap-3 text-left">
+        <div><h3 class="text-base font-extrabold text-gray-800">สแกน QR เช็กชื่อ</h3>
+          <p class="mt-1 text-xs text-gray-500">สแกน QR ที่ครูแสดงสำหรับคาบเรียนนี้</p></div>
+        <button type="button" data-close class="rounded-xl px-3 py-1.5 text-gray-400 hover:bg-gray-100" aria-label="ปิด">✕</button>
+      </div>
+      <div id="student-attendance-camera" class="mx-auto mt-4 min-h-64 w-full overflow-hidden rounded-2xl bg-gray-950"></div>
+      <p data-message class="mt-3 text-xs text-gray-500">กำลังขอเปิดกล้อง...</p>
+      <button type="button" data-close class="mt-4 w-full rounded-xl border border-gray-200 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-50">ปิดกล้อง</button>
+    </div>`
+  document.body.appendChild(modal)
+  let scanner = null
+  let submitted = false
+  const close = async () => {
+    if (scanner) { await scanner.stop().catch(() => {}); scanner.clear?.(); scanner = null }
+    modal.remove()
+  }
+  modal.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
+  modal.addEventListener('click', event => { if (event.target === modal) close() })
+  try {
+    const onDecoded = async decodedText => {
+      if (submitted) return
+      const match = String(decodedText ?? '').trim().match(/^PP5ATT:([0-9a-f-]{36})$/i)
+      if (!match) {
+        const message = modal.querySelector('[data-message]')
+        if (message) message.textContent = 'QR นี้ไม่ใช่ QR เช็กชื่อของ ปพ.5'
+        return
+      }
+      submitted = true
+      const message = modal.querySelector('[data-message]')
+      if (message) message.textContent = 'กำลังบันทึกการเช็กชื่อ...'
+      try {
+        await scanner?.stop().catch(() => {})
+        const { data, error } = await supabase.rpc('submit_attendance_qr_checkin', { p_token: match[1] })
+        if (error) throw error
+        await close()
+        if (data?.status === 'already_checked_in') {
+          showToast(`คุณเช็กชื่อวิชานี้แล้ว${data.class_name ? ` (${data.class_name})` : ''}`, 'info')
+        } else if (data?.status === 'status_preserved') {
+          showToast(`สแกนสำเร็จ แต่ระบบคงสถานะเช็กชื่อเดิมไว้${data.class_name ? ` (${data.class_name})` : ''}`, 'info')
+        } else {
+          showToast(`เช็กชื่อสำเร็จ${data?.class_name ? ` · ${data.class_name}` : ''} ✅`, 'success')
+        }
+      } catch (err) {
+        submitted = false
+        if (message?.isConnected) message.textContent = 'เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
+        showToast('เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+      }
+    }
+    scanner = await startPrayerCamera('student-attendance-camera', onDecoded)
+  } catch (err) {
+    const message = modal.querySelector('[data-message]')
+    if (message) message.textContent = 'เปิดกล้องไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
+  }
 }
 
 // ─── Leave Permission Status/History Modal (full-screen, 2 tabs) ──────────────
@@ -4116,7 +4184,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1168')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1169')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
