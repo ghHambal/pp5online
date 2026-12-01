@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1171'
+import { APP_VERSION } from './version.js?v=10.22.1172'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1172': [
+    'ปรับ QR เช็กชื่อให้เปิดได้ทันที พร้อมปุ่มทุกคาบเหมือนในฟอร์ม และรองรับเลขคาบเรียนมากกว่า 8',
+  ],
   '10.22.1171': [
     'แก้การเปิดและปิดกล้องสแกน QR ของนักเรียน พร้อมเพิ่มการเลือกหลายคาบและแจ้งเตือนครูเมื่อมีนักเรียนเช็กชื่อสำเร็จ',
   ],

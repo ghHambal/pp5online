@@ -1883,23 +1883,39 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
       const periods = (hasMulti ? sameDateSessions : [{ n: sessN }]).map(period => ({
         displayNumber: Number(period.n),
         sessionNumber: Number(sessionRemap(period.n)),
+        current: Number(period.n) === Number(sessN),
       }))
+      const initialEveryPeriod = hasMulti && syncEnabled
+      const initialSessionNumbers = initialEveryPeriod
+        ? periods.map(period => period.sessionNumber)
+        : [Number(sessionRemap(sessN))]
+      const createToken = async sessionNumbers => {
+        const { data, error } = await supabase.rpc('create_attendance_checkin_qr', {
+          p_class_id: Number(qrClassId),
+          p_display_class_id: Number(classData.id),
+          p_session_numbers: sessionNumbers,
+          p_check_date: date,
+        })
+        if (error) throw error
+        return data
+      }
+      const initialToken = await createToken(initialSessionNumbers)
       const token = await _openAttendanceCheckinQrModal({
+        token: initialToken,
         className: classData.class_name,
         subjectName: classData.master_subjects?.subject_name,
         date,
         periods,
         students,
         defaultSessionNumber: sessN,
-        createToken: async sessionNumbers => {
-          const { data, error } = await supabase.rpc('create_attendance_checkin_qr', {
-            p_class_id: Number(qrClassId),
-            p_display_class_id: Number(classData.id),
-            p_session_numbers: sessionNumbers,
-            p_check_date: date,
-          })
-          if (error) throw error
-          return data
+        createToken,
+        everyPeriodEnabled: initialEveryPeriod,
+        onEveryPeriodChange: enabled => {
+          syncEnabled = enabled
+          const syncControl = modal.querySelector('#att-sync-btn')
+          if (!syncControl) return
+          syncControl.className = `text-xs px-2.5 py-1.5 rounded-lg font-medium transition-all shadow-sm ${enabled ? 'bg-emerald-500 text-white' : 'bg-gray-200 text-gray-500'}`
+          syncControl.innerHTML = enabled ? `✓ ทุกคาบ (${sameDateSessions.length})` : `✗ ทุกคาบ (${sameDateSessions.length})`
         },
       })
       if (!token) return
@@ -1933,14 +1949,7 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
         updatedStudents.add(studentId)
       }
       if (updatedStudents.size) {
-        if (hasMulti) {
-          syncEnabled = false
-          if (syncBtn) {
-            syncBtn.className = 'text-xs px-2.5 py-1.5 rounded-lg font-medium transition-all shadow-sm bg-gray-200 text-gray-500'
-            syncBtn.innerHTML = `✗ ทุกคาบ (${sameDateSessions.length})`
-          }
-        }
-        showToast(`รับผลเช็กชื่อจาก QR แล้ว ${updatedStudents.size} คน — บันทึกตามคาบที่เลือก และโหลดสถานะไว้ในฟอร์มแล้ว`, 'success')
+        showToast(`รับผลเช็กชื่อจาก QR แล้ว ${updatedStudents.size} คน — โหลดสถานะกลับไว้ในฟอร์มแล้ว`, 'success')
       }
     } catch (err) {
       showToast('สร้าง QR เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
@@ -2533,7 +2542,7 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
 
 }
 
-async function _openAttendanceCheckinQrModal({ className, subjectName, date, periods, students, createToken, defaultSessionNumber }) {
+async function _openAttendanceCheckinQrModal({ token: initialToken, className, subjectName, date, periods, students, createToken, everyPeriodEnabled, onEveryPeriodChange }) {
   document.getElementById('attendance-checkin-qr-modal')?.remove()
   const modal = document.createElement('div')
   modal.id = 'attendance-checkin-qr-modal'
@@ -2547,20 +2556,10 @@ async function _openAttendanceCheckinQrModal({ className, subjectName, date, per
         </div>
         <button type="button" data-close class="rounded-xl px-3 py-1.5 text-gray-400 hover:bg-gray-100" aria-label="ปิด">✕</button>
       </div>
-      <fieldset data-period-picker class="mt-4 rounded-2xl border border-gray-200 p-3 text-left">
-        <legend class="px-1 text-xs font-bold text-gray-700">เลือกคาบที่จะเช็กชื่อ</legend>
-        <div class="grid grid-cols-2 gap-2">
-          ${periods.map(period => `<label class="flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-sm text-gray-700">
-            <input type="checkbox" data-period="${period.sessionNumber}" ${period.displayNumber === Number(defaultSessionNumber) ? 'checked' : ''} class="h-4 w-4 accent-emerald-600" />
-            คาบที่ ${period.displayNumber}
-          </label>`).join('')}
-        </div>
-        <p data-period-count class="mt-2 text-[11px] font-semibold text-emerald-700"></p>
-        <p class="mt-2 text-[11px] leading-relaxed text-gray-500">การสแกนหนึ่งครั้งจะบันทึกทุกคาบที่เลือก ระบบจะคงสถานะสายหรือลาที่ครูกำหนดไว้</p>
-      </fieldset>
-      <button type="button" data-create class="mt-3 w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60">สร้าง QR Code</button>
-      <p data-error class="mt-2 hidden text-xs text-red-600"></p>
-      <div data-qr-wrap class="hidden">
+      ${periods.length > 1 ? `<button type="button" data-every-period class="mt-4 rounded-xl px-3 py-2 text-xs font-bold transition ${everyPeriodEnabled ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-600'}">
+        ${everyPeriodEnabled ? '✓' : '✗'} ทุกคาบ (${periods.length})
+      </button>` : ''}
+      <div data-qr-wrap>
         <div class="mx-auto my-4 flex h-64 w-64 items-center justify-center rounded-2xl border border-gray-100 bg-white">
           <canvas data-qr class="h-56 w-56"></canvas>
         </div>
@@ -2579,9 +2578,10 @@ async function _openAttendanceCheckinQrModal({ className, subjectName, date, per
   document.body.appendChild(modal)
   let timer = null
   let pollTimer = null
-  let token = null
+  let token = initialToken
   let secondsLeft = 90
   let polling = false
+  let everyPeriod = everyPeriodEnabled
   const notifiedStudents = new Set()
   let resolveClosed
   const closed = new Promise(resolve => { resolveClosed = resolve })
@@ -2598,14 +2598,6 @@ async function _openAttendanceCheckinQrModal({ className, subjectName, date, per
   }
   modal.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
   modal.addEventListener('click', event => { if (event.target === modal) close() })
-  const updatePeriodCount = () => {
-    const count = modal.querySelectorAll('[data-period]:checked').length
-    const label = modal.querySelector('[data-period-count]')
-    if (label) label.textContent = `เลือก ${count} คาบ`
-  }
-  modal.querySelectorAll('[data-period]').forEach(input => input.addEventListener('change', updatePeriodCount))
-  updatePeriodCount()
-
   const pollScans = async (qrToken, notify = true) => {
     if (polling || !qrToken || !modal.isConnected) return []
     polling = true
@@ -2640,63 +2632,70 @@ async function _openAttendanceCheckinQrModal({ className, subjectName, date, per
     }
   }
 
-  modal.querySelector('[data-create]')?.addEventListener('click', async event => {
+  const selectedSessionNumbers = () => everyPeriod
+    ? periods.map(period => period.sessionNumber)
+    : [periods.find(period => period.current)?.sessionNumber ?? periods[0]?.sessionNumber]
+  const updatePeriodLabel = () => {
+    const selected = new Set(selectedSessionNumbers())
+    const labels = periods.filter(period => selected.has(period.sessionNumber)).map(period => period.displayNumber)
+    const label = modal.querySelector('[data-qr-periods]')
+    if (label) label.textContent = `QR นี้เช็กชื่อคาบที่ ${labels.join(', ')}`
+  }
+  const startExpiryAndPolling = () => {
+    if (timer) clearInterval(timer)
+    if (pollTimer) clearInterval(pollTimer)
+    secondsLeft = 90
+    const expiry = modal.querySelector('[data-expiry]')
+    const expiryBar = modal.querySelector('[data-expiry-bar]')
+    const progressBar = modal.querySelector('[role="progressbar"]')
+    modal.querySelector('[data-qr]')?.classList.remove('opacity-20')
+    if (expiryBar) expiryBar.style.width = '100%'
+    if (progressBar) progressBar.setAttribute('aria-valuenow', '90')
+    if (expiry) expiry.textContent = 'QR นี้ใช้ได้ 90 วินาที'
+    pollScans(token)
+    pollTimer = setInterval(() => pollScans(token), 1500)
+    timer = setInterval(() => {
+      secondsLeft = Math.max(0, secondsLeft - 1)
+      if (expiryBar) expiryBar.style.width = `${(secondsLeft / 90) * 100}%`
+      if (progressBar) progressBar.setAttribute('aria-valuenow', String(secondsLeft))
+      if (expiry) expiry.textContent = secondsLeft > 0 ? `QR นี้ใช้ได้อีก ${secondsLeft} วินาที` : 'QR หมดอายุแล้ว ปิดหน้าต่างแล้วกดแสดง QR ใหม่'
+      if (secondsLeft <= 0) {
+        clearInterval(timer)
+        modal.querySelector('[data-qr]')?.classList.add('opacity-20')
+      }
+    }, 1000)
+  }
+
+  await QRCode.toCanvas(modal.querySelector('[data-qr]'), `PP5ATT:${token}`, {
+    width: 224, margin: 2, color: { dark: '#111827', light: '#ffffff' },
+  })
+  updatePeriodLabel()
+  startExpiryAndPolling()
+  modal.querySelector('[data-every-period]')?.addEventListener('click', async event => {
     const button = event.currentTarget
-    const selectedNumbers = [...modal.querySelectorAll('[data-period]:checked')].map(input => Number(input.dataset.period))
-    const errorEl = modal.querySelector('[data-error]')
-    if (!selectedNumbers.length) {
-      errorEl.textContent = 'เลือกอย่างน้อยหนึ่งคาบก่อนสร้าง QR'
-      errorEl.classList.remove('hidden')
-      return
-    }
+    const enabled = !everyPeriod
+    const nextSessionNumbers = enabled
+      ? periods.map(period => period.sessionNumber)
+      : [periods.find(period => period.current)?.sessionNumber ?? periods[0]?.sessionNumber]
     button.disabled = true
-    button.textContent = 'กำลังสร้าง QR...'
-    errorEl.classList.add('hidden')
     try {
-      const newToken = await createToken(selectedNumbers)
+      const newToken = await createToken(nextSessionNumbers)
       if (!modal.isConnected) return
-      token = newToken
-      notifiedStudents.clear()
-      secondsLeft = 90
-      await QRCode.toCanvas(modal.querySelector('[data-qr]'), `PP5ATT:${token}`, {
+      await QRCode.toCanvas(modal.querySelector('[data-qr]'), `PP5ATT:${newToken}`, {
         width: 224, margin: 2, color: { dark: '#111827', light: '#ffffff' },
       })
-      modal.querySelector('[data-qr-wrap]')?.classList.remove('hidden')
-      const selectedLabels = periods.filter(period => selectedNumbers.includes(period.sessionNumber)).map(period => period.displayNumber)
-      const qrPeriods = modal.querySelector('[data-qr-periods]')
-      if (qrPeriods) qrPeriods.textContent = `QR นี้เช็กชื่อคาบที่ ${selectedLabels.join(', ')}`
-      const expiry = modal.querySelector('[data-expiry]')
-      const expiryBar = modal.querySelector('[data-expiry-bar]')
-      const progressBar = modal.querySelector('[role="progressbar"]')
-      modal.querySelector('[data-qr]')?.classList.remove('opacity-20')
-      if (expiryBar) expiryBar.style.width = '100%'
-      if (progressBar) progressBar.setAttribute('aria-valuenow', '90')
-      if (expiry) expiry.textContent = 'QR นี้ใช้ได้ 90 วินาที'
-      if (timer) clearInterval(timer)
-      if (pollTimer) clearInterval(pollTimer)
-      button.textContent = 'สร้าง QR ใหม่'
-      timer = setInterval(() => {
-        secondsLeft = Math.max(0, secondsLeft - 1)
-        const progress = (secondsLeft / 90) * 100
-        if (expiryBar) expiryBar.style.width = `${progress}%`
-        if (progressBar) progressBar.setAttribute('aria-valuenow', String(secondsLeft))
-        expiry.textContent = secondsLeft > 0 ? `QR นี้ใช้ได้อีก ${secondsLeft} วินาที` : 'QR หมดอายุแล้ว ปิดหน้าต่างแล้วกดแสดง QR ใหม่'
-        if (secondsLeft <= 0) {
-          clearInterval(timer)
-          modal.querySelector('[data-qr]')?.classList.add('opacity-20')
-          button.disabled = false
-        }
-      }, 1000)
-      pollScans(token)
-      pollTimer = setInterval(() => pollScans(token), 1500)
+      token = newToken
+      everyPeriod = enabled
+      notifiedStudents.clear()
+      button.className = `mt-4 rounded-xl px-3 py-2 text-xs font-bold transition ${everyPeriod ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-600'}`
+      button.innerHTML = `${everyPeriod ? '✓' : '✗'} ทุกคาบ (${periods.length})`
+      updatePeriodLabel()
+      onEveryPeriodChange?.(everyPeriod)
+      startExpiryAndPolling()
     } catch (err) {
-      errorEl.textContent = 'สร้าง QR ไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
-      errorEl.classList.remove('hidden')
+      showToast('เปลี่ยนการเช็คทุกคาบไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
     } finally {
-      if (modal.isConnected) {
-        button.disabled = false
-        if (!token) button.textContent = 'สร้าง QR Code'
-      }
+      if (button.isConnected) button.disabled = false
     }
   })
   return closed
