@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1170'
+import { APP_VERSION } from './version.js?v=10.22.1171'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3680,9 +3680,19 @@ async function _openStudentAttendanceQrScanner() {
   document.body.appendChild(modal)
   let scanner = null
   let submitted = false
-  const close = async () => {
-    if (scanner) { await scanner.stop().catch(() => {}); scanner.clear?.(); scanner = null }
+  let closed = false
+  const stopScanner = instance => {
+    if (!instance) return
+    try { Promise.resolve(instance.stop()).catch(() => {}) } catch {}
+    try { instance.clear?.() } catch {}
+  }
+  const close = () => {
+    if (closed) return
+    closed = true
+    const currentScanner = scanner
+    scanner = null
     modal.remove()
+    stopScanner(currentScanner)
   }
   modal.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
   modal.addEventListener('click', event => { if (event.target === modal) close() })
@@ -3699,10 +3709,11 @@ async function _openStudentAttendanceQrScanner() {
       const message = modal.querySelector('[data-message]')
       if (message) message.textContent = 'กำลังบันทึกการเช็กชื่อ...'
       try {
-        await scanner?.stop().catch(() => {})
+        stopScanner(scanner)
+        scanner = null
         const { data, error } = await supabase.rpc('submit_attendance_qr_checkin', { p_token: match[1] })
         if (error) throw error
-        await close()
+        close()
         if (data?.status === 'already_checked_in') {
           showToast(`คุณเช็กชื่อวิชานี้แล้ว${data.class_name ? ` (${data.class_name})` : ''}`, 'info')
         } else if (data?.status === 'status_preserved') {
@@ -3716,10 +3727,16 @@ async function _openStudentAttendanceQrScanner() {
         showToast('เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
       }
     }
-    scanner = await startPrayerCamera('student-attendance-camera', onDecoded)
+    const startedScanner = await startPrayerCamera('student-attendance-camera', onDecoded)
+    if (closed) stopScanner(startedScanner)
+    else {
+      scanner = startedScanner
+      const message = modal.querySelector('[data-message]')
+      if (message) message.textContent = 'เปิดกล้องแล้ว เล็งไปที่ QR ของครูเพื่อเช็กชื่อ / เช็กอิน'
+    }
   } catch (err) {
     const message = modal.querySelector('[data-message]')
-    if (message) message.textContent = 'เปิดกล้องไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
+    if (!closed && message) message.textContent = 'เปิดกล้องไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
   }
 }
 
@@ -4184,7 +4201,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1170')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1171')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
