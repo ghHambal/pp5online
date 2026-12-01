@@ -322,7 +322,13 @@ async function _getTodayScheduleRowsForClassIds(classIds) {
   const periodMap = Object.fromEntries((periods ?? []).map(p => [p.period_no, p]))
 
   const rows = scheduleRows
-    .map(({ classId, sched }) => ({ classId, sched, period: periodMap[sched.period_no] ?? null }))
+    .map(({ classId, sched }) => {
+      const firstPeriodNo = Number(sched.period_no)
+      const span = Math.max(1, Number(sched.span_periods) || 1)
+      const period = periodMap[firstPeriodNo] ?? null
+      const actualEndPeriod = periodMap[firstPeriodNo + span - 1] ?? period
+      return { classId, sched, period, actualEndPeriod }
+    })
     .sort((a, b) => (a.sched.period_no ?? 0) - (b.sched.period_no ?? 0))
 
   return { rows, hasAnyLink }

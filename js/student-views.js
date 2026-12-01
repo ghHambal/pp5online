@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1173'
+import { APP_VERSION } from './version.js?v=10.22.1174'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3976,7 +3976,7 @@ async function _openStudentRoomLeaveRequestModal(student, parentModal) {
       if (config.academicYear && Number(row.cls?.academic_year) !== Number(config.academicYear)) return false
       if (config.semester && Number(row.cls?.semester) !== Number(config.semester)) return false
       const start = String(row.period?.start_time ?? '').slice(0, 5).split(':').map(Number)
-      const end = String(row.period?.end_time ?? '').slice(0, 5).split(':').map(Number)
+      const end = String(row.actualEndPeriod?.end_time ?? row.period?.end_time ?? '').slice(0, 5).split(':').map(Number)
       if (start.length !== 2 || end.length !== 2 || !start.every(Number.isFinite) || !end.every(Number.isFinite)) return false
       const startMinutes = start[0] * 60 + start[1]
       const endMinutes = end[0] * 60 + end[1]
@@ -4201,7 +4201,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1173')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1174')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
