@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1175'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1176'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const bangkokDate = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date())
@@ -78,7 +78,7 @@ function progressHtml(data = {}, periodKey = 'day', filters = {}) {
   return `<div class="space-y-7">
     <section class="grid grid-cols-2 gap-3 sm:grid-cols-4"><div class="rounded-xl bg-white p-3"><p class="text-xs text-gray-500">วันตามรอบ</p><b class="text-lg text-gray-800">${data.school_days??0}</b><p class="text-[10px] text-gray-500">อาทิตย์–พฤหัสฯ</p></div><div class="rounded-xl bg-white p-3"><p class="text-xs text-gray-500">นักเรียนที่ควรติดตาม</p><b class="text-lg text-rose-700">${followupTotal}</b><p class="text-[10px] text-gray-500">ในขอบเขตตัวกรอง</p></div><div class="rounded-xl bg-white p-3"><p class="text-xs text-gray-500">ช่วงข้อมูล</p><b class="text-sm text-gray-800">${esc(data.start_date||'—')} – ${esc(data.end_date||'—')}</b></div><div class="rounded-xl bg-white p-3"><p class="text-xs text-gray-500">ระบบเริ่มเก็บข้อมูล</p><b class="text-sm text-gray-800">${esc(data.tracking_started_on||'—')}</b></div></section>
     ${filtersHtml}
-    <section><div class="mb-3"><h2 class="text-base font-extrabold text-gray-800">🎨 ความคืบหน้ารอบไปกลับตามสี</h2><p class="mt-1 text-xs text-gray-500">แตะการ์ดเพื่อเปิดรายชื่อนักเรียนของสีนั้น</p></div>${renderGrid(colors,'ยังไม่มีข้อมูลสีที่เข้าเงื่อนไข')}</section>
+    <section><div class="mb-3"><h2 class="text-base font-extrabold text-gray-800">🎨 ความคืบหน้ารอบไปกลับตามสี</h2><p class="mt-1 text-xs text-gray-500">ยอดสีเฉพาะนักเรียนไปกลับ โดยแยกผู้มีรายชื่อหอพักที่ยังใช้งานไปนับรอบหอพัก · แตะการ์ดเพื่อเปิดรายชื่อ</p></div>${renderGrid(colors,'ยังไม่มีข้อมูลสีที่เข้าเงื่อนไข')}</section>
     <section><div class="mb-3"><h2 class="text-base font-extrabold text-gray-800">🏠 ความคืบหน้ารอบหอพัก</h2><p class="mt-1 text-xs text-gray-500">แยกตามชื่อหอที่แอดมินกำหนด แตะการ์ดเพื่อเปิดรายชื่อ</p></div>${renderGrid(dorms,'ยังไม่มีหอพักที่จัดกลุ่มนักเรียนไว้')}</section>
   </div>`
 }
