@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1174'
+import { APP_VERSION } from './version.js?v=10.22.1175'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1175': [
+    'เพิ่มตัวเลือกภาคเรียนใน Dashboard ติดตามความคืบหน้า โดยเริ่มที่เทอมปัจจุบันและแยกข้อมูลรายวิชา ห้องเรียน เช็คชื่อ คะแนน และตารางสอนตามเทอมที่เลือก',
+  ],
   '10.22.1174': [
     'แก้การตรวจคาบปัจจุบันของคำขอออกจากห้องให้รองรับตารางสอนที่ต่อเนื่องหลายคาบ',
   ],

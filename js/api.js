@@ -3887,12 +3887,21 @@ export async function updateTeacherPosition(id, position, removePosition = 'reli
 }
 
 // โหลดข้อมูล progress ทั้งหมดสำหรับ supervisor dashboard
-export async function getSupervisorProgress() {
-  // ─── Step 1: โหลด master_subjects ทั้งหมด (teacher → subjects) ─────────────
-  const { data: msData } = await supabase
+export async function getSupervisorProgress(academicYear, semester) {
+  const year = Number(academicYear)
+  const term = Number(semester)
+  if (!Number.isInteger(year) || year <= 0 || ![1, 2].includes(term)) {
+    throw new Error('กรุณาเลือกปีการศึกษาและภาคเรียนให้ถูกต้อง')
+  }
+
+  // ─── Step 1: โหลดรายวิชาของภาคเรียนที่เลือก (teacher → subjects) ───────────
+  const { data: msData, error: msError } = await supabase
     .from('master_subjects')
     .select('id, teacher_id, subject_name, subject_code, subject_group, credit, grade_level')
+    .eq('academic_year', year)
+    .eq('semester', term)
     .limit(10000)
+  if (msError) throw msError
 
   const allMs = msData ?? []
   // index: ms.id → master_subject object
@@ -3908,6 +3917,8 @@ export async function getSupervisorProgress() {
         .from('classes')
         .select('id, class_name, course_id, day1_date, day2_date, day3_date, day4_date, day5_date, day6_date')
         .in('course_id', msIds)
+        .eq('academic_year', year)
+        .eq('semester', term)
         .order('class_name'))
     : Promise.resolve([])
 
@@ -3921,7 +3932,11 @@ export async function getSupervisorProgress() {
       .select('id, class_id, assignment_name, max_score')
       .order('id')),
     _fetchAllRows(() => supabase.rpc('get_filled_assignment_ids').order('assignment_id')),
-    _fetchAllRows(() => supabase.from('teacher_schedules').select('teacher_id').order('teacher_id')),
+    _fetchAllRows(() => supabase.from('teacher_schedules')
+      .select('teacher_id')
+      .eq('academic_year', year)
+      .eq('semester', term)
+      .order('teacher_id')),
   ])
 
   const teachers   = teacherRes.data  ?? []

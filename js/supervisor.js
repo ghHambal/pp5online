@@ -6,7 +6,7 @@ import {
   getAttendanceSummaryByClass, getScoreSummaryByClass,
   getClassStudentsAndScores, getClassAttendanceFull,
   assignTeacherToDept,
-  getMySchedule, getPeriods, getSystemConfig,
+  getMySchedule, getPeriods, getSystemConfig, getAcademicTerms,
   getWorkCalendarEvents,
   getReligionGroups, getReligionGroupMembers,
 } from './api.js'
@@ -167,19 +167,54 @@ export async function renderSupervisorDashboard(container, teacher, isAdmin = fa
   const activePositions = teacher?.positions?.length ? teacher.positions : [teacher?.position].filter(Boolean)
   const labels = activePositions.map(p => POS_LABEL[p] ?? 'หัวหน้า').join(', ')
   const roleLabel = isAdmin ? 'แอดมิน (ดูทั้งหมด)' : (labels || 'หัวหน้า')
+  let termOptions = []
   container.innerHTML = `<div id="sv-root" style="padding:20px;max-width:1100px;margin:0 auto;">
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-      <div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:220px;">
         <h2 style="font-size:18px;font-weight:700;margin:0;">Dashboard ติดตามความคืบหน้า</h2>
         <p style="color:#6b7280;font-size:13px;margin:2px 0 0;">${roleLabel}${teacher.dept&&!isAdmin?' — '+teacher.dept:''}<span style="color:#9ca3af;"> — ${teacher.full_name}</span></p>
       </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:#4b5563;white-space:nowrap;">
+        ภาคเรียน
+        <select id="sv-term-select" aria-label="เลือกภาคเรียน" style="padding:8px 10px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font:inherit;color:#111827;">
+          <option>กำลังโหลด...</option>
+        </select>
+      </label>
     </div>
+    <p id="sv-term-label" style="margin:0 0 12px;color:#6b7280;font-size:12px;"></p>
     <div id="sv-loading" style="text-align:center;padding:40px;color:#6b7280;">⏳ กำลังโหลดข้อมูล...</div>
     <div id="sv-dash" style="display:none;"></div>
   </div>`
 
   try {
-    ;[_allMetrics, _depts] = await Promise.all([getSupervisorProgress(), getDepartments()])
+    const [cfg, academicTerms, departments] = await Promise.all([
+      getSystemConfig().catch(() => ({})),
+      getAcademicTerms().catch(() => []),
+      getDepartments(),
+    ])
+    _depts = departments
+    const currentTerm = academicTerms.find(term => term.is_current)
+    const configuredYear = Number(cfg.academicYear ?? cfg.academic_year)
+    const configuredSemester = Number(cfg.semester)
+    const defaultYear = Number.isInteger(configuredYear) && configuredYear > 0
+      ? configuredYear
+      : Number(currentTerm?.academic_year ?? academicTerms[0]?.academic_year)
+    const defaultSemester = [1, 2].includes(configuredSemester)
+      ? configuredSemester
+      : Number(currentTerm?.semester ?? academicTerms[0]?.semester)
+    if (!Number.isInteger(defaultYear) || defaultYear <= 0 || ![1, 2].includes(defaultSemester)) {
+      throw new Error('ไม่พบข้อมูลภาคเรียนปัจจุบันในระบบ')
+    }
+
+    termOptions = academicTerms
+      .filter(term => Number.isInteger(Number(term.academic_year)) && [1, 2].includes(Number(term.semester)))
+      .map(term => ({ year: Number(term.academic_year), semester: Number(term.semester) }))
+    if (!termOptions.some(term => term.year === defaultYear && term.semester === defaultSemester)) {
+      termOptions.push({ year: defaultYear, semester: defaultSemester })
+    }
+    termOptions = [...new Map(termOptions.map(term => [`${term.year}/${term.semester}`, term])).values()]
+      .sort((a, b) => b.year - a.year || b.semester - a.semester)
+
     const extra = {}
     if (!isAdmin && activePositions.includes('religion_subgroup_head')) {
       try {
@@ -189,9 +224,40 @@ export async function renderSupervisorDashboard(container, teacher, isAdmin = fa
         extra.religionGroupMemberIds = members.map(m => m.teacher_id)
       } catch { extra.religionGroupMemberIds = [] }
     }
-    const metrics = isAdmin ? _allMetrics : _filterByRole(_allMetrics, teacher, extra)
-    document.getElementById('sv-loading').style.display = 'none'
-    _renderDashboard(document.getElementById('sv-dash'), metrics, teacher)
+    const termSelect = document.getElementById('sv-term-select')
+    termSelect.innerHTML = termOptions.map(term => {
+      const value = `${term.year}/${term.semester}`
+      return `<option value="${value}" ${term.year === defaultYear && term.semester === defaultSemester ? 'selected' : ''}>${term.semester}/${term.year}</option>`
+    }).join('')
+
+    let loadSequence = 0
+    const loadSelectedTerm = async (year, semester) => {
+      const sequence = ++loadSequence
+      const loadingEl = document.getElementById('sv-loading')
+      const dashboardEl = document.getElementById('sv-dash')
+      const termLabel = document.getElementById('sv-term-label')
+      if (!loadingEl || !dashboardEl || !termLabel) return
+      loadingEl.style.display = ''
+      loadingEl.innerHTML = '⏳ กำลังโหลดข้อมูล...'
+      dashboardEl.style.display = 'none'
+      termLabel.textContent = `ข้อมูลภาคเรียน ${semester}/${year}`
+      try {
+        _allMetrics = await getSupervisorProgress(year, semester)
+        if (sequence !== loadSequence) return
+        const metrics = isAdmin ? _allMetrics : _filterByRole(_allMetrics, teacher, extra)
+        loadingEl.style.display = 'none'
+        _renderDashboard(dashboardEl, metrics, teacher)
+      } catch (e) {
+        if (sequence !== loadSequence) return
+        loadingEl.innerHTML = `<div style="color:#dc2626;">โหลดไม่สำเร็จ: ${e.message}</div>`
+      }
+    }
+
+    termSelect.addEventListener('change', () => {
+      const [year, semester] = termSelect.value.split('/').map(Number)
+      if (Number.isInteger(year) && [1, 2].includes(semester)) loadSelectedTerm(year, semester)
+    })
+    await loadSelectedTerm(defaultYear, defaultSemester)
   } catch(e) {
     document.getElementById('sv-loading').innerHTML = `<div style="color:#dc2626;">โหลดไม่สำเร็จ: ${e.message}</div>`
   }
