@@ -21,6 +21,7 @@ import {
   getCouncilRosterTemplates, saveCouncilRosterTemplate, deleteCouncilRosterTemplate,
   getCouncilDailyDutyCalendar, saveCouncilDailyDutyAttendance,
   createCouncilDailyDutyQr, getCouncilDailyDutyQrScans,
+  createCouncilActivityQr, getCouncilActivityQrScans,
   getCouncilSavingsOverview, recordCouncilSavingsDeposit, reverseCouncilSavingsDeposit,
   getCouncilPositions, getCouncilMembers, getCouncilOfficerAssignments, assignCouncilOfficer,
   createCouncilPosition, updateCouncilPosition, deleteCouncilPosition,
@@ -4210,7 +4211,10 @@ function renderCouncilAttendanceDayModal() {
   const selectedActivity = type.startsWith('activity:') ? activitiesToday.find(activity => Number(activity.id) === Number(type.slice(9))) : null
   const activityTabs = activitiesToday.map(activity => `<button type="button" class="council-duty-day-type rounded-lg px-3 py-2 text-xs font-bold whitespace-nowrap ${type === `activity:${activity.id}` ? 'bg-[var(--primary)] text-white' : 'border border-[var(--line)]'}" data-type="activity:${activity.id}">🎯 ${esc(activity.title)}</button>`).join('')
   const activitySection = selectedActivity ? (() => {
-    const eventMembers = members.filter(member => !selectedActivity.gender || normalizeGender(selectedActivity.gender) === normalizeGender(member.council_positions?.gender))
+    const requiredStudentIds = Array.isArray(selectedActivity.required_student_ids) && selectedActivity.required_student_ids.length
+      ? new Set(selectedActivity.required_student_ids.map(Number)) : null
+    const eventMembers = members.filter(member => (!selectedActivity.gender || normalizeGender(selectedActivity.gender) === normalizeGender(member.council_positions?.gender))
+      && (!requiredStudentIds || requiredStudentIds.has(Number(member.student_id))))
     const checked = dutyCalendarActivityAttendance[selectedActivity.id] || new Set()
     const manageable = canManageActivity(selectedActivity)
     const checkedCount = eventMembers.filter(member => checked.has(member.student_id)).length
@@ -4218,7 +4222,7 @@ function renderCouncilAttendanceDayModal() {
       const done = checked.has(member.student_id)
       return `<div class="flex items-center gap-2 border-t border-[var(--line-soft)] py-2"><span class="w-5 text-right text-[10px] text-[var(--muted)]">${index + 1}</span>${studentPhoto(member.students, 'w-10 h-10')}<span class="min-w-0 flex-1"><b class="block truncate text-xs">${esc(member.students?.full_name || '—')}</b><small class="text-[10px] text-[var(--muted)]">${esc(member.students?.student_code || '')} · ${esc(member.council_positions?.position_name || '')}</small></span>${manageable ? `<button type="button" class="council-day-activity-toggle rounded-lg border px-3 py-2 text-[10px] font-bold ${done ? 'border-transparent bg-emerald-500 text-white' : 'border-[var(--line)] bg-[var(--surface)] text-[var(--muted)]'}" data-activity-id="${selectedActivity.id}" data-student-id="${member.student_id}" data-checked="${done ? '1' : '0'}">${done ? '✓ เช็คแล้ว · ยกเลิก' : '＋ เช็คชื่อ'}</button>` : `<span class="text-[10px] ${done ? 'text-emerald-700' : 'text-[var(--muted)]'}">${done ? '✓ เช็คแล้ว' : 'ยังไม่เช็ค'}</span>`}</div>`
     }).join('')
-    return `<section class="rounded-xl border border-[var(--line-soft)] p-3"><div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold text-sm">🎯 ${esc(selectedActivity.title)}</h3><p class="text-[10px] text-[var(--muted)]">${esc(selectedActivity.location || '')}${selectedActivity.owner_text ? ` · ${esc(selectedActivity.owner_text)}` : ''} · เช็คแล้ว ${checkedCount}/${eventMembers.length}</p></div>${manageable ? `<button type="button" id="council-duty-activity-scan" class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white">📷 สแกน QR</button>` : ''}</div><div class="mt-3">${activityRows || '<p class="py-6 text-center text-xs text-[var(--muted)]">ไม่มีสมาชิกตามตัวกรองนี้</p>'}</div></section>`
+    return `<section class="rounded-xl border border-[var(--line-soft)] p-3"><div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold text-sm">🎯 ${esc(selectedActivity.title)}</h3><p class="text-[10px] text-[var(--muted)]">${esc(selectedActivity.location || '')}${selectedActivity.owner_text ? ` · ${esc(selectedActivity.owner_text)}` : ''} · เช็คแล้ว ${checkedCount}/${eventMembers.length}</p></div>${manageable ? `<div class="flex flex-wrap gap-1.5"><button type="button" id="council-duty-activity-show-qr" ${eventMembers.length ? '' : 'disabled'} class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">▦ แสดง QR ให้นักเรียนเช็คชื่อ</button><button type="button" id="council-duty-activity-scan" class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white">📷 สแกน QR</button></div>` : ''}</div><div class="mt-3">${activityRows || '<p class="py-6 text-center text-xs text-[var(--muted)]">ไม่มีสมาชิกตามตัวกรองนี้</p>'}</div></section>`
   })() : ''
   const statusButtons = member => {
     const selectedStatus = statuses[member.id] ?? byId.get(Number(member.id))?.status ?? null
@@ -4248,12 +4252,16 @@ function openCouncilAttendanceDay(date) {
   wireCouncilAttendanceDayModal()
 }
 
-async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds, onClose }) {
+async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds, mode = 'duty', activityId, activityTitle, onClose }) {
+  const isActivity = mode === 'activity'
   document.getElementById('council-daily-duty-qr-modal')?.remove()
   const modal = document.createElement('div')
   modal.id = 'council-daily-duty-qr-modal'
   modal.className = 'fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/80 p-3 sm:p-6'
-  modal.innerHTML = `<section class="relative flex max-h-full w-full max-w-3xl flex-col items-center overflow-y-auto rounded-3xl bg-white p-4 text-center shadow-2xl sm:p-7" role="dialog" aria-modal="true" aria-label="QR เช็คอินเวรรายวัน"><button type="button" data-qr-close class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-3xl leading-none text-slate-500 shadow" aria-label="ปิด">×</button><div class="w-full shrink-0 pr-12 text-left"><h2 class="text-lg font-extrabold text-slate-900 sm:text-xl">QR เช็คอินเวรรายวัน</h2><p class="mt-1 text-sm text-slate-600">${esc(({ assembly: 'กิจกรรมเข้าแถว', dhuhr: 'เวรช่วงละหมาดดุฮรี', asr: 'เวรช่วงละหมาดอัศรี' })[dutyType])} · ${esc(dateFromKey(dutyDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }))}</p><p class="mt-1 text-xs text-slate-500">สมาชิกสภาที่อยู่ในรายการที่คุณมีสิทธิ์ดูแลสามารถสแกนได้</p></div><div class="my-4 flex min-h-0 w-full flex-1 items-center justify-center"><div class="relative flex aspect-square w-[min(72vw,62vh,560px)] max-w-full items-center justify-center rounded-2xl bg-white p-2 shadow-[0_0_0_1px_rgba(15,23,42,.08)]"><canvas data-qr-canvas class="block h-full w-full max-h-full max-w-full object-contain"></canvas><div data-qr-overlay class="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-white/95 p-5"><p data-qr-status class="text-sm font-bold text-slate-600">กำลังสร้าง QR Code...</p><button type="button" data-qr-renew class="mt-3 hidden min-h-11 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-extrabold text-white shadow">ออก QR Code ใหม่</button></div></div></div><p data-qr-countdown class="shrink-0 text-sm font-extrabold text-amber-700">เตรียม QR Code</p><div class="mt-2 h-2 w-full max-w-xl shrink-0 overflow-hidden rounded-full bg-slate-100"><div data-qr-progress class="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-1000"></div></div><p class="mt-2 shrink-0 text-xs text-slate-500">ให้นักเรียนเปิดกล้องเช็กชื่อ / เช็กอินในหน้าโปรไฟล์</p></section><div data-qr-notifications class="pointer-events-none fixed right-3 top-3 z-[280] flex max-w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 sm:right-6 sm:top-6"></div>`
+  const subtitle = isActivity
+    ? `${activityTitle} · ${dutyDate ? dateFromKey(dutyDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}`
+    : `${({ assembly: 'กิจกรรมเข้าแถว', dhuhr: 'เวรช่วงละหมาดดุฮรี', asr: 'เวรช่วงละหมาดอัศรี' })[dutyType]} · ${dateFromKey(dutyDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}`
+  modal.innerHTML = `<section class="relative flex max-h-full w-full max-w-3xl flex-col items-center overflow-y-auto rounded-3xl bg-white p-4 text-center shadow-2xl sm:p-7" role="dialog" aria-modal="true" aria-label="QR เช็คอิน${isActivity ? 'กิจกรรม' : 'เวรรายวัน'}"><button type="button" data-qr-close class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-3xl leading-none text-slate-500 shadow" aria-label="ปิด">×</button><div class="w-full shrink-0 pr-12 text-left"><h2 class="text-lg font-extrabold text-slate-900 sm:text-xl">QR เช็คอิน${isActivity ? 'กิจกรรม' : 'เวรรายวัน'}</h2><p class="mt-1 text-sm text-slate-600">${esc(subtitle)}</p><p class="mt-1 text-xs text-slate-500">สมาชิกสภาที่อยู่ในรายการที่คุณมีสิทธิ์ดูแลสามารถสแกนได้</p></div><div class="my-4 flex min-h-0 w-full flex-1 items-center justify-center"><div class="relative flex aspect-square w-[min(72vw,62vh,560px)] max-w-full items-center justify-center rounded-2xl bg-white p-2 shadow-[0_0_0_1px_rgba(15,23,42,.08)]"><canvas data-qr-canvas class="block h-full w-full max-h-full max-w-full object-contain"></canvas><div data-qr-overlay class="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-white/95 p-5"><p data-qr-status class="text-sm font-bold text-slate-600">กำลังสร้าง QR Code...</p><button type="button" data-qr-renew class="mt-3 hidden min-h-11 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-extrabold text-white shadow">ออก QR Code ใหม่</button></div></div></div><p data-qr-countdown class="shrink-0 text-sm font-extrabold text-amber-700">เตรียม QR Code</p><div class="mt-2 h-2 w-full max-w-xl shrink-0 overflow-hidden rounded-full bg-slate-100"><div data-qr-progress class="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-1000"></div></div><p class="mt-2 shrink-0 text-xs text-slate-500">ให้นักเรียนเปิดกล้องเช็กชื่อ / เช็กอินในหน้าโปรไฟล์</p></section><div data-qr-notifications class="pointer-events-none fixed right-3 top-3 z-[280] flex max-w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 sm:right-6 sm:top-6"></div>`
   document.body.appendChild(modal)
   const notifications = modal.querySelector('[data-qr-notifications]')
   const closeButton = modal.querySelector('[data-qr-close]')
@@ -4264,6 +4272,7 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
   const countdown = modal.querySelector('[data-qr-countdown]')
   const progress = modal.querySelector('[data-qr-progress]')
   const scansByMember = new Map()
+  const sessionTokens = []
   let activeToken = null
   let expiresAt = 0
   let closed = false
@@ -4277,7 +4286,10 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
     const photo = scan.student_image_url
       ? `<img src="${esc(scan.student_image_url)}" alt="" class="h-11 w-11 shrink-0 rounded-xl border-2 border-white/70 object-cover">`
       : `<span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/20 text-lg font-bold">${esc((scan.student_name || '?').slice(0, 1))}</span>`
-    toast.innerHTML = `${photo}<span class="min-w-0"><b class="block truncate text-sm">${esc(scan.student_name || 'สมาชิกสภา')}</b><small class="block text-xs">${preserved ? `รับการสแกนแล้ว · คงสถานะ ${esc(scan.attendance_status || '')}` : 'เช็คอินเวรสำเร็จ'}</small></span><span class="ml-auto text-lg">✓</span>`
+    const toastText = preserved
+      ? `รับการสแกนแล้ว · คงสถานะ ${esc(scan.attendance_status || '')}`
+      : `เช็คอิน${isActivity ? 'กิจกรรม' : 'เวร'}สำเร็จ`
+    toast.innerHTML = `${photo}<span class="min-w-0"><b class="block truncate text-sm">${esc(scan.student_name || 'สมาชิกสภา')}</b><small class="block text-xs">${toastText}</small></span><span class="ml-auto text-lg">✓</span>`
     notifications.appendChild(toast)
     window.setTimeout(() => toast.remove(), 5000)
   }
@@ -4288,12 +4300,15 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
     overlay.classList.remove('hidden')
     status.textContent = 'กำลังสร้าง QR Code...'
     try {
-      const session = await createCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds })
+      const session = isActivity
+        ? await createCouncilActivityQr({ activityId, membershipIds })
+        : await createCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds })
       if (closed) return
       if (!session?.token || !session?.expires_at) throw new Error('ระบบไม่ได้รับ QR session ที่ถูกต้อง')
       activeToken = session.token
+      sessionTokens.push(activeToken)
       expiresAt = new Date(session.expires_at).getTime()
-      await QRCode.toCanvas(canvas, `PP5CDUTY:${activeToken}`, {
+      await QRCode.toCanvas(canvas, `${isActivity ? 'PP5CACT' : 'PP5CDUTY'}:${activeToken}`, {
         width: 700, margin: 4, errorCorrectionLevel: 'M',
         color: { dark: '#0f172a', light: '#ffffff' },
       })
@@ -4314,7 +4329,9 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
   const pollScans = async () => {
     if (closed || !activeToken) return
     try {
-      const scans = await getCouncilDailyDutyQrScans(activeToken)
+      const scans = isActivity
+        ? await getCouncilActivityQrScans(activeToken)
+        : await getCouncilDailyDutyQrScans(activeToken)
       for (const scan of scans) {
         const key = Number(scan.membership_id)
         const known = scansByMember.has(key)
@@ -4325,13 +4342,19 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
       if (!closed && !generating) status.textContent = getFriendlyErrorMessage(error)
     }
   }
-  const close = () => {
+  const close = async () => {
     if (closed) return
     closed = true
     window.clearInterval(timerId)
     window.clearInterval(pollId)
     document.removeEventListener('keydown', onKeydown)
     modal.remove()
+    for (const closingToken of sessionTokens) {
+      const finalScans = isActivity
+        ? await getCouncilActivityQrScans(closingToken).catch(() => [])
+        : await getCouncilDailyDutyQrScans(closingToken).catch(() => [])
+      for (const scan of finalScans) scansByMember.set(Number(scan.membership_id), scan)
+    }
     onClose?.([...scansByMember.values()])
   }
   const onKeydown = event => { if (event.key === 'Escape') close() }
@@ -4437,7 +4460,10 @@ function wireCouncilAttendanceDayModal() {
     const current = dutyAttendanceDayModal
     const activity = dutyCalendarActivities.find(item => Number(item.id) === Number(current?.type.slice(9)))
     if (!activity) return
-    const activityMembers = councilDutyDayVisibleMembers().filter(member => !activity.gender || normalizeGender(activity.gender) === normalizeGender(member.council_positions?.gender))
+    const requiredStudentIds = Array.isArray(activity.required_student_ids) && activity.required_student_ids.length
+      ? new Set(activity.required_student_ids.map(Number)) : null
+    const activityMembers = councilDutyDayVisibleMembers().filter(member => (!activity.gender || normalizeGender(activity.gender) === normalizeGender(member.council_positions?.gender))
+      && (!requiredStudentIds || requiredStudentIds.has(Number(member.student_id))))
     openCouncilCheckinScanner({
       activityId: activity.id, activityTitle: activity.title, members: activityMembers,
       alreadyChecked: dutyCalendarActivityAttendance[activity.id] || new Set(),
@@ -4450,6 +4476,29 @@ function wireCouncilAttendanceDayModal() {
         wireCouncilAttendanceDayModal()
       },
     })
+  })
+  root.querySelector('#council-duty-activity-show-qr')?.addEventListener('click', () => {
+    const current = dutyAttendanceDayModal
+    const activity = dutyCalendarActivities.find(item => Number(item.id) === Number(current?.type.slice(9)))
+    if (!activity) return
+    const requiredStudentIds = Array.isArray(activity.required_student_ids) && activity.required_student_ids.length
+      ? new Set(activity.required_student_ids.map(Number)) : null
+    const activityMembers = councilDutyDayVisibleMembers().filter(member => (!activity.gender || normalizeGender(activity.gender) === normalizeGender(member.council_positions?.gender))
+      && (!requiredStudentIds || requiredStudentIds.has(Number(member.student_id))))
+    openCouncilDailyDutyQr({
+      mode: 'activity', activityId: Number(activity.id), activityTitle: activity.title,
+      dutyDate: activity.activity_date || current.date,
+      membershipIds: activityMembers.map(member => Number(member.id)),
+      onClose: scans => {
+        const checked = dutyCalendarActivityAttendance[activity.id] ||= new Set()
+        for (const scan of scans) if (scan.student_id) checked.add(Number(scan.student_id))
+        const modalRoot = document.getElementById('council-duty-day-modal')
+        if (modalRoot && dutyAttendanceDayModal) {
+          modalRoot.outerHTML = renderCouncilAttendanceDayModal()
+          wireCouncilAttendanceDayModal()
+        }
+      },
+    }).catch(error => showToast(getFriendlyErrorMessage(error), 'error'))
   })
   root.querySelectorAll('.council-day-duty-status').forEach(button => button.addEventListener('click', () => {
     syncCouncilDutyDayModalFields(root)

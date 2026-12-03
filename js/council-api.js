@@ -1155,6 +1155,20 @@ export async function getCouncilDailyDutyQrScans(token) {
   return data ?? []
 }
 
+export async function createCouncilActivityQr({ activityId, membershipIds }) {
+  const { data, error } = await supabase.rpc('create_council_activity_qr', {
+    p_activity_id: Number(activityId), p_membership_ids: membershipIds.map(Number),
+  })
+  if (error) throw error
+  return Array.isArray(data) ? data[0] : data
+}
+
+export async function getCouncilActivityQrScans(token) {
+  const { data, error } = await supabase.rpc('get_council_activity_qr_scans', { p_token: token })
+  if (error) throw error
+  return data ?? []
+}
+
 export async function getCouncilDailyDutySummary(termId) {
   const { data, error } = await supabase.rpc('get_council_daily_duty_summary', { p_term_id: Number(termId) })
   if (error) throw error

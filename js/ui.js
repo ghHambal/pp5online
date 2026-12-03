@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1186'
+import { APP_VERSION } from './version.js?v=10.22.1187'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1187': [
+    'เพิ่มตัวเลือกแสดง QR เช็คอินได้ทั้งเวรรายวันและกิจกรรมของสภา โดยจำกัดสมาชิกตามสิทธิ์ครูที่ปรึกษาและรายชื่อผู้เข้าร่วม',
+  ],
   '10.22.1186': [
     'เพิ่ม QR เช็คอินเวรรายวันสภานักเรียน ให้สมาชิกสภาสแกนจากโปรไฟล์ บันทึกผลเวรอัตโนมัติ และแจ้งชื่อพร้อมรูปผู้สแกนแก่ผู้ดูแล',
   ],
