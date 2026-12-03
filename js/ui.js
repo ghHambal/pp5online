@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1179'
+import { APP_VERSION } from './version.js?v=10.22.1180'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1180': [
+    'แก้การจัดวาง QR ไม่ให้ขอบด้านบนถูกตัด และเพิ่มปุ่มกลาง QR สำหรับออก QR ใหม่เมื่อนับถอยหลังหมด โดยไม่ต้องปิดหน้าต่าง',
+  ],
   '10.22.1179': [
     'ตัดแผงรายชื่อสแกนออกจากหน้าต่าง QR แล้วแสดงแจ้งเตือนนักเรียนที่เช็กชื่อผ่านแบบลอยชั่วคราว พร้อมขยาย QR ตามพื้นที่หน้าจอโดยคงขอบรหัสครบ',
   ],

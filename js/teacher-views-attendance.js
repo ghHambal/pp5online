@@ -2564,9 +2564,12 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
         </div>
       </header>
       <div data-qr-layout class="flex min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
-        <section data-qr-wrap class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-2xl bg-slate-50 px-2 py-2 sm:px-3 sm:py-3">
-          <div data-qr-box class="mx-auto flex aspect-square flex-shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white p-2 shadow-sm" style="width:min(92vw,calc(94dvh - 260px),900px)">
+        <section data-qr-wrap class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-start rounded-2xl bg-slate-50 px-2 py-2 sm:px-3 sm:py-3">
+          <div data-qr-box class="relative mx-auto flex aspect-square flex-shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white p-2 shadow-sm" style="width:min(92vw,900px)">
             <canvas data-qr class="h-full w-full"></canvas>
+            <div data-expired-overlay class="absolute inset-2 z-10 hidden items-center justify-center rounded-xl bg-white/80 p-5 text-center backdrop-blur-[2px]">
+              <button type="button" data-refresh-qr class="min-h-12 rounded-2xl bg-emerald-700 px-6 py-3 text-base font-extrabold text-white shadow-lg hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-70">ออก QR Code ใหม่</button>
+            </div>
           </div>
           <p data-qr-periods class="mt-2 text-sm font-bold text-gray-800"></p>
           <div class="mt-1 w-full max-w-3xl">
@@ -2605,6 +2608,7 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     if (pollTimer) clearInterval(pollTimer)
     if (scanToastTimer) clearTimeout(scanToastTimer)
     scanToastQueue.length = 0
+    window.removeEventListener('resize', fitQrToAvailableSpace)
     modal.remove()
     if (attendanceModal?.isConnected) {
       attendanceModal.classList.remove('hidden')
@@ -2612,6 +2616,27 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     }
     resolveClosed(token)
   }
+  const fitQrToAvailableSpace = () => {
+    const layout = modal.querySelector('[data-qr-layout]')
+    const wrap = modal.querySelector('[data-qr-wrap]')
+    const qrBox = modal.querySelector('[data-qr-box]')
+    if (!layout || !wrap || !qrBox) return
+    const wrapStyle = window.getComputedStyle(wrap)
+    const number = value => Number.parseFloat(value) || 0
+    const wrapPaddingX = number(wrapStyle.paddingLeft) + number(wrapStyle.paddingRight)
+    const wrapPaddingY = number(wrapStyle.paddingTop) + number(wrapStyle.paddingBottom)
+    const reservedHeight = [...wrap.children]
+      .filter(child => child !== qrBox)
+      .reduce((total, child) => {
+        const style = window.getComputedStyle(child)
+        return total + child.getBoundingClientRect().height + number(style.marginTop) + number(style.marginBottom)
+      }, 0)
+    const availableWidth = wrap.clientWidth - wrapPaddingX
+    const availableHeight = wrap.clientHeight - wrapPaddingY - reservedHeight - 8
+    const size = Math.max(160, Math.floor(Math.min(availableWidth, availableHeight, 900)))
+    qrBox.style.width = `${size}px`
+  }
+  window.addEventListener('resize', fitQrToAvailableSpace)
   const setFullscreen = enabled => {
     const shell = modal.querySelector('[data-qr-shell]')
     const qrBox = modal.querySelector('[data-qr-box]')
@@ -2628,9 +2653,7 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     shell.classList.toggle('max-h-[94dvh]', !enabled)
     shell.classList.toggle('max-w-5xl', !enabled)
     shell.classList.toggle('rounded-3xl', !enabled)
-    qrBox.style.width = enabled
-      ? 'min(92vw,calc(100dvh - 260px),900px)'
-      : 'min(92vw,calc(94dvh - 260px),900px)'
+    requestAnimationFrame(fitQrToAvailableSpace)
     button.setAttribute('aria-label', enabled ? 'ย่อหน้าต่าง QR' : 'ขยาย QR เต็มจอ')
     const label = button.querySelector('[data-fullscreen-label]')
     if (label) label.textContent = enabled ? 'ย่อ' : 'เต็มจอ'
@@ -2699,6 +2722,7 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     const expiry = modal.querySelector('[data-expiry]')
     const expiryBar = modal.querySelector('[data-expiry-bar]')
     const progressBar = modal.querySelector('[role="progressbar"]')
+    modal.querySelector('[data-expired-overlay]')?.classList.add('hidden')
     modal.querySelector('[data-qr]')?.classList.remove('opacity-20')
     if (expiryBar) expiryBar.style.width = '100%'
     if (progressBar) progressBar.setAttribute('aria-valuenow', '90')
@@ -2709,10 +2733,12 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
       secondsLeft = Math.max(0, secondsLeft - 1)
       if (expiryBar) expiryBar.style.width = `${(secondsLeft / 90) * 100}%`
       if (progressBar) progressBar.setAttribute('aria-valuenow', String(secondsLeft))
-      if (expiry) expiry.textContent = secondsLeft > 0 ? `QR นี้ใช้ได้อีก ${secondsLeft} วินาที` : 'QR หมดอายุแล้ว ปิดหน้าต่างแล้วกดแสดง QR ใหม่'
+      if (expiry) expiry.textContent = secondsLeft > 0 ? `QR นี้ใช้ได้อีก ${secondsLeft} วินาที` : 'QR หมดอายุแล้ว กดปุ่มกลาง QR Code เพื่อออกใหม่'
       if (secondsLeft <= 0) {
         clearInterval(timer)
+        if (pollTimer) clearInterval(pollTimer)
         modal.querySelector('[data-qr]')?.classList.add('opacity-20')
+        modal.querySelector('[data-expired-overlay]')?.classList.remove('hidden')
       }
     }, 1000)
   }
@@ -2721,7 +2747,38 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     width: 768, margin: 2, color: { dark: '#111827', light: '#ffffff' },
   })
   updatePeriodLabel()
+  fitQrToAvailableSpace()
   startExpiryAndPolling()
+  modal.querySelector('[data-refresh-qr]')?.addEventListener('click', async event => {
+    const button = event.currentTarget
+    const periodButton = modal.querySelector('[data-every-period]')
+    if (button.disabled) return
+    button.disabled = true
+    button.textContent = 'กำลังสร้าง QR ใหม่...'
+    if (periodButton) periodButton.disabled = true
+    try {
+      const newToken = await createToken(selectedSessionNumbers())
+      if (!modal.isConnected) return
+      await QRCode.toCanvas(modal.querySelector('[data-qr]'), `PP5ATT:${newToken}`, {
+        width: 768, margin: 2, color: { dark: '#111827', light: '#ffffff' },
+      })
+      token = newToken
+      notifiedStudents.clear()
+      scanToastQueue.length = 0
+      scanToastHost.replaceChildren()
+      if (scanToastTimer) clearTimeout(scanToastTimer)
+      scanToastTimer = null
+      button.disabled = false
+      button.textContent = 'ออก QR Code ใหม่'
+      startExpiryAndPolling()
+    } catch (err) {
+      showToast('ออก QR Code ใหม่ไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+      button.disabled = false
+      button.textContent = 'ลองออก QR Code ใหม่อีกครั้ง'
+    } finally {
+      if (periodButton?.isConnected) periodButton.disabled = false
+    }
+  })
   modal.querySelector('[data-every-period]')?.addEventListener('click', async event => {
     const button = event.currentTarget
     const enabled = !everyPeriod
@@ -2745,6 +2802,7 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
       button.className = `mt-4 rounded-xl px-3 py-2 text-xs font-bold transition ${everyPeriod ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-600'}`
       button.innerHTML = `${everyPeriod ? '✓' : '✗'} ทุกคาบ (${periods.length})`
       updatePeriodLabel()
+      requestAnimationFrame(fitQrToAvailableSpace)
       onEveryPeriodChange?.(everyPeriod)
       startExpiryAndPolling()
     } catch (err) {
