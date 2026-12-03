@@ -194,7 +194,7 @@ export async function renderStudentLeaveRequests(teacher, { container = null, fo
     if (status === 'rejected' && !String(comment ?? '').trim()) return
     if (status === 'approved') {
       const kind = request.leave_type === 'sick' ? 'ป · ลาป่วย' : 'ก · ลากิจ'
-      const msg = `ยืนยันว่าตรวจใบลาที่ฝ่ายปกครองอนุมัติแล้วของ ${request.students?.full_name ?? ''}?\nระบบจะบันทึก ${kind} ในข้อมูลเช็คชื่อทุกคาบระหว่าง ${_fmtDate(request.start_date)} ถึง ${_fmtDate(request.end_date)} โดยไม่เขียนทับสถานะ มา/สาย\nการยืนยันนี้ใช้บันทึกเช็คชื่อเท่านั้น ไม่ใช่การอนุมัติการลาตามระเบียบโรงเรียน`
+      const msg = `ยืนยันว่าตรวจใบลาที่ฝ่ายปกครองอนุมัติแล้วของ ${request.students?.full_name ?? ''}?\nระบบจะบันทึก ${kind} ในข้อมูลเช็คชื่อทุกคาบระหว่าง ${_fmtDate(request.start_date)} ถึง ${_fmtDate(request.end_date)} และแทนที่สถานะเดิมของวันและคาบที่ตรงกัน\nการยืนยันนี้ใช้บันทึกเช็คชื่อเท่านั้น ไม่ใช่การอนุมัติการลาตามระเบียบโรงเรียน`
       if (!window.confirm(msg)) return
     }
     button.disabled = true; button.textContent = 'กำลังบันทึก...'
