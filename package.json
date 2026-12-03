@@ -1,7 +1,7 @@
 {
   "name": "pp5-online",
   "private": true,
-  "version": "10.22.1183",
+  "version": "10.22.1184",
   "type": "module",
   "scripts": {
     "dev": "vite",

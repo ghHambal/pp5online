@@ -88,7 +88,7 @@ export async function renderStudentPrayerEquipment(student) {
               <input id="pe-return-photo-${loan.loan_id}" type="file" accept="image/*" capture="environment" class="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-bold file:text-emerald-800">
               <button data-return-loan="${loan.loan_id}" class="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">ส่งหลักฐานเพื่อคืนอุปกรณ์</button>` : '<p class="mt-3 text-sm text-amber-800">ส่งหลักฐานแล้ว รอผู้ดูแลตรวจอุปกรณ์ก่อนปิดรายการ</p>'}
           </article>`).join('') : ''}
-        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        ${!active.length ? `<section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center justify-between gap-3"><div><h2 class="font-bold text-slate-900">${target && !targetError ? 'ยืนยันยืมอุปกรณ์' : 'สแกน QR ประจำเครื่อง'}</h2><p class="mt-1 text-xs text-slate-500">${target?.label ? `รหัสชุด ${esc(target.label)}` : 'สแกน QR ที่ติดอยู่บนเครื่องสแกน'}</p></div><span class="text-3xl">📷</span></div>
           ${target && !targetError ? `<div class="mt-4 grid grid-cols-[112px_1fr] gap-4">${photoCard(devicePhoto, target.label, 'h-28 w-28')}
             <div><p class="text-sm font-semibold text-slate-700">ในชุดประกอบด้วย</p><ul class="mt-2 space-y-1 text-sm text-slate-600">${KIT_ITEMS.map(item => `<li>✓ ${item}</li>`).join('')}</ul></div></div>
@@ -98,7 +98,7 @@ export async function renderStudentPrayerEquipment(student) {
               <button id="pe-start-scan" class="w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white hover:bg-emerald-800">เปิดกล้องสแกน QR</button>
               ${targetError ? `<p class="mt-2 text-sm text-rose-700">${esc(targetError)}</p>` : ''}
               <p class="mt-2 text-xs text-slate-500">อนุญาตให้ใช้กล้อง แล้วเล็งไปที่ QR บนเครื่อง</p></div>`}
-        </section>
+        </section>` : ''}
         <aside class="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">รายการอุปกรณ์ในชุด: ${KIT_ITEMS.join(' · ')}. หากพบของไม่ครบ ให้แจ้งผู้ดูแลก่อนยืนยันรับเครื่อง</aside>
       </div>`)
     root.querySelector('#pe-student-back')?.addEventListener('click', () => window._stuNav?.('profile'))

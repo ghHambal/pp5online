@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1183'
+import { APP_VERSION } from './version.js?v=10.22.1184'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3153,10 +3153,25 @@ export async function renderExamRequestForm(student, classId) {
 // ─── Profile ──────────────────────────────────────────────────────────────────
 export async function renderStudentProfile(student, onLogout) {
   let prayerEquipmentEnabled = false
+  let prayerEquipmentAction = 'ยืมคืนเครื่องสแกนละหมาด'
+  let prayerEquipmentDescription = 'สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น'
   if (student?.can_scan_prayer) {
     try {
       const { data, error } = await supabase.rpc('prayer_equipment_access')
       prayerEquipmentEnabled = !error && data?.can_borrow === true
+      if (prayerEquipmentEnabled) {
+        const { data: loans, error: loansError } = await supabase.rpc('prayer_equipment_my_loans')
+        if (!loansError) {
+          const activeLoan = (loans || []).find(loan => ['borrowed', 'return_pending'].includes(loan.status))
+          if (activeLoan?.status === 'borrowed') {
+            prayerEquipmentAction = 'คืนเครื่องสแกนละหมาด'
+            prayerEquipmentDescription = 'ถ่ายรูปอุปกรณ์เพื่อส่งคืนเครื่องสแกน'
+          } else if (activeLoan?.status === 'return_pending') {
+            prayerEquipmentAction = 'ติดตามการคืนเครื่องสแกนละหมาด'
+            prayerEquipmentDescription = 'ส่งหลักฐานแล้ว รอผู้ดูแลยืนยันรับคืน'
+          }
+        }
+      }
     } catch { /* Equipment UI stays hidden until its database migration is applied. */ }
   }
   const _contactLinks = () => `
@@ -3223,7 +3238,7 @@ export async function renderStudentProfile(student, onLogout) {
       </div>
       ${prayerEquipmentEnabled ? `<button id="btn-stu-prayer-equipment" type="button"
         class="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left text-emerald-900 shadow-sm transition hover:bg-emerald-100 active:scale-[0.99]">
-        <span class="flex min-w-0 items-center gap-3"><span class="text-2xl" aria-hidden="true">📦</span><span><span class="block text-sm font-bold">ยืมคืนเครื่องสแกนละหมาด</span><span class="mt-0.5 block text-xs text-emerald-800">สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น</span></span></span><span class="text-xl" aria-hidden="true">›</span>
+        <span class="flex min-w-0 items-center gap-3"><span class="text-2xl" aria-hidden="true">📦</span><span><span class="block text-sm font-bold">${prayerEquipmentAction}</span><span class="mt-0.5 block text-xs text-emerald-800">${prayerEquipmentDescription}</span></span></span><span class="text-xl" aria-hidden="true">›</span>
       </button>` : ''}
       <button id="btn-stu-attendance-checkin" type="button"
         class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
@@ -4257,7 +4272,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1183')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1184')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
