@@ -279,7 +279,8 @@ async function init() {
   await _loadHeader()
   _bindNav()
   initInstallPrompt()
-  navigate('overview')
+  const equipmentQr = new URLSearchParams(location.search).get('prayer_equipment')
+  navigate(equipmentQr ? 'prayer_equipment' : 'overview')
   _checkQrPickupNotice()
 
   _startStudentPolling()   // polling 30 วิ
@@ -396,6 +397,7 @@ const ROUTES = {
   prayer_scanner: () => renderStudentPrayerScanner(_student),
   asr_prayer: () => renderStudentPrayerScanner(_student, { prayerType: 'asr' }),
   prayer_scan_history: () => renderStudentPrayerScanHistory(_student),
+  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1181').then(m => m.renderStudentPrayerEquipment(_student)),
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
@@ -475,6 +477,13 @@ async function navigate(view) {
   // กดเร็วกว่าโปรไฟล์นักเรียนโหลดเสร็จ จะเจอหน้าโล่ง/error เพราะ ROUTES อ่าน _student เป็น null)
   if (!_student?.id) {
     try { _student = (await getMyStudentProfile().catch(() => null)) ?? _student } catch {}
+  }
+  window._cleanupPrayerEquipmentQr?.()
+  if (view !== 'prayer_equipment' && new URLSearchParams(location.search).has('prayer_equipment')) {
+    const params = new URLSearchParams(location.search)
+    params.delete('prayer_equipment')
+    const query = params.toString()
+    history.replaceState({}, '', location.pathname + (query ? `?${query}` : '') + location.hash)
   }
   window._activeAsrPrayerCleanup?.()
   window._activeAsrPrayerCleanup = null

@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1180'
+import { APP_VERSION } from './version.js?v=10.22.1181'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3152,6 +3152,13 @@ export async function renderExamRequestForm(student, classId) {
 
 // ─── Profile ──────────────────────────────────────────────────────────────────
 export async function renderStudentProfile(student, onLogout) {
+  let prayerEquipmentEnabled = false
+  if (student?.can_scan_prayer) {
+    try {
+      const { data, error } = await supabase.rpc('prayer_equipment_access')
+      prayerEquipmentEnabled = !error && data?.can_borrow === true
+    } catch { /* Equipment UI stays hidden until its database migration is applied. */ }
+  }
   const _contactLinks = () => `
       <div class="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden mb-4">
         <div class="px-5 py-3 border-b border-gray-50">
@@ -3214,6 +3221,10 @@ export async function renderStudentProfile(student, onLogout) {
           <span class="text-center text-[9px] font-semibold leading-tight sm:text-[11px]">ขอบัตร QR</span>
         </button>
       </div>
+      ${prayerEquipmentEnabled ? `<button id="btn-stu-prayer-equipment" type="button"
+        class="flex w-full items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left text-emerald-900 shadow-sm transition hover:bg-emerald-100 active:scale-[0.99]">
+        <span class="flex min-w-0 items-center gap-3"><span class="text-2xl" aria-hidden="true">📦</span><span><span class="block text-sm font-bold">ยืมคืนเครื่องสแกนละหมาด</span><span class="mt-0.5 block text-xs text-emerald-800">สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น</span></span></span><span class="text-xl" aria-hidden="true">›</span>
+      </button>` : ''}
       <button id="btn-stu-attendance-checkin" type="button"
         class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
         <span class="text-lg" aria-hidden="true">📷</span>
@@ -3247,6 +3258,7 @@ export async function renderStudentProfile(student, onLogout) {
   `)
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
+  document.getElementById('btn-stu-prayer-equipment')?.addEventListener('click', () => window._stuNav?.('prayer_equipment'))
   document.getElementById('btn-stu-attendance-checkin')?.addEventListener('click', () => _openStudentAttendanceQrScanner(student))
   document.getElementById('btn-stu-leave-request')?.addEventListener('click', () => renderStudentLeaveRequests(student))
   document.getElementById('btn-stu-contact-admin')?.addEventListener('click', () => {
@@ -4245,7 +4257,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1180')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1181')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })

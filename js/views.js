@@ -7750,11 +7750,26 @@ export async function renderPrayerAdmin(teacher, options = {}) {
 
   let isAllowedScanner = councilPrayerAccess
   if (activeTeacher) {
-    const { data: profile } = await supabase.from('profiles').select('role').eq('id', activeTeacher.profile_id).maybeSingle()
+    const { data: profile } = await supabase.from('profiles').select('role,is_also_admin').eq('id', activeTeacher.profile_id).maybeSingle()
     isAllowedScanner = councilPrayerAccess || teacherCodes.includes(activeTeacher.teacher_code) ||
                        activeTeacher.staff_type === 'แอดมิน' ||
                        activeTeacher.position === 'admin' ||
-                       profile?.role === 'admin'
+                       profile?.role === 'admin' || profile?.is_also_admin === true
+  } else if (!councilPrayerAccess) {
+    const { data: sessionData } = await supabase.auth.getSession()
+    const userId = sessionData?.session?.user?.id
+    if (userId) {
+      const { data: profile } = await supabase.from('profiles').select('role,is_also_admin').eq('id', userId).maybeSingle()
+      isAllowedScanner = profile?.role === 'admin' || profile?.is_also_admin === true
+    }
+  }
+  let canManageEquipmentTab = false
+  try {
+    const { data, error } = await supabase.rpc('prayer_equipment_access')
+    canManageEquipmentTab = !error && data?.can_manage === true
+  } catch { /* RPC is available after the equipment migration is applied. */ }
+  if (canManageEquipmentTab) {
+    import('./prayer-equipment.js?v=10.22.1181').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
   }
 
   // ─── Shell (tabs) ─────────────────────────────────────────────────────────
@@ -7775,6 +7790,8 @@ export async function renderPrayerAdmin(teacher, options = {}) {
         class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
         🖥️ มอนิเตอร์สแกนล่าสุด
       </button>
+      ${canManageEquipmentTab ? `<button id="pr-tab-equipment" data-tab="equipment"
+        class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">📦 ยืมคืนเครื่องสแกน</button>` : ''}
       <button id="pr-tab-scanners" data-tab="scanners"
         class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
         🔑 มอบสิทธิ์สแกนเนอร์
@@ -9707,16 +9724,22 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     })
     if (tab==='scores') _showScores();
     else if (tab==='history') _showHistory();
+    else if (tab==='equipment') {
+      document.getElementById('pr-tab-actions').innerHTML = ''
+      import('./prayer-equipment.js?v=10.22.1181').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
+        .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าติดตามอุปกรณ์ไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
+    }
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1180').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1181').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else _showConfig()
   }
   document.getElementById('pr-tab-scores').addEventListener('click', ()=>_switchTab('scores'))
   document.getElementById('pr-tab-history')?.addEventListener('click', ()=>_switchTab('history'))
+  document.getElementById('pr-tab-equipment')?.addEventListener('click', ()=>_switchTab('equipment'))
   document.getElementById('pr-tab-scanners').addEventListener('click', ()=>_switchTab('scanners'))
   document.getElementById('pr-tab-config').addEventListener('click', ()=>_switchTab('config'))
   document.getElementById('pr-tab-asr')?.addEventListener('click', ()=>_switchTab('asr-prayer'))
@@ -9727,7 +9750,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     })
   }
   const requestedTab = councilPrayerAccess ? 'scanners' : initialTab
-  _switchTab(['scores', 'history', 'scanners', 'config', 'scanner-cam', 'asr-prayer'].includes(requestedTab) ? requestedTab : 'scores')
+  _switchTab(['scores', 'history', 'equipment', 'scanners', 'config', 'scanner-cam', 'asr-prayer'].includes(requestedTab) ? requestedTab : 'scores')
 }
 
 function _openReadingModal(col, year, sem, onSave) {
