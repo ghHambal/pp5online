@@ -9710,7 +9710,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1177').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1178').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else _showConfig()

@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1177'
+import { APP_VERSION } from './version.js?v=10.22.1178'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3247,7 +3247,7 @@ export async function renderStudentProfile(student, onLogout) {
   `)
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
-  document.getElementById('btn-stu-attendance-checkin')?.addEventListener('click', _openStudentAttendanceQrScanner)
+  document.getElementById('btn-stu-attendance-checkin')?.addEventListener('click', () => _openStudentAttendanceQrScanner(student))
   document.getElementById('btn-stu-leave-request')?.addEventListener('click', () => renderStudentLeaveRequests(student))
   document.getElementById('btn-stu-contact-admin')?.addEventListener('click', () => {
     window._openFeedbackWidget?.()
@@ -3661,23 +3661,35 @@ export async function renderStudentProfile(student, onLogout) {
   })
 }
 
-async function _openStudentAttendanceQrScanner() {
+async function _openStudentAttendanceQrScanner(student) {
   document.getElementById('student-attendance-checkin-modal')?.remove()
   const modal = document.createElement('div')
   modal.id = 'student-attendance-checkin-modal'
-  modal.className = 'fixed inset-0 z-[320] flex items-center justify-center bg-black/70 p-4'
+  modal.className = 'fixed inset-0 z-[320] flex items-center justify-center bg-slate-950/75 p-4'
   modal.innerHTML = `
-    <div class="w-full max-w-sm rounded-3xl bg-white p-5 text-center shadow-2xl">
-      <div class="flex items-center justify-between gap-3 text-left">
-        <div><h3 class="text-base font-extrabold text-gray-800">สแกน QR เช็กชื่อ</h3>
-          <p class="mt-1 text-xs text-gray-500">สแกน QR ที่ครูแสดงสำหรับคาบเรียนนี้</p></div>
-        <button type="button" data-close class="rounded-xl px-3 py-1.5 text-gray-400 hover:bg-gray-100" aria-label="ปิด">✕</button>
+    <section class="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+      <header class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
+        <div class="min-w-0 text-left"><h3 class="text-base font-extrabold text-gray-900">สแกน QR เช็กชื่อ</h3>
+          <p data-student-name class="mt-1 truncate text-sm text-gray-600"></p></div>
+        <button type="button" data-close class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-2xl text-gray-500 hover:bg-gray-100" aria-label="ปิด">×</button>
+      </header>
+      <div data-scan-stage class="p-5 text-center">
+        <div id="student-attendance-camera" class="mx-auto min-h-64 w-full overflow-hidden rounded-2xl bg-gray-950"></div>
+        <p data-message role="status" aria-live="polite" class="mt-3 text-sm font-semibold text-gray-700">กำลังขอเปิดกล้อง...</p>
+        <button type="button" data-retry class="mt-3 hidden min-h-11 w-full rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800">ลองเปิดกล้องอีกครั้ง</button>
+        <button type="button" data-close class="mt-3 min-h-11 w-full rounded-xl border border-gray-200 px-4 text-sm font-bold text-gray-700 hover:bg-gray-50">ปิดกล้อง</button>
       </div>
-      <div id="student-attendance-camera" class="mx-auto mt-4 min-h-64 w-full overflow-hidden rounded-2xl bg-gray-950"></div>
-      <p data-message class="mt-3 text-xs text-gray-500">กำลังขอเปิดกล้อง...</p>
-      <button type="button" data-close class="mt-4 w-full rounded-xl border border-gray-200 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-50">ปิดกล้อง</button>
+      <div data-result role="status" aria-live="assertive" class="hidden p-6 text-center">
+        <div data-result-icon class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-5xl font-black text-emerald-800">✓</div>
+        <h4 data-result-title class="mt-4 text-2xl font-extrabold text-emerald-900">เช็กชื่อสำเร็จ</h4>
+        <p data-result-message class="mt-2 text-sm leading-relaxed text-gray-700"></p>
+        <p data-result-detail class="mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900"></p>
+        <button type="button" data-close class="mt-5 min-h-12 w-full rounded-xl bg-emerald-700 px-4 text-sm font-extrabold text-white hover:bg-emerald-800">เรียบร้อย · กลับหน้าโปรไฟล์</button>
+      </div>
     </div>`
   document.body.appendChild(modal)
+  const studentName = modal.querySelector('[data-student-name]')
+  if (studentName) studentName.textContent = student?.full_name || 'สแกน QR ที่ครูแสดง'
   let scanner = null
   let submitted = false
   let closed = false
@@ -3696,48 +3708,80 @@ async function _openStudentAttendanceQrScanner() {
   }
   modal.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
   modal.addEventListener('click', event => { if (event.target === modal) close() })
-  try {
-    const onDecoded = async decodedText => {
-      if (submitted) return
-      const match = String(decodedText ?? '').trim().match(/^PP5ATT:([0-9a-f-]{36})$/i)
-      if (!match) {
-        const message = modal.querySelector('[data-message]')
-        if (message) message.textContent = 'QR นี้ไม่ใช่ QR เช็กชื่อของ ปพ.5'
-        return
-      }
-      submitted = true
-      const message = modal.querySelector('[data-message]')
-      if (message) message.textContent = 'กำลังบันทึกการเช็กชื่อ...'
-      try {
-        stopScanner(scanner)
-        scanner = null
-        const { data, error } = await supabase.rpc('submit_attendance_qr_checkin', { p_token: match[1] })
-        if (error) throw error
-        close()
-        if (data?.status === 'already_checked_in') {
-          showToast(`คุณเช็กชื่อวิชานี้แล้ว${data.class_name ? ` (${data.class_name})` : ''}`, 'info')
-        } else if (data?.status === 'status_preserved') {
-          showToast(`สแกนสำเร็จ แต่ระบบคงสถานะเช็กชื่อเดิมไว้${data.class_name ? ` (${data.class_name})` : ''}`, 'info')
-        } else {
-          showToast(`เช็กชื่อสำเร็จ${data?.class_name ? ` · ${data.class_name}` : ''} ✅`, 'success')
-        }
-      } catch (err) {
-        submitted = false
-        if (message?.isConnected) message.textContent = 'เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
-        showToast('เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
-      }
+  const showResult = data => {
+    const stage = modal.querySelector('[data-scan-stage]')
+    const result = modal.querySelector('[data-result]')
+    const icon = modal.querySelector('[data-result-icon]')
+    const title = modal.querySelector('[data-result-title]')
+    const message = modal.querySelector('[data-result-message]')
+    const detail = modal.querySelector('[data-result-detail]')
+    const preserved = data?.status === 'status_preserved'
+    const alreadyChecked = data?.status === 'already_checked_in'
+    if (stage) stage.classList.add('hidden')
+    if (result) result.classList.remove('hidden')
+    if (preserved) {
+      icon.className = 'mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-amber-100 text-5xl font-black text-amber-800'
+      icon.textContent = '✓'
+      title.className = 'mt-4 text-2xl font-extrabold text-amber-900'
+      title.textContent = 'รับการสแกนแล้ว'
+      message.textContent = 'ระบบคงสถานะเช็กชื่อเดิมที่ครูกำหนดไว้ ไม่ได้เปลี่ยนเป็น “มาเรียน”'
+      detail.className = 'mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900'
+    } else {
+      title.textContent = alreadyChecked ? 'เช็กชื่อเรียบร้อยแล้ว' : 'เช็กชื่อสำเร็จ'
+      message.textContent = alreadyChecked ? 'ระบบบันทึกชื่อของคุณไว้แล้ว' : 'ระบบบันทึกสถานะมาเรียนของคุณเรียบร้อยแล้ว'
+      detail.className = 'mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900'
     }
-    const startedScanner = await startPrayerCamera('student-attendance-camera', onDecoded)
-    if (closed) stopScanner(startedScanner)
-    else {
-      scanner = startedScanner
-      const message = modal.querySelector('[data-message]')
-      if (message) message.textContent = 'เปิดกล้องแล้ว เล็งไปที่ QR ของครูเพื่อเช็กชื่อ / เช็กอิน'
-    }
-  } catch (err) {
-    const message = modal.querySelector('[data-message]')
-    if (!closed && message) message.textContent = 'เปิดกล้องไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
+    const periodCount = Array.isArray(data?.session_numbers) ? data.session_numbers.length : 0
+    const className = String(data?.class_name ?? '').trim()
+    detail.textContent = [className, periodCount ? `บันทึก ${periodCount} คาบ` : 'บันทึกการเช็กชื่อแล้ว'].filter(Boolean).join(' · ')
   }
+
+  const handleDecoded = async decodedText => {
+    if (submitted || closed) return
+    const match = String(decodedText ?? '').trim().match(/^PP5ATT:([0-9a-f-]{36})$/i)
+    const message = modal.querySelector('[data-message]')
+    if (!match) {
+      if (message) message.textContent = 'QR นี้ไม่ใช่ QR เช็กชื่อของ ปพ.5 กรุณาสแกน QR ที่ครูแสดง'
+      return
+    }
+    submitted = true
+    if (message) message.textContent = 'สแกนแล้ว · กำลังบันทึกการเช็กชื่อ...'
+    const currentScanner = scanner
+    scanner = null
+    stopScanner(currentScanner)
+    try {
+      const { data, error } = await supabase.rpc('submit_attendance_qr_checkin', { p_token: match[1] })
+      if (error) throw error
+      if (!closed) showResult(data)
+    } catch (err) {
+      submitted = false
+      if (closed) return
+      if (message) message.textContent = 'เช็กชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
+      modal.querySelector('[data-retry]')?.classList.remove('hidden')
+    }
+  }
+
+  const startScanner = async () => {
+    if (closed || submitted) return
+    const message = modal.querySelector('[data-message]')
+    const retry = modal.querySelector('[data-retry]')
+    if (message) message.textContent = 'กำลังขอเปิดกล้อง...'
+    retry?.classList.add('hidden')
+    try {
+      const startedScanner = await startPrayerCamera('student-attendance-camera', handleDecoded)
+      if (closed || submitted) stopScanner(startedScanner)
+      else {
+        scanner = startedScanner
+        if (message) message.textContent = 'เปิดกล้องแล้ว · เล็งไปที่ QR ของครูเพื่อเช็กชื่อ / เช็กอิน'
+      }
+    } catch (err) {
+      if (closed) return
+      if (message) message.textContent = 'เปิดกล้องไม่สำเร็จ: ' + getFriendlyErrorMessage(err)
+      retry?.classList.remove('hidden')
+    }
+  }
+  modal.querySelector('[data-retry]')?.addEventListener('click', startScanner)
+  await startScanner()
 }
 
 // ─── Leave Permission Status/History Modal (full-screen, 2 tabs) ──────────────
@@ -4201,7 +4245,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1177')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1178')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
