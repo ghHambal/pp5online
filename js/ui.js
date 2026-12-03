@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1178'
+import { APP_VERSION } from './version.js?v=10.22.1179'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1179': [
+    'ตัดแผงรายชื่อสแกนออกจากหน้าต่าง QR แล้วแสดงแจ้งเตือนนักเรียนที่เช็กชื่อผ่านแบบลอยชั่วคราว พร้อมขยาย QR ตามพื้นที่หน้าจอโดยคงขอบรหัสครบ',
+  ],
   '10.22.1178': [
     'ขยาย QR เช็กชื่อให้ใหญ่และเปิดเต็มจอได้ พร้อมแสดงจำนวนและรายชื่อนักเรียนที่สแกนผ่าน ส่วนหน้านักเรียนแสดงผลเช็กชื่อค้างไว้จนกดกลับ',
   ],

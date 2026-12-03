@@ -2563,36 +2563,30 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
           <button type="button" data-close class="flex h-11 w-11 items-center justify-center rounded-xl text-2xl text-gray-500 hover:bg-gray-100" aria-label="ปิด QR">×</button>
         </div>
       </header>
-      <div data-qr-layout class="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 sm:gap-4 sm:p-5 md:grid-cols-[minmax(0,1.2fr)_minmax(250px,0.8fr)]">
-        <section data-qr-wrap class="flex min-w-0 flex-col items-center justify-center rounded-2xl bg-slate-50 px-3 py-4 sm:px-5">
-          <div data-qr-box class="mx-auto flex aspect-square items-center justify-center rounded-2xl border border-gray-200 bg-white p-2 shadow-sm" style="width:min(76vw,50vh,500px)">
+      <div data-qr-layout class="flex min-h-0 flex-1 overflow-y-auto p-2 sm:p-3">
+        <section data-qr-wrap class="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-2xl bg-slate-50 px-2 py-2 sm:px-3 sm:py-3">
+          <div data-qr-box class="mx-auto flex aspect-square flex-shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-white p-2 shadow-sm" style="width:min(92vw,calc(94dvh - 260px),900px)">
             <canvas data-qr class="h-full w-full"></canvas>
           </div>
-          <p data-qr-periods class="mt-3 text-sm font-bold text-gray-800"></p>
-          <div class="mt-2 w-full max-w-xl">
+          <p data-qr-periods class="mt-2 text-sm font-bold text-gray-800"></p>
+          <div class="mt-1 w-full max-w-3xl">
             <div class="h-2.5 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar" aria-label="เวลาที่ QR ใช้งานได้" aria-valuemin="0" aria-valuemax="90" aria-valuenow="90">
               <div data-expiry-bar class="h-full w-full rounded-full bg-emerald-600 transition-[width] duration-1000 ease-linear"></div>
             </div>
             <p data-expiry class="mt-2 text-center text-sm font-bold text-amber-700">QR นี้ใช้ได้ 90 วินาที</p>
           </div>
-          <p class="mt-2 max-w-xl text-center text-xs leading-relaxed text-gray-600">ให้นักเรียนเปิดหน้าโปรไฟล์ในระบบ แล้วกด “เปิดกล้องเช็กชื่อ / เช็กอิน” เพื่อสแกน QR นี้</p>
+          <p class="mt-1 max-w-3xl text-center text-xs leading-relaxed text-gray-600">ให้นักเรียนเปิดหน้าโปรไฟล์ในระบบ แล้วกด “เปิดกล้องเช็กชื่อ / เช็กอิน” เพื่อสแกน QR นี้</p>
         </section>
-        <aside data-scan-status class="flex min-h-48 min-w-0 flex-col rounded-2xl border border-gray-200 bg-white p-4 sm:p-5" aria-live="polite" aria-label="สถานะการสแกนเช็กชื่อ">
-          <div class="flex items-center justify-between gap-3 border-b border-gray-100 pb-3">
-            <div>
-              <h4 class="text-base font-extrabold text-gray-900">สแกนสำเร็จ</h4>
-              <p class="mt-0.5 text-xs text-gray-500">รายชื่อล่าสุดจะแสดงที่นี่</p>
-            </div>
-            <span data-scan-count class="rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-extrabold text-emerald-800">0 คน</span>
-          </div>
-          <p data-scan-empty class="flex flex-1 items-center justify-center px-3 py-8 text-center text-sm text-gray-500">รอนักเรียนสแกน QR Code</p>
-          <div data-scan-list class="hidden max-h-[50vh] flex-1 space-y-2 overflow-y-auto py-3 md:max-h-none"></div>
-        </aside>
       </div>
       <footer class="flex flex-shrink-0 justify-end border-t border-gray-100 px-4 py-3 sm:px-6">
         <button type="button" data-close class="min-h-11 w-full rounded-xl border border-gray-200 px-5 text-sm font-bold text-gray-700 hover:bg-gray-50 sm:w-auto">กลับไปเช็คชื่อ</button>
       </footer>
     </section>`
+  const scanToastHost = document.createElement('div')
+  scanToastHost.className = 'pointer-events-none fixed right-3 top-3 z-[360] flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 text-left'
+  scanToastHost.setAttribute('aria-live', 'polite')
+  scanToastHost.setAttribute('aria-label', 'สถานะการสแกนเช็กชื่อ')
+  modal.appendChild(scanToastHost)
   document.body.appendChild(modal)
   let timer = null
   let pollTimer = null
@@ -2600,13 +2594,17 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
   let secondsLeft = 90
   let polling = false
   let everyPeriod = everyPeriodEnabled
-  const scanActivityByStudent = new Map()
+  const notifiedStudents = new Set()
+  const scanToastQueue = []
+  let scanToastTimer = null
   let resolveClosed
   const closed = new Promise(resolve => { resolveClosed = resolve })
   const attendanceModal = document.getElementById('att-form-modal')
   const close = () => {
     if (timer) clearInterval(timer)
     if (pollTimer) clearInterval(pollTimer)
+    if (scanToastTimer) clearTimeout(scanToastTimer)
+    scanToastQueue.length = 0
     modal.remove()
     if (attendanceModal?.isConnected) {
       attendanceModal.classList.remove('hidden')
@@ -2630,7 +2628,9 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     shell.classList.toggle('max-h-[94dvh]', !enabled)
     shell.classList.toggle('max-w-5xl', !enabled)
     shell.classList.toggle('rounded-3xl', !enabled)
-    qrBox.style.width = enabled ? 'min(76vw,68vh,640px)' : 'min(76vw,50vh,500px)'
+    qrBox.style.width = enabled
+      ? 'min(92vw,calc(100dvh - 260px),900px)'
+      : 'min(92vw,calc(94dvh - 260px),900px)'
     button.setAttribute('aria-label', enabled ? 'ย่อหน้าต่าง QR' : 'ขยาย QR เต็มจอ')
     const label = button.querySelector('[data-fullscreen-label]')
     if (label) label.textContent = enabled ? 'ย่อ' : 'เต็มจอ'
@@ -2640,6 +2640,16 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
     setFullscreen(event.currentTarget.querySelector('[data-fullscreen-label]')?.textContent !== 'ย่อ')
   })
   modal.addEventListener('click', event => { if (event.target === modal) close() })
+  const showNextScanToast = () => {
+    if (!modal.isConnected || scanToastTimer || !scanToastQueue.length) return
+    const toast = scanToastQueue.shift()
+    scanToastHost.replaceChildren(toast)
+    scanToastTimer = window.setTimeout(() => {
+      scanToastTimer = null
+      scanToastHost.replaceChildren()
+      showNextScanToast()
+    }, 4000)
+  }
   const pollScans = async qrToken => {
     if (polling || !qrToken || !modal.isConnected) return []
     polling = true
@@ -2647,45 +2657,24 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
       const { data, error } = await supabase.rpc('get_attendance_qr_session_scans', { p_token: qrToken })
       if (error) throw error
       const scans = data ?? []
-      const scansByStudent = new Map()
       for (const scan of scans) {
         const studentId = Number(scan.student_id)
-        if (!Number.isFinite(studentId)) continue
-        if (!scansByStudent.has(studentId)) scansByStudent.set(studentId, new Set())
-        scansByStudent.get(studentId).add(Number(scan.session_number))
-      }
-      for (const [studentId, sessions] of scansByStudent) {
+        if (!Number.isFinite(studentId) || notifiedStudents.has(studentId)) continue
         const student = students.find(item => Number(item.id) === studentId)
         if (!student) continue
-        if (!scanActivityByStudent.has(studentId)) {
-          scanActivityByStudent.set(studentId, { student, firstSeen: Date.now() })
-        }
-        scanActivityByStudent.get(studentId).sessions = sessions
+        notifiedStudents.add(studentId)
+        const photo = String(student.image_url ?? '')
+        const safePhoto = /^(https?:\/\/|\/)/i.test(photo) ? photo : ''
+        const toast = document.createElement('div')
+        toast.className = 'pointer-events-none flex items-center gap-3 rounded-2xl bg-emerald-700 px-3 py-2.5 text-white shadow-lg ring-1 ring-white/30'
+        toast.setAttribute('role', 'status')
+        toast.innerHTML = `${safePhoto
+          ? `<img src="${_htmlEsc(safePhoto)}" alt="" class="h-10 w-10 flex-shrink-0 rounded-full border-2 border-white/80 object-cover" />`
+          : '<div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-800 text-lg font-bold">✓</div>'}
+          <div class="min-w-0"><p class="text-xs font-semibold text-emerald-50">เช็กชื่อสำเร็จ</p><p class="truncate text-sm font-extrabold">${_htmlEsc(student.full_name ?? 'นักเรียน')}</p></div>`
+        scanToastQueue.push(toast)
       }
-      const visibleScanCount = scanActivityByStudent.size
-      const scanCount = modal.querySelector('[data-scan-count]')
-      const emptyState = modal.querySelector('[data-scan-empty]')
-      const scanList = modal.querySelector('[data-scan-list]')
-      if (scanCount) scanCount.textContent = `${visibleScanCount} คน`
-      if (emptyState) emptyState.classList.toggle('hidden', visibleScanCount > 0)
-      if (scanList) {
-        scanList.classList.toggle('hidden', visibleScanCount === 0)
-        const sessionLabel = sessionNumber => periods.find(period => Number(period.sessionNumber) === sessionNumber)?.displayNumber ?? sessionNumber
-        scanList.innerHTML = [...scanActivityByStudent.values()]
-          .sort((a, b) => b.firstSeen - a.firstSeen)
-          .map(({ student, sessions }) => {
-            const photo = String(student.image_url ?? '')
-            const safePhoto = /^(https?:\/\/|\/)/i.test(photo) ? photo : ''
-            const sessionNumbers = [...(sessions ?? [])].sort((a, b) => a - b).map(sessionLabel)
-            return `<div class="flex items-center gap-3 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5">
-              ${safePhoto
-                ? `<img src="${_htmlEsc(safePhoto)}" alt="" class="h-10 w-10 flex-shrink-0 rounded-full border border-emerald-200 object-cover" />`
-                : '<div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100 text-lg text-emerald-800">✓</div>'}
-              <div class="min-w-0 flex-1"><p class="truncate text-sm font-bold text-gray-900">${_htmlEsc(student.full_name ?? 'นักเรียน')}</p><p class="text-xs font-semibold text-emerald-800">เช็กชื่อสำเร็จ${sessionNumbers.length ? ` · ${sessionNumbers.length} คาบ` : ''}</p></div>
-              <span aria-hidden="true" class="text-lg font-extrabold text-emerald-700">✓</span>
-            </div>`
-          }).join('')
-      }
+      showNextScanToast()
       return scans
     } catch {
       return []
@@ -2748,13 +2737,11 @@ async function _openAttendanceCheckinQrModal({ token: initialToken, className, s
       })
       token = newToken
       everyPeriod = enabled
-      scanActivityByStudent.clear()
-      const scanCount = modal.querySelector('[data-scan-count]')
-      const scanEmpty = modal.querySelector('[data-scan-empty]')
-      const scanList = modal.querySelector('[data-scan-list]')
-      if (scanCount) scanCount.textContent = '0 คน'
-      if (scanEmpty) scanEmpty.classList.remove('hidden')
-      if (scanList) { scanList.innerHTML = ''; scanList.classList.add('hidden') }
+      notifiedStudents.clear()
+      scanToastQueue.length = 0
+      scanToastHost.replaceChildren()
+      if (scanToastTimer) clearTimeout(scanToastTimer)
+      scanToastTimer = null
       button.className = `mt-4 rounded-xl px-3 py-2 text-xs font-bold transition ${everyPeriod ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-600'}`
       button.innerHTML = `${everyPeriod ? '✓' : '✗'} ทุกคาบ (${periods.length})`
       updatePeriodLabel()
