@@ -30,7 +30,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1185'
+import { APP_VERSION } from './version.js?v=10.22.1186'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3744,19 +3744,32 @@ async function _openStudentAttendanceQrScanner(student) {
     const detail = modal.querySelector('[data-result-detail]')
     const preserved = data?.status === 'status_preserved'
     const alreadyChecked = data?.status === 'already_checked_in'
+    const dutyCheckin = data?.duty_type && ['assembly', 'dhuhr', 'asr'].includes(data.duty_type)
     if (stage) stage.classList.add('hidden')
     if (result) result.classList.remove('hidden')
     if (preserved) {
       icon.className = 'mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-amber-100 text-5xl font-black text-amber-800'
       icon.textContent = '✓'
       title.className = 'mt-4 text-2xl font-extrabold text-amber-900'
-      title.textContent = 'รับการสแกนแล้ว'
-      message.textContent = 'ระบบคงสถานะเช็กชื่อเดิมที่ครูกำหนดไว้ ไม่ได้เปลี่ยนเป็น “มาเรียน”'
+      title.textContent = dutyCheckin ? 'รับการเช็คอินแล้ว' : 'รับการสแกนแล้ว'
+      message.textContent = dutyCheckin
+        ? `ระบบคงสถานะเวรเดิมที่ผู้ดูแลบันทึกไว้ (${data.attendance_status || 'มีสถานะแล้ว'})`
+        : 'ระบบคงสถานะเช็กชื่อเดิมที่ครูกำหนดไว้ ไม่ได้เปลี่ยนเป็น “มาเรียน”'
       detail.className = 'mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900'
     } else {
-      title.textContent = alreadyChecked ? 'เช็กชื่อเรียบร้อยแล้ว' : 'เช็กชื่อสำเร็จ'
-      message.textContent = alreadyChecked ? 'ระบบบันทึกชื่อของคุณไว้แล้ว' : 'ระบบบันทึกสถานะมาเรียนของคุณเรียบร้อยแล้ว'
+      title.textContent = dutyCheckin
+        ? (alreadyChecked ? 'เช็คอินเวรแล้ว' : 'เช็คอินเวรสำเร็จ')
+        : (alreadyChecked ? 'เช็กชื่อเรียบร้อยแล้ว' : 'เช็กชื่อสำเร็จ')
+      message.textContent = dutyCheckin
+        ? (alreadyChecked ? 'ระบบบันทึกการปฏิบัติงานของคุณไว้แล้ว' : 'ระบบบันทึกสถานะมาปฏิบัติงานของคุณเรียบร้อยแล้ว')
+        : (alreadyChecked ? 'ระบบบันทึกชื่อของคุณไว้แล้ว' : 'ระบบบันทึกสถานะมาเรียนของคุณเรียบร้อยแล้ว')
       detail.className = 'mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900'
+    }
+    if (dutyCheckin) {
+      const dutyLabels = { assembly: 'กิจกรรมเข้าแถว', dhuhr: 'เวรช่วงละหมาดดุฮรี', asr: 'เวรช่วงละหมาดอัศรี' }
+      const date = data.duty_date ? new Date(`${data.duty_date}T00:00:00`) : null
+      detail.textContent = [dutyLabels[data.duty_type], date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }) : ''].filter(Boolean).join(' · ')
+      return
     }
     const periodCount = Array.isArray(data?.session_numbers) ? data.session_numbers.length : 0
     const className = String(data?.class_name ?? '').trim()
@@ -3765,19 +3778,23 @@ async function _openStudentAttendanceQrScanner(student) {
 
   const handleDecoded = async decodedText => {
     if (submitted || closed) return
-    const match = String(decodedText ?? '').trim().match(/^PP5ATT:([0-9a-f-]{36})$/i)
+    const decoded = String(decodedText ?? '').trim()
+    const attendanceMatch = decoded.match(/^PP5ATT:([0-9a-f-]{36})$/i)
+    const dutyMatch = decoded.match(/^PP5CDUTY:([0-9a-f-]{36})$/i)
     const message = modal.querySelector('[data-message]')
-    if (!match) {
-      if (message) message.textContent = 'QR นี้ไม่ใช่ QR เช็กชื่อของ ปพ.5 กรุณาสแกน QR ที่ครูแสดง'
+    if (!attendanceMatch && !dutyMatch) {
+      if (message) message.textContent = 'QR นี้ไม่ใช่ QR เช็กชื่อหรือเช็คอินเวรของ ปพ.5 กรุณาสแกน QR ที่ผู้ดูแลแสดง'
       return
     }
     submitted = true
-    if (message) message.textContent = 'สแกนแล้ว · กำลังบันทึกการเช็กชื่อ...'
+    if (message) message.textContent = 'สแกนแล้ว · กำลังบันทึกการเช็คอิน...'
     const currentScanner = scanner
     scanner = null
     stopScanner(currentScanner)
     try {
-      const { data, error } = await supabase.rpc('submit_attendance_qr_checkin', { p_token: match[1] })
+      const { data, error } = dutyMatch
+        ? await supabase.rpc('submit_council_daily_duty_qr_checkin', { p_token: dutyMatch[1] })
+        : await supabase.rpc('submit_attendance_qr_checkin', { p_token: attendanceMatch[1] })
       if (error) throw error
       if (!closed) showResult(data)
     } catch (err) {
@@ -3799,7 +3816,7 @@ async function _openStudentAttendanceQrScanner(student) {
       if (closed || submitted) stopScanner(startedScanner)
       else {
         scanner = startedScanner
-        if (message) message.textContent = 'เปิดกล้องแล้ว · เล็งไปที่ QR ของครูเพื่อเช็กชื่อ / เช็กอิน'
+        if (message) message.textContent = 'เปิดกล้องแล้ว · เล็งไปที่ QR เช็กชื่อหรือ QR เช็คอินเวรที่ผู้ดูแลแสดง'
       }
     } catch (err) {
       if (closed) return
@@ -4272,7 +4289,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1185')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1186')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
