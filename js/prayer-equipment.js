@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js'
+import { showDangerConfirm } from './ui.js'
 import QRCode from 'qrcode'
 
 const BUCKET_DEVICE = 'prayer-equipment-photos'
@@ -247,7 +248,13 @@ export async function renderPrayerEquipmentAdmin(root) {
       }
     }))
     root.querySelectorAll('[data-confirm-return]').forEach(button => button.addEventListener('click', async () => {
-      if (!confirm('ตรวจอุปกรณ์ครบแล้วและต้องการยืนยันรับคืนใช่หรือไม่?')) return
+      const confirmed = await showDangerConfirm({
+        title: 'ยืนยันรับคืนเครื่องสแกน',
+        message: 'ตรวจอุปกรณ์ครบทั้งเครื่องสแกนและอะแด็ปเตอร์ Type-C กับ Lightning แล้วใช่หรือไม่?',
+        confirmText: 'ยืนยันรับคืน',
+        cancelText: 'กลับไปตรวจ',
+      })
+      if (!confirmed) return
       button.disabled = true
       try { await call('prayer_equipment_confirm_return', { p_loan_id:Number(button.dataset.confirmReturn) }); toast('ยืนยันรับคืนแล้ว', 'success'); renderPrayerEquipmentAdmin(root) }
       catch (error) { button.disabled = false; toast(error.message || 'ยืนยันรับคืนไม่สำเร็จ', 'error') }

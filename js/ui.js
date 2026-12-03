@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1184'
+import { APP_VERSION } from './version.js?v=10.22.1185'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1185': [
+    'เปลี่ยนการยืนยันรับคืนเครื่องสแกนจากกล่องของเบราว์เซอร์เป็นป๊อบอัพกลางหน้าจอของระบบ',
+  ],
   '10.22.1184': [
     'ซ่อนส่วนสแกน QR เมื่อกำลังยืมอุปกรณ์ และเปลี่ยนปุ่มในโปรไฟล์เป็นคืนหรือติดตามการคืนเครื่องสแกนละหมาด',
   ],
