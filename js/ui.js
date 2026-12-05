@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1193'
+import { APP_VERSION } from './version.js?v=10.22.1194'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1194': [
+    'แก้หน้าลงทะเบียนใบหน้าและหน้าละหมาดอัศรีให้เปิดได้โดยโหลดไลบรารีประมวลผลใบหน้าเมื่อเริ่มใช้กล้องเท่านั้น',
+  ],
   '10.22.1193': [
     'เพิ่มโควตาครูทั่วไปสำหรับสุ่มรายชื่อ วงล้อ และจัดกลุ่มเป็น 10 ครั้งต่อเดือน โดยแยกยอดตามบัญชีและรีเซ็ตอัตโนมัติตามเดือนในประเทศไทย',
   ],

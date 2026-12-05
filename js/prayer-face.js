@@ -1,33 +1,36 @@
-import { Human } from '@vladmandic/human'
-
 const MODEL_VERSION = 'human-3.3.6-faceres'
 const MIN_FACE_CONFIDENCE = 0.6
 let humanPromise
 
 export async function getPrayerFaceModel() {
   if (!humanPromise) {
-    const base = `${import.meta.env.BASE_URL || '/'}prayer-face-models/`
-    const human = new Human({
-      modelBasePath: base,
-      cacheModels: true,
-      face: {
-        enabled: true,
-        detector: { enabled: true, modelPath: 'blazeface.json', rotation: true, minConfidence: MIN_FACE_CONFIDENCE, maxDetected: 4 },
-        mesh: { enabled: true, modelPath: 'facemesh.json' },
-        description: { enabled: true, modelPath: 'faceres.json', minConfidence: MIN_FACE_CONFIDENCE },
-        iris: { enabled: false },
-        emotion: { enabled: false },
-        gear: { enabled: false },
-        antispoof: { enabled: true, modelPath: 'antispoof.json' },
-        liveness: { enabled: true, modelPath: 'liveness.json' },
-      },
-      body: { enabled: false },
-      hand: { enabled: false },
-      object: { enabled: false },
-      segmentation: { enabled: false },
-      gesture: { enabled: false },
-    })
-    humanPromise = human.load().then(() => human).catch(error => {
+    humanPromise = (async () => {
+      // Keep the large face-recognition runtime out of the prayer pages' initial chunk.
+      const { Human } = await import('@vladmandic/human')
+      const base = `${import.meta.env.BASE_URL || '/'}prayer-face-models/`
+      const human = new Human({
+        modelBasePath: base,
+        cacheModels: true,
+        face: {
+          enabled: true,
+          detector: { enabled: true, modelPath: 'blazeface.json', rotation: true, minConfidence: MIN_FACE_CONFIDENCE, maxDetected: 4 },
+          mesh: { enabled: true, modelPath: 'facemesh.json' },
+          description: { enabled: true, modelPath: 'faceres.json', minConfidence: MIN_FACE_CONFIDENCE },
+          iris: { enabled: false },
+          emotion: { enabled: false },
+          gear: { enabled: false },
+          antispoof: { enabled: true, modelPath: 'antispoof.json' },
+          liveness: { enabled: true, modelPath: 'liveness.json' },
+        },
+        body: { enabled: false },
+        hand: { enabled: false },
+        object: { enabled: false },
+        segmentation: { enabled: false },
+        gesture: { enabled: false },
+      })
+      await human.load()
+      return human
+    })().catch(error => {
       humanPromise = null
       throw error
     })
