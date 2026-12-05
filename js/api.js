@@ -3887,20 +3887,26 @@ export async function updateTeacherPosition(id, position, removePosition = 'reli
 }
 
 // โหลดข้อมูล progress ทั้งหมดสำหรับ supervisor dashboard
-export async function getSupervisorProgress(academicYear, semester) {
+export async function getSupervisorProgress(academicYear, semester, teacherIds = null) {
   const year = Number(academicYear)
   const term = Number(semester)
   if (!Number.isInteger(year) || year <= 0 || ![1, 2].includes(term)) {
     throw new Error('กรุณาเลือกปีการศึกษาและภาคเรียนให้ถูกต้อง')
   }
+  const scopedTeacherIds = Array.isArray(teacherIds)
+    ? [...new Set(teacherIds.map(Number).filter(id => Number.isInteger(id) && id > 0))]
+    : null
+  if (scopedTeacherIds && !scopedTeacherIds.length) return []
 
   // ─── Step 1: โหลดรายวิชาของภาคเรียนที่เลือก (teacher → subjects) ───────────
-  const { data: msData, error: msError } = await supabase
+  let subjectsQuery = supabase
     .from('master_subjects')
     .select('id, teacher_id, subject_name, subject_code, subject_group, credit, grade_level')
     .eq('academic_year', year)
     .eq('semester', term)
     .limit(10000)
+  if (scopedTeacherIds) subjectsQuery = subjectsQuery.in('teacher_id', scopedTeacherIds)
+  const { data: msData, error: msError } = await subjectsQuery
   if (msError) throw msError
 
   const allMs = msData ?? []
@@ -3922,22 +3928,53 @@ export async function getSupervisorProgress(academicYear, semester) {
         .order('class_name'))
     : Promise.resolve([])
 
-  const [teacherRes, classRows, attRows, scoreCols, scoreRows, schedRows] = await Promise.all([
-    supabase.from('teachers')
+  const classRows = await classesPromise
+  const classIds = classRows.map(row => row.id)
+  const hasTeacherScope = scopedTeacherIds !== null
+  let teacherQuery = supabase.from('teachers')
       .select('id, full_name, category, dept, subject_group, image_url, phone, login_email, position, position_dept_id')
-      .limit(10000),
-    classesPromise,
-    _fetchAllRows(() => supabase.rpc('get_latest_class_attendances').order('class_id')),
-    _fetchAllRows(() => supabase.from('class_score_columns')
+      .limit(10000)
+  if (scopedTeacherIds) teacherQuery = teacherQuery.in('id', scopedTeacherIds)
+
+  const attendancePromise = hasTeacherScope
+    ? classIds.length
+      ? _fetchAllRows(() => supabase
+          .rpc('get_latest_class_attendances_for_classes', { p_class_ids: classIds })
+          .order('class_id'))
+      : Promise.resolve([])
+    : _fetchAllRows(() => supabase.rpc('get_latest_class_attendances').order('class_id'))
+  const scoreColumnsPromise = hasTeacherScope
+    ? classIds.length
+      ? _fetchAllRows(() => supabase.from('class_score_columns')
+          .select('id, class_id, assignment_name, max_score')
+          .in('class_id', classIds)
+          .order('id'))
+      : Promise.resolve([])
+    : _fetchAllRows(() => supabase.from('class_score_columns')
       .select('id, class_id, assignment_name, max_score')
-      .order('id')),
-    _fetchAllRows(() => supabase.rpc('get_filled_assignment_ids').order('assignment_id')),
-    _fetchAllRows(() => supabase.from('teacher_schedules')
-      .select('teacher_id')
-      .eq('academic_year', year)
-      .eq('semester', term)
-      .order('teacher_id')),
+      .order('id'))
+  const [teacherRes, attRows, scoreCols, schedRows] = await Promise.all([
+    teacherQuery,
+    attendancePromise,
+    scoreColumnsPromise,
+    _fetchAllRows(() => {
+      let query = supabase.from('teacher_schedules')
+        .select('teacher_id')
+        .eq('academic_year', year)
+        .eq('semester', term)
+        .order('teacher_id')
+      if (scopedTeacherIds) query = query.in('teacher_id', scopedTeacherIds)
+      return query
+    }),
   ])
+  const scoreColumnIds = scoreCols.map(column => column.id)
+  const scoreRows = hasTeacherScope
+    ? scoreColumnIds.length
+      ? await _fetchAllRows(() => supabase
+          .rpc('get_filled_assignment_ids_for_classes', { p_class_ids: classIds })
+          .order('assignment_id'))
+      : []
+    : await _fetchAllRows(() => supabase.rpc('get_filled_assignment_ids').order('assignment_id'))
 
   const teachers   = teacherRes.data  ?? []
   // แนบ master_subjects กลับเข้า class แต่ละ row โดยใช้ course_id
@@ -3965,8 +4002,9 @@ export async function getSupervisorProgress(academicYear, semester) {
   const attLast = {}
   const attClasses = new Set()
   for (const a of attRows) {
-    if (a.last_check_date) {
-      attLast[a.class_id] = a.last_check_date
+    const checkDate = a.last_check_date ?? a.check_date
+    if (checkDate && (!attLast[a.class_id] || checkDate > attLast[a.class_id])) {
+      attLast[a.class_id] = checkDate
       attClasses.add(a.class_id)
     }
   }

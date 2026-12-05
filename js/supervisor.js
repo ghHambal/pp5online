@@ -3,6 +3,7 @@ import {
   getSupervisorProgress, getDepartments,
   getSupervisorComments, addSupervisorComment, deleteSupervisorComment,
   addSupervisorCommentWithNotify, getCommentPhrases,
+  getTeachers,
   getAttendanceSummaryByClass, getScoreSummaryByClass,
   getClassStudentsAndScores, getClassAttendanceFull,
   assignTeacherToDept,
@@ -187,10 +188,11 @@ export async function renderSupervisorDashboard(container, teacher, isAdmin = fa
   </div>`
 
   try {
-    const [cfg, academicTerms, departments] = await Promise.all([
+    const [cfg, academicTerms, departments, allTeachers] = await Promise.all([
       getSystemConfig().catch(() => ({})),
       getAcademicTerms().catch(() => []),
       getDepartments(),
+      getTeachers(),
     ])
     _depts = departments
     const currentTerm = academicTerms.find(term => term.is_current)
@@ -224,6 +226,9 @@ export async function renderSupervisorDashboard(container, teacher, isAdmin = fa
         extra.religionGroupMemberIds = members.map(m => m.teacher_id)
       } catch { extra.religionGroupMemberIds = [] }
     }
+    const scopedTeacherIds = isAdmin
+      ? null
+      : _filterByRole(allTeachers, teacher, extra).map(member => member.id)
     const termSelect = document.getElementById('sv-term-select')
     termSelect.innerHTML = termOptions.map(term => {
       const value = `${term.year}/${term.semester}`
@@ -242,7 +247,7 @@ export async function renderSupervisorDashboard(container, teacher, isAdmin = fa
       dashboardEl.style.display = 'none'
       termLabel.textContent = `ข้อมูลภาคเรียน ${semester}/${year}`
       try {
-        _allMetrics = await getSupervisorProgress(year, semester)
+        _allMetrics = await getSupervisorProgress(year, semester, scopedTeacherIds)
         if (sequence !== loadSequence) return
         const metrics = isAdmin ? _allMetrics : _filterByRole(_allMetrics, teacher, extra)
         loadingEl.style.display = 'none'

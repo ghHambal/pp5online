@@ -22,7 +22,7 @@ import { getMyTeacherProfile, getMySubjects, getMyClasses, getMasterSubjects,
 import { promptpayQRDataURL } from './promptpay.js'
 import { COPY_TEMPLATE_CONFIG, getCopyTemplateId } from './sync.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1207'
+import { APP_VERSION } from './version.js?v=10.22.1208'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openTeacherAppSettings } from './teacher-app-settings.js'
@@ -294,7 +294,7 @@ const ROUTES = {
       _pickRoom(rooms, picked => m.renderPrayerScore(_teacher, rooms.filter(r => r.main_room === picked)))
     }
   }),
-  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1207').then(m =>
+  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1208').then(m =>
     m.renderAsrPrayerView(document.getElementById('main-content'), _teacher)
   ),
   'prayer-monitor':   () => import('./teacher-views.js').then(m => {
@@ -482,6 +482,54 @@ function _isMobileNavSourceVisible(source) {
 
 function _findMobileNavSource(selector) {
   return [...document.querySelectorAll(selector)].find(_isMobileNavSourceVisible) || null
+}
+
+function _setMobileSupervisorNav(view = null) {
+  const nav = document.getElementById('mobile-teacher-nav')
+  if (!nav) return
+
+  nav.querySelectorAll('.mobile-nav-supervisor-action').forEach(button => button.remove())
+  const defaultItems = [...nav.querySelectorAll('[data-mobile-group]')]
+  if (!view) {
+    defaultItems.forEach(button => { button.hidden = false })
+    nav.style.gridTemplateColumns = ''
+    nav.setAttribute('aria-label', 'เมนูหลักบนมือถือ')
+    return
+  }
+
+  defaultItems.forEach(button => { button.hidden = true })
+  nav.setAttribute('aria-label', 'เมนู Dashboard ติดตาม')
+  const hasGroupAccess = !!document.querySelector('#sidebar nav [data-sv="manage_my_religion_group"]')
+  const items = [
+    { key: 'dashboard', icon: '📊', label: 'ติดตาม', active: view === 'dashboard' },
+    ...(hasGroupAccess ? [{ key: 'group', icon: '👥', label: 'กลุ่มของฉัน', active: view === 'group' }] : []),
+    { key: 'back', icon: '↩️', label: 'กลับโหมดสอน', active: false },
+  ]
+  nav.style.gridTemplateColumns = `repeat(${items.length}, minmax(0, 1fr))`
+
+  items.forEach(item => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `mobile-nav-group mobile-nav-supervisor-action${item.active ? ' active' : ''}`
+    button.setAttribute('aria-label', item.label)
+    if (item.active) button.setAttribute('aria-current', 'page')
+    button.innerHTML = `<span class="mobile-nav-group-icon" aria-hidden="true">${item.icon}</span><span>${item.label}</span>`
+    button.addEventListener('click', () => {
+      if (item.key === 'back') {
+        _exitSupervisorMode()
+        return
+      }
+      if (item.key === 'group') {
+        _setMobileSupervisorNav('group')
+        import('./views.js').then(m => m.renderMyReligionGroup(_teacher))
+        return
+      }
+      _setMobileSupervisorNav('dashboard')
+      const main = document.getElementById('main-content') ?? document.querySelector('main') ?? document.getElementById('content-area')
+      import('./supervisor.js').then(m => m.renderSupervisorDashboard(main, _teacher, _isAlsoAdmin))
+    })
+    nav.append(button)
+  })
 }
 
 function _setMobileNavOpen(groupKey = null) {
@@ -3020,6 +3068,7 @@ async function _enterSupervisorMode() {
   if (nav) _savedNavHTML = nav.innerHTML
   await _loadSportsVisibility()
   _renderSupervisorNav(nav, main, _isAlsoAdmin)
+  _setMobileSupervisorNav('dashboard')
   const { renderSupervisorDashboard } = await import('./supervisor.js')
   renderSupervisorDashboard(main, _teacher, _isAlsoAdmin)
 }
@@ -3030,6 +3079,7 @@ function _exitSupervisorMode() {
   const nav  = document.querySelector('#sidebar nav')
   if (!_supervisorMode) return
   _supervisorMode = false
+  _setMobileSupervisorNav()
   if (nav && _savedNavHTML) {
     nav.innerHTML = _savedNavHTML
     _savedNavHTML = null
@@ -3143,9 +3193,15 @@ function _renderSupervisorNav(nav, main, isAdmin = false) {
     ${allowedItems.map(m => _btn(m.key, m.icon, m.label)).join('')}`
 
   nav.querySelector('[data-sv="back"]').onclick = _exitSupervisorMode
-  nav.querySelector('[data-sv="dashboard"]').onclick = () => import('./supervisor.js').then(m => m.renderSupervisorDashboard(main, _teacher, _isAlsoAdmin))
+  nav.querySelector('[data-sv="dashboard"]').onclick = () => {
+    _setMobileSupervisorNav('dashboard')
+    import('./supervisor.js').then(m => m.renderSupervisorDashboard(main, _teacher, _isAlsoAdmin))
+  }
   allowedItems.forEach(m => {
-    nav.querySelector(`[data-sv="${m.key}"]`)?.addEventListener('click', () => m.fn(_teacher, isAdmin))
+    nav.querySelector(`[data-sv="${m.key}"]`)?.addEventListener('click', () => {
+      if (m.key === 'manage_my_religion_group') _setMobileSupervisorNav('group')
+      m.fn(_teacher, isAdmin)
+    })
   })
 }
 
@@ -4050,7 +4106,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (_teacher?.id) import('./teacher-views-donor-chat.js').then(m => { m.injectDonorChatWidget(_teacher); _toggleFloatingFabsForView(_currentView) })
   _initHomeFab()
   _toggleFloatingFabsForView(_currentView)
-  import('./prayer-equipment.js?v=10.22.1207').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+  import('./prayer-equipment.js?v=10.22.1208').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
 
   const verEl = document.getElementById('app-version')
   if (verEl) {
