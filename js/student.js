@@ -33,6 +33,7 @@ import { initCouncilElectionResultsPopup } from './council-election-results-popu
 
 let _student = null
 let _activeClassId = null
+let _studentNavigationToken = 0
 let _activeSubjectTab = 'todo'
 let _activeScoreTab = 'life'
 let _activeSportsTab = 'overview'
@@ -387,17 +388,17 @@ async function _loadHeader() {
 
 // ─── Navigation ───────────────────────────────────────────────────────────────
 const ROUTES = {
-  overview: () => renderStudentOverview(_student),
+  overview: navigationToken => renderStudentOverview(_student, navigationToken),
   subjects: () => renderStudentSubjects(_student),
   scores:   () => renderStudentMyScores(_student, _activeScoreTab),
   sports:   () => renderStudentSportsHome(_student, _activeSportsTab),
   requests: () => renderStudentRequests(_student),
   'student-leaves': () => renderStudentLeaveRequests(_student),
-  profile:  () => renderStudentProfile(_student, _handleLogout),
+  profile:  navigationToken => renderStudentProfile(_student, _handleLogout, navigationToken),
   prayer_scanner: () => renderStudentPrayerScanner(_student),
   asr_prayer: () => renderStudentPrayerScanner(_student, { prayerType: 'asr' }),
   prayer_scan_history: () => renderStudentPrayerScanHistory(_student),
-  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1200').then(m => m.renderStudentPrayerEquipment(_student)),
+  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1201').then(m => m.renderStudentPrayerEquipment(_student)),
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
@@ -473,10 +474,13 @@ function _setBottomNavActive(activeView) {
 }
 
 async function navigate(view) {
+  const navigationToken = ++_studentNavigationToken
+  window._pp5StudentNavigationToken = navigationToken
   // กันคลิกช่วงที่ _student ยังโหลดไม่เสร็จ/หลุดชั่วคราว (บั๊กคลาสเดียวกับหน้าครู — การ์ด/ปุ่มลัดที่
   // กดเร็วกว่าโปรไฟล์นักเรียนโหลดเสร็จ จะเจอหน้าโล่ง/error เพราะ ROUTES อ่าน _student เป็น null)
   if (!_student?.id) {
     try { _student = (await getMyStudentProfile().catch(() => null)) ?? _student } catch {}
+    if (navigationToken !== _studentNavigationToken) return
   }
   window._cleanupPrayerEquipmentQr?.()
   if (view !== 'prayer_equipment' && new URLSearchParams(location.search).has('prayer_equipment')) {
@@ -520,7 +524,7 @@ async function navigate(view) {
   }
   _renderMainNav(view)
   const fn = ROUTES[view]
-  if (fn) fn()
+  if (fn) await fn(navigationToken)
 }
 
 function _bindNav() {

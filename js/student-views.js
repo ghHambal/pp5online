@@ -32,7 +32,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1200'
+import { APP_VERSION } from './version.js?v=10.22.1201'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -55,7 +55,8 @@ const _esc = value => String(value ?? '')
   .replace(/'/g, '&#39;')
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-function setContent(html) {
+function setContent(html, navigationToken) {
+  if (navigationToken !== undefined && navigationToken !== window._pp5StudentNavigationToken) return
   const container = document.getElementById('stu-content') || document.getElementById('main-content')
   if (container) {
     container.innerHTML = `<div class="w-full max-w-2xl mx-auto px-4 sm:px-6 py-4 pb-6 animate-fade">${html}</div>`
@@ -418,13 +419,13 @@ function _scoreRows(columns, scores) {
 }
 
 // ─── Overview ─────────────────────────────────────────────────────────────────
-export async function renderStudentOverview(student) {
+export async function renderStudentOverview(student, navigationToken) {
   setContent(`<div class="flex justify-center py-10 text-gray-300">
     <svg class="animate-spin h-6 w-6" viewBox="0 0 24 24" fill="none">
       <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
       <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
     </svg>
-  </div>`)
+  </div>`, navigationToken)
 
   const [classes, requests, dailySched, allAnns, gpaData, cfg, classroomRole, myAssignments, terms, asrAccess] = await Promise.all([
     getMyEnrolledClasses(student.id).catch(()=>[]),
@@ -837,7 +838,7 @@ export async function renderStudentOverview(student) {
       <p class="text-3xl mb-2">📭</p>
       <p class="text-sm">ยังไม่มีคำร้อง</p>
     </div>`}
-  `)
+  `, navigationToken)
   startRegradeMenuCountdowns()
 
   // ── live clock ───────────────────────────────────────────────────────────
@@ -3154,7 +3155,7 @@ export async function renderExamRequestForm(student, classId) {
 }
 
 // ─── Profile ──────────────────────────────────────────────────────────────────
-export async function renderStudentProfile(student, onLogout) {
+export async function renderStudentProfile(student, onLogout, navigationToken) {
   let profilePreferences = null
   try { profilePreferences = await getMyStudentProfilePreferences() } catch { /* Preferences stay optional until their schema is available. */ }
   const profileThemes = {
@@ -3326,7 +3327,7 @@ export async function renderStudentProfile(student, onLogout) {
       พัฒนาโดย <span class="text-gray-400 font-medium">KruHambalWaji</span><br/>
       ปพ.5 ออนไลน์ © 2026 v${APP_VERSION}
     </p>
-  `)
+  `, navigationToken)
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
   const profileEditModal = document.getElementById('stu-profile-edit-modal')
@@ -4448,7 +4449,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1200')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1201')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })

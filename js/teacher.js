@@ -22,7 +22,7 @@ import { getMyTeacherProfile, getMySubjects, getMyClasses, getMasterSubjects,
 import { promptpayQRDataURL } from './promptpay.js'
 import { COPY_TEMPLATE_CONFIG, getCopyTemplateId } from './sync.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1200'
+import { APP_VERSION } from './version.js?v=10.22.1201'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openTeacherAppSettings } from './teacher-app-settings.js'
@@ -293,7 +293,7 @@ const ROUTES = {
       _pickRoom(rooms, picked => m.renderPrayerScore(_teacher, rooms.filter(r => r.main_room === picked)))
     }
   }),
-  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1200').then(m =>
+  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1201').then(m =>
     m.renderAsrPrayerView(document.getElementById('main-content'), _teacher)
   ),
   'prayer-monitor':   () => import('./teacher-views.js').then(m => {
@@ -4048,7 +4048,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (_teacher?.id) import('./teacher-views-donor-chat.js').then(m => { m.injectDonorChatWidget(_teacher); _toggleFloatingFabsForView(_currentView) })
   _initHomeFab()
   _toggleFloatingFabsForView(_currentView)
-  import('./prayer-equipment.js?v=10.22.1200').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+  import('./prayer-equipment.js?v=10.22.1201').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
 
   const verEl = document.getElementById('app-version')
   if (verEl) {

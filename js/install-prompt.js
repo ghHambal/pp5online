@@ -1,7 +1,7 @@
 // js/install-prompt.js — แนะนำติดตั้งเว็บแอปเป็นแอป (PWA) อัตโนมัติเมื่อยังไม่ได้ติดตั้ง
 // Android/Chrome/Edge: ดักจับ beforeinstallprompt แล้วเด้งปุ่มติดตั้งในคลิกเดียว
 // iOS/iPadOS (Safari ไม่รองรับ beforeinstallprompt เลย): โชว์ขั้นตอนสอนมือแทน
-const LS_DISMISS_KEY = 'pp5_install_guide_dismissed_at'
+const LS_DISMISS_KEY = 'pp5_install_guide_dismissed_at_v2'
 const DISMISS_COOLDOWN_DAYS = 14
 const SHOW_DELAY_MS = 3000
 

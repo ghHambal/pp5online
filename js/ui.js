@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1200'
+import { APP_VERSION } from './version.js?v=10.22.1201'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1201': [
+    'แก้การสลับจากหน้าภาพรวมไปหน้าโปรไฟล์นักเรียนไม่ให้ผลโหลดข้อมูลเดิมเขียนทับหน้าที่เปิดอยู่',
+    'แสดงป๊อปอัพคู่มือติดตั้งเวอร์ชันใหม่อีกครั้ง แม้เคยปิดคู่มือเวอร์ชันก่อนหน้าไว้',
+  ],
   '10.22.1200': [
     'ปรับป๊อปอัพติดตั้งให้เปิดกลางจอ ตรวจชนิดอุปกรณ์ และแสดงคู่มือ iPhone/iPad, Android หรือคอมพิวเตอร์ให้ตรงกับเครื่อง พร้อมแก้พาธ CSS ให้แอปที่ติดตั้งโหลดหน้าครบ',
     'เพิ่มตัวเลือกให้ตัดกิจกรรมออกจากวงล้อหลังสุ่มได้ และจำค่านี้แยกตามห้อง',
