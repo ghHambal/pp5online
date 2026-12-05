@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1213'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1214'
 import { getPrayerFaceEmbeddings, getPrayerFaceModel, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
@@ -483,7 +483,7 @@ function renderScannerSection(access) {
         <div id="asr-qr-overlay" class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden"><div class="absolute inset-0 bg-black/35"></div><div class="relative flex h-56 w-56 items-center justify-center overflow-hidden rounded-3xl border-2 border-white/20 bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.4)]"><div class="absolute left-0 top-0 h-6 w-6 rounded-tl-md border-l-[3.5px] border-t-[3.5px] border-emerald-400"></div><div class="absolute right-0 top-0 h-6 w-6 rounded-tr-md border-r-[3.5px] border-t-[3.5px] border-emerald-400"></div><div class="absolute bottom-0 left-0 h-6 w-6 rounded-bl-md border-b-[3.5px] border-l-[3.5px] border-emerald-400"></div><div class="absolute bottom-0 right-0 h-6 w-6 rounded-br-md border-b-[3.5px] border-r-[3.5px] border-emerald-400"></div><div class="absolute top-0 h-[2.5px] w-full animate-laser-move bg-emerald-400 opacity-90 shadow-[0_0_8px_rgba(52,211,153,0.85)]"></div></div></div>
       </div>
       <div class="space-y-2"><button id="asr-camera-start" class="w-full rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-bold text-white">เปิดกล้องสแกน QR</button><button id="asr-camera-stop" class="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600">ปิดกล้อง</button><button id="asr-face-start" class="w-full rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white">เปิดกล้องสแกนใบหน้า</button><button id="asr-face-stop" class="hidden w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">หยุดสแกนใบหน้า</button>
-        <p class="text-[11px] leading-relaxed text-gray-500">ภาพประมวลผลบนอุปกรณ์ · ผู้สแกนตรวจชื่อก่อนบันทึกทุกครั้ง</p>
+        <p class="text-[11px] leading-relaxed text-gray-500">ภาพประมวลผลบนอุปกรณ์ · เปิดกล้องใบหน้าแล้วใช้เครื่องยิง QR ได้ต่อเนื่อง · ผู้สแกนตรวจชื่อก่อนบันทึกทุกครั้ง</p>
         <form id="asr-code-form"><label for="asr-student-code" class="text-xs font-semibold text-gray-500">หรือใช้เครื่องยิงรหัส/กรอกรหัส</label><input id="asr-student-code" autocomplete="off" inputmode="numeric" placeholder="รหัสนักเรียน" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 font-mono text-sm"><button class="mt-2 w-full rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white">บันทึกผลสแกน</button></form>
       </div>
     </div><div id="asr-scan-feedback" class="mt-3 hidden rounded-xl p-3 text-sm"></div>
@@ -495,9 +495,10 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   window._activeAsrPrayerCleanup?.()
   root.innerHTML='<div class="py-16 text-center text-sm text-gray-400">กำลังโหลดระบบติดตามละหมาดอัซรี…</div>'
   let access, data=null, dashboard=null, selectedDate=bangkokDate(), dashboardMode='day', managerLoaded=false, dashboardRequestId=0
-  let reportFilters={room:'',color:'',dorm:''}, camera=null, timer=null, faceStream=null, faceTimer=null, faceHuman=null, faceBusy=false
+  let reportFilters={room:'',color:'',dorm:''}, camera=null, timer=null, faceStream=null, faceTimer=null, faceHuman=null, faceBusy=false, faceDetectedCount=0
   const faceCandidates=new Map(),faceSelected=new Set()
-  const stopFace=()=>{if(faceTimer)clearInterval(faceTimer);faceTimer=null;stopPrayerFaceCamera(root.querySelector('#asr-face-video'),faceStream);faceStream=null;faceCandidates.clear();faceSelected.clear();renderPrayerFaceOverlays(root.querySelector('#asr-face-overlays'),[],null);root.querySelector('#asr-camera-reader')?.classList.remove('hidden');root.querySelector('#asr-qr-overlay')?.classList.remove('hidden');root.querySelector('#asr-scanner-view')?.classList.replace('aspect-[4/3]','aspect-square');root.querySelector('#asr-face-video')?.classList.add('hidden');root.querySelector('#asr-face-match-result')?.classList.add('hidden');root.querySelector('#asr-face-stop')?.classList.add('hidden');const start=root.querySelector('#asr-face-start');if(start){start.disabled=false;start.textContent='เปิดกล้องสแกนใบหน้า'}}
+  const focusScannerGun=()=>{const input=root.querySelector('#asr-student-code');if(!input)return;input.inputMode=(faceStream||camera)?'none':'numeric';input.focus({preventScroll:true})}
+  const stopFace=()=>{if(faceTimer)clearInterval(faceTimer);faceTimer=null;stopPrayerFaceCamera(root.querySelector('#asr-face-video'),faceStream);faceStream=null;faceDetectedCount=0;faceCandidates.clear();faceSelected.clear();renderPrayerFaceOverlays(root.querySelector('#asr-face-overlays'),[],null);root.querySelector('#asr-camera-reader')?.classList.remove('hidden');root.querySelector('#asr-qr-overlay')?.classList.remove('hidden');root.querySelector('#asr-scanner-view')?.classList.replace('aspect-[4/3]','aspect-square');root.querySelector('#asr-face-video')?.classList.add('hidden');root.querySelector('#asr-face-match-result')?.classList.add('hidden');root.querySelector('#asr-face-stop')?.classList.add('hidden');focusScannerGun();const start=root.querySelector('#asr-face-start');if(start){start.disabled=false;start.textContent='เปิดกล้องสแกนใบหน้า'}}
   const cleanup=()=>{if(timer)clearInterval(timer);timer=null;stopFace();if(camera){camera.stop().catch(()=>{});camera.clear().catch(()=>{});camera=null}if(window._activePrayerScannerState?.asrMode)window._activePrayerScannerState=null}
   window._activeAsrPrayerCleanup=cleanup
   const load=async()=>{
@@ -626,18 +627,24 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
     feedback.innerHTML=`<div class="flex items-center gap-3">${result.student?.image_url?`<img src="${esc(result.student.image_url)}" class="h-14 w-12 rounded-lg border border-white object-cover" alt="">`:''}<div><b>${duplicate?'สแกนรายการนี้แล้ว':'บันทึกสำเร็จ'} · ${esc(result.student?.full_name)}</b><p class="mt-1 text-xs">${esc(result.student?.student_code)} · ${esc(result.student?.main_room)} · ${esc(result.scope_value)} · ${new Date(result.recorded_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})}</p></div></div>`
   }
   let saving=false
+  const pendingCodes=[]
   const processCode=async raw=>{
-    let code=String(raw??'').trim();if(!code||saving)return
+    let code=String(raw??'').trim();if(!code)return
     if(code.startsWith('SQ:')){const parts=code.split(':');if(parts.length!==3){showFeedback(null,new Error('รูปแบบ QR Code ไม่ถูกต้อง'));return}code=parts[1].trim()}
+    if(saving){pendingCodes.push(code);const input=root.querySelector('#asr-student-code');if(input)input.value='';return}
     saving=true
     try{const result=await call('asr_prayer_scan',{p_student_code:code});showFeedback(result,null);if(selectedDate===bangkokDate())await fetchDashboard()}
-    catch(error){showFeedback(null,error)}finally{saving=false;const input=root.querySelector('#asr-student-code');if(input){input.value='';input.focus()}}
+    catch(error){showFeedback(null,error)}finally{saving=false;const input=root.querySelector('#asr-student-code');if(input)input.value='';focusScannerGun();if(pendingCodes.length)void processCode(pendingCodes.shift())}
   }
+  root.querySelector('#asr-code-form')?.closest('section')?.addEventListener('pointerup',event=>{
+    if(!(camera||faceStream)||event.target===root.querySelector('#asr-student-code'))return
+    setTimeout(focusScannerGun,0)
+  })
   const showFaceMatches=()=>{
     const result=root.querySelector('#asr-face-match-result');if(!result)return
     result.classList.remove('hidden')
     const candidates=[...faceCandidates.values()].filter(item=>item.count>=2&&Date.now()-item.seenAt<8000)
-    if(!candidates.length){result.innerHTML='<p class="text-center text-xs font-semibold text-slate-600">หันหน้าเข้ากล้องให้เห็นชัด ระบบจะระบุรหัสเมื่อพบใบหน้าที่ตรง</p>';return}
+    if(!candidates.length){result.innerHTML=`<p class="text-center text-xs font-semibold text-slate-600">${faceDetectedCount?'พบใบหน้าแล้ว แต่ยังไม่พบแม่แบบที่ตรง · ตรวจว่าลงทะเบียนใบหน้าของนักเรียนคนนี้แล้ว':'ยังจับใบหน้าไม่ได้ · หันหน้าเข้ากล้องและจัดหน้าให้อยู่ในกรอบ'}</p>`;return}
     result.innerHTML=`<p class="mb-1 text-xs font-bold text-slate-800">พบ ${candidates.length} คน · ตรวจสอบรายชื่อก่อนบันทึก</p><div class="max-h-32 space-y-1 overflow-auto">${candidates.map(item=>`<label class="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-xs"><input type="checkbox" data-asr-face-student="${esc(item.student.id)}" ${faceSelected.has(Number(item.student.id))?'checked':''}><span class="min-w-0 flex-1 truncate"><b>${esc(item.student.student_code)}</b> · ${esc(item.student.full_name)}</span><span class="shrink-0 text-[10px] text-slate-500">${Math.round(item.similarity*100)}%</span></label>`).join('')}</div><button type="button" data-asr-face-confirm class="mt-2 min-h-10 w-full rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white">ยืนยันบันทึก ${candidates.filter(item=>faceSelected.has(Number(item.student.id))).length} คน</button><p class="mt-1 text-center text-[10px] text-slate-500">กรุณาตรวจสอบว่ารหัสตรงกับนักเรียนที่อยู่หน้ากล้อง</p>`
     result.querySelectorAll('[data-asr-face-student]').forEach(input=>input.addEventListener('change',event=>{const id=Number(event.currentTarget.dataset.asrFaceStudent);if(event.currentTarget.checked)faceSelected.add(id);else faceSelected.delete(id);showFaceMatches()}))
     const confirm=result.querySelector('[data-asr-face-confirm]');confirm.disabled=!candidates.some(item=>faceSelected.has(Number(item.student.id)))
@@ -646,22 +653,23 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   root.querySelector('#asr-code-form')?.addEventListener('submit',event=>{event.preventDefault();processCode(root.querySelector('#asr-student-code')?.value)})
   root.querySelector('#asr-camera-start')?.addEventListener('click',async event=>{
     const button=event.currentTarget;button.disabled=true;button.textContent='กำลังเปิดกล้อง…'
-    try{stopFace();window._activePrayerScannerState={asrMode:true,html5Qrcode:null};camera=await startPrayerCamera('asr-camera-reader',code=>processCode(code));window._activePrayerScannerState.html5Qrcode=camera;button.textContent='กล้องกำลังทำงาน';showToast('เปิดกล้องแล้ว','success')}
+    try{stopFace();window._activePrayerScannerState={asrMode:true,html5Qrcode:null};camera=await startPrayerCamera('asr-camera-reader',code=>processCode(code));window._activePrayerScannerState.html5Qrcode=camera;button.textContent='กล้องกำลังทำงาน';focusScannerGun();showToast('เปิดกล้องแล้ว','success')}
     catch(error){camera=null;window._activePrayerScannerState=null;button.disabled=false;button.textContent='เปิดกล้องสแกน QR';showToast(getFriendlyErrorMessage(error),'error')}
   })
-  root.querySelector('#asr-camera-stop')?.addEventListener('click',async()=>{if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null;window._activePrayerScannerState=null}const button=root.querySelector('#asr-camera-start');if(button){button.disabled=false;button.textContent='เปิดกล้องสแกน QR'}})
+  root.querySelector('#asr-camera-stop')?.addEventListener('click',async()=>{if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null;window._activePrayerScannerState=null}const button=root.querySelector('#asr-camera-start');if(button){button.disabled=false;button.textContent='เปิดกล้องสแกน QR'}focusScannerGun()})
   root.querySelector('#asr-face-start')?.addEventListener('click',async event=>{
     const button=event.currentTarget;button.disabled=true;button.textContent='กำลังเตรียมโมเดล…'
     try{
       if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null}
       faceHuman=await getPrayerFaceModel();window._activePrayerScannerState={asrMode:true,faceMode:true,html5Qrcode:null}
       const video=root.querySelector('#asr-face-video');video.classList.remove('hidden');root.querySelector('#asr-camera-reader')?.classList.add('hidden');root.querySelector('#asr-qr-overlay')?.classList.add('hidden');root.querySelector('#asr-scanner-view')?.classList.replace('aspect-square','aspect-[4/3]');faceStream=await startPrayerFaceCamera(video)
-      button.classList.add('hidden');root.querySelector('#asr-face-stop')?.classList.remove('hidden');showToast('เปิดกล้องสแกนใบหน้าแล้ว','success')
+      button.classList.add('hidden');root.querySelector('#asr-face-stop')?.classList.remove('hidden');focusScannerGun();showToast('เปิดกล้องสแกนใบหน้าแล้ว','success')
       faceTimer=setInterval(async()=>{
         if(faceBusy||!faceStream||video.readyState<2)return
         faceBusy=true
         try{
           const detected=await getPrayerFaceEmbeddings(faceHuman,video)
+          faceDetectedCount=detected.length
           if(!detected.length){renderPrayerFaceOverlays(root.querySelector('#asr-face-overlays'),[],video);faceCandidates.clear();faceSelected.clear();showFaceMatches();return}
           const {data,error}=await supabase.rpc('prayer_face_match_candidates',{p_embeddings:detected.map(face=>face.embedding),p_prayer_period:'asr'})
           if(error)throw error

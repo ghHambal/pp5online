@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1213'
+import { APP_VERSION } from './version.js?v=10.22.1214'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1214': [
+    'แก้จับคู่ใบหน้าอัซรีให้ค้นหานักเรียนทุกเพศ และคงช่องเครื่องยิง QR ให้พร้อมรับรหัสระหว่างเปิดกล้องใบหน้า',
+  ],
   '10.22.1213': [
     'แก้การอ่านคะแนนใบหน้าจาก Human API โดยใช้ face.score แทน field confidence ที่ไม่มี ทำให้ลงทะเบียนและสแกนใบหน้าได้',
   ],
