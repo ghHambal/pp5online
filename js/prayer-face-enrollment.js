@@ -112,7 +112,8 @@ export async function renderPrayerFaceEnrollment(root) {
         </button>`).join('') : '<p class="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">ไม่พบนักเรียนในห้องที่คุณได้รับสิทธิ์</p>'
         list.querySelectorAll('[data-student]').forEach(button => button.addEventListener('click', () => {
           selectedStudent = students.find(s => Number(s.id) === Number(button.dataset.student))
-          showCapture()
+          if (selectedStudent.has_template) showVerification()
+          else showCapture()
         }))
       } catch (error) { list.innerHTML = `<p class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">ค้นหาไม่สำเร็จ: ${esc(error.message)}</p>` }
     }

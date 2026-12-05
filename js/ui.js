@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1216'
+import { APP_VERSION } from './version.js?v=10.22.1217'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1217': [
+    'เปิดทดสอบแม่แบบเดิมได้จากรายชื่อนักเรียน โดยไม่ต้องบันทึกทับก่อน',
+  ],
   '10.22.1216': [
     'เพิ่มการทดสอบแม่แบบใบหน้าหลังลงทะเบียน โดยยืนยันผลกับนักเรียนคนที่เลือกและไม่บันทึกการเช็กชื่อ',
   ],
