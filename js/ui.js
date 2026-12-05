@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1195'
+import { APP_VERSION } from './version.js?v=10.22.1196'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1196': [
+    'เพิ่มตัวเลื่อนตั้งเวลาหมุนวงล้อได้ 2–12 วินาที และจำค่าที่เลือกไว้สำหรับวงล้อรายชื่อและวงล้อกิจกรรม',
+  ],
   '10.22.1195': [
     'ปรับแท็บสุ่มรายชื่อให้เลือกได้ทั้งสุ่มแบบเดิมและวงล้อสุ่มรายชื่อ พร้อมแยกแท็บกิจกรรมในห้องเรียนสำหรับวงล้อกิจกรรม',
   ],

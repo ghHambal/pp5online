@@ -2248,8 +2248,12 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
   let wheelPresentError = false
   let wheelRotation   = 0
   let wheelSoundEnabled = localStorage.getItem('pp5_random_wheel_sound') !== '0'
+  const wheelDurationStorageKey = 'pp5_random_wheel_duration_seconds'
+  const savedWheelDuration = Number(localStorage.getItem(wheelDurationStorageKey))
+  let wheelDurationSeconds = Number.isFinite(savedWheelDuration) && savedWheelDuration >= 2 && savedWheelDuration <= 12 ? savedWheelDuration : 5.2
   let wheelAudioContext = null
   const wheelActivitiesKey = `pp5_random_wheel_activities_${classId}`
+  const formatWheelDuration = value => `${Number.isInteger(value) ? value : value.toFixed(1)} วินาที`
   const defaultWheelActivities = ['ตอบคำถาม', 'สอนเพื่อน', 'เล่าเรื่อง', 'ร้องเพลง', 'เต้น 1 ท่า', 'วาดรูป']
   let wheelActivities = (() => {
     try {
@@ -2655,6 +2659,11 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       <div class="mb-2 flex justify-end">
         <button id="rp-wheel-sound" type="button" aria-pressed="${wheelSoundEnabled}" class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500" ${isSpinning ? 'disabled' : ''}>${wheelSoundEnabled ? '🔊 เสียงเปิด' : '🔇 เสียงปิด'}</button>
       </div>
+      <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-gray-50 px-3 py-2">
+        <label for="rp-wheel-duration" class="whitespace-nowrap text-xs font-semibold text-gray-700">ระยะเวลาหมุน</label>
+        <input id="rp-wheel-duration" type="range" min="2" max="12" step="0.5" value="${wheelDurationSeconds}" aria-label="กำหนดระยะเวลาหมุนวงล้อ 2 ถึง 12 วินาที" class="min-w-[120px] flex-1 accent-pink-600" ${isSpinning ? 'disabled' : ''}/>
+        <output id="rp-wheel-duration-value" for="rp-wheel-duration" class="min-w-[62px] text-right text-xs font-bold tabular-nums text-pink-700">${formatWheelDuration(wheelDurationSeconds)}</output>
+      </div>
       <p id="rp-wheel-result" role="status" aria-live="polite" class="mb-3 min-h-7 text-center text-lg font-bold text-gray-800">${wheelItems.length ? `พร้อมหมุน · ${wheelItems.length} ตัวเลือก` : (kind === 'students' ? 'ไม่มีรายชื่อให้สุ่ม' : 'เพิ่มกิจกรรมอย่างน้อย 1 รายการ')}</p>
       <button id="rp-wheel-spin" type="button" class="w-full rounded-xl bg-pink-600 px-4 py-3.5 text-base font-bold text-white shadow-sm transition hover:bg-pink-700 active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-50" ${!wheelItems.length || (kind === 'students' && wheelPoolMode === 'present' && wheelPresentIds === null) ? 'disabled' : ''}>${kind === 'students' ? '🎡 หมุนวงล้อสุ่มรายชื่อ' : '✨ หมุนวงล้อกิจกรรม'}</button>`
 
@@ -2695,6 +2704,12 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       localStorage.setItem('pp5_random_wheel_sound', wheelSoundEnabled ? '1' : '0')
       event.currentTarget.setAttribute('aria-pressed', String(wheelSoundEnabled))
       event.currentTarget.textContent = wheelSoundEnabled ? '🔊 เสียงเปิด' : '🔇 เสียงปิด'
+    })
+    body.querySelector('#rp-wheel-duration')?.addEventListener('input', event => {
+      if (isSpinning) return
+      wheelDurationSeconds = Number(event.currentTarget.value)
+      localStorage.setItem(wheelDurationStorageKey, String(wheelDurationSeconds))
+      body.querySelector('#rp-wheel-duration-value').textContent = formatWheelDuration(wheelDurationSeconds)
     })
     body.querySelector('#rp-wheel-spin')?.addEventListener('click', () => spinWheel(wheelItems, kind))
   }
@@ -2737,12 +2752,12 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     const button = body.querySelector('#rp-wheel-spin')
     const result = body.querySelector('#rp-wheel-result')
     const targetRotation = wheelRotation
+    body.querySelector('#rp-wheel-duration')?.setAttribute('disabled', '')
     button.disabled = true
     body.querySelector('#rp-wheel-sound')?.setAttribute('disabled', '')
     button.textContent = 'กำลังหมุน...'
     result.textContent = 'วงล้อกำลังหมุน'
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-    const spinDuration = reducedMotion ? 1400 : 5200
+    const spinDuration = wheelDurationSeconds * 1000
     startWheelSpinAudio(spinDuration, fullItems.length)
     const waitForWheelSpin = () => new Promise(resolve => {
       if (!svg) { setTimeout(resolve, spinDuration); return }
