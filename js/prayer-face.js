@@ -57,13 +57,18 @@ export function stopPrayerFaceCamera(video, stream) {
   }
 }
 
-export async function getPrayerFaceEmbedding(human, source) {
-  const faces = await getPrayerFaceEmbeddings(human, source)
-  if (faces.length !== 1) {
-    if (faces.length > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
-    throw new Error('ยังไม่พบใบหน้าชัดเจน ลองปรับแสงและหันหน้าตรง')
+export async function getPrayerFaceEmbedding(human, source, { requireLiveness = true } = {}) {
+  const result = await human.detect(source)
+  const detected = result.face ?? []
+  if (detected.length > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
+  const face = detected[0]
+  if (!face) throw new Error('กล้องยังจับใบหน้าไม่ได้ ลองจัดหน้าให้อยู่ในเส้นประและเพิ่มแสง')
+  if (!(Number(face.confidence) >= MIN_FACE_CONFIDENCE)) throw new Error('จับใบหน้าได้แต่ภาพยังไม่ชัดพอ ลองหันหน้าตรงและถือกล้องให้นิ่ง')
+  if (!Array.isArray(face.embedding) || face.embedding.length < 64) throw new Error('อ่านรายละเอียดใบหน้าไม่สำเร็จ ลองถ่ายอีกครั้ง')
+  if (requireLiveness && (!(Number(face.real) >= MIN_FACE_CONFIDENCE) || !(Number(face.live) >= MIN_FACE_CONFIDENCE))) {
+    throw new Error('ระบบยังยืนยันใบหน้าจริงไม่ได้ กรุณามองกล้องและลองถ่ายอีกครั้ง')
   }
-  return faces[0]
+  return { embedding: face.embedding.map(Number), box: face.box, confidence: Number(face.confidence) }
 }
 
 export async function getPrayerFaceEmbeddings(human, source) {

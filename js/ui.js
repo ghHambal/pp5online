@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1211'
+import { APP_VERSION } from './version.js?v=10.22.1212'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1212': [
+    'แก้การลงทะเบียนใบหน้าที่ถูกตัวกรอง liveness ปฏิเสธทั้งที่ภาพชัด และแยกข้อความให้บอกสาเหตุที่จับหน้าไม่ผ่าน',
+  ],
   '10.22.1211': [
     'เพิ่มกรอบกล้องลงทะเบียนใบหน้าให้สูงขึ้น พร้อมเส้นโครงหน้าและแนวตา จมูก ปาก เพื่อช่วยจัดระยะก่อนถ่ายตัวอย่าง',
   ],

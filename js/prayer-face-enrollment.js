@@ -129,7 +129,7 @@ export async function renderPrayerFaceEnrollment(root) {
           <span class="absolute bottom-3 rounded-full bg-slate-950/70 px-3 py-1.5 text-xs font-semibold text-white">จัดใบหน้าให้อยู่ในเส้นประ</span>
         </div>
       </div>
-      <p id="prayer-face-status" class="mt-3 text-sm text-gray-700">ถ่ายตัวอย่าง 3 มุม: หน้าตรง, หันซ้ายเล็กน้อย, หันขวาเล็กน้อย ระบบจะสร้างแม่แบบในเครื่องและไม่เก็บภาพ</p>
+      <p id="prayer-face-status" class="mt-3 text-sm text-gray-700">ถ่ายตัวอย่าง 3 มุม: หน้าตรง, หันซ้ายเล็กน้อย, หันขวาเล็กน้อย ระบบจะสร้างแม่แบบในเครื่องและไม่เก็บภาพ โดยตรวจ liveness ตอนสแกนเช็กชื่อ</p>
       <div class="mt-3 flex flex-wrap gap-2"><button type="button" id="prayer-face-start" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white">เปิดกล้อง</button><button type="button" id="prayer-face-sample" class="hidden rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white">ถ่ายตัวอย่าง 1/3 · หน้าตรง</button></div>
       <label class="mt-4 flex items-start gap-2 rounded-xl border border-white bg-white p-3 text-xs leading-relaxed text-gray-700"><input type="checkbox" id="prayer-face-confirmed" class="mt-0.5"><span>ยืนยันว่าได้รับอนุญาตและได้แจ้งวัตถุประสงค์การใช้แม่แบบใบหน้าเพื่อสแกนการเข้าร่วมละหมาดแล้ว</span></label>
       <button type="button" id="prayer-face-save" class="mt-3 hidden w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-50" disabled>บันทึกแม่แบบใบหน้า</button>
@@ -154,7 +154,7 @@ export async function renderPrayerFaceEnrollment(root) {
       const status = target.querySelector('#prayer-face-status')
       status.textContent = 'กำลังอ่านภาพในเครื่อง…'
       try {
-        const result = await getPrayerFaceEmbedding(model, target.querySelector('#prayer-face-video'))
+        const result = await getPrayerFaceEmbedding(model, target.querySelector('#prayer-face-video'), { requireLiveness: false })
         samples[sampleIndex] = result.embedding
         sampleIndex += 1
         if (sampleIndex >= 3) {
