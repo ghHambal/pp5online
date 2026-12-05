@@ -2265,7 +2265,9 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     <style>
       @keyframes rp-confetti-fall { to { transform: translateY(320px) rotate(540deg); opacity: 0; } }
       @keyframes rp-pop { 0% { transform: scale(0.7); opacity:0; } 60% { transform: scale(1.08); opacity:1; } 100% { transform: scale(1); opacity:1; } }
+      @keyframes rp-wheel-burst { 0% { transform:translate(-50%,-50%) scale(.35) rotate(0);opacity:0; } 12% { opacity:1; } 100% { transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.8) rotate(var(--spin));opacity:0; } }
       .rp-pop { animation: rp-pop 0.45s cubic-bezier(.2,1.4,.4,1) both; }
+      .rp-wheel-winner-card { animation:rp-pop .48s cubic-bezier(.2,1.4,.4,1) both; }
       .rp-grid-tile { position:relative; aspect-ratio:3/4; border-radius:10px; overflow:hidden; transition:transform .07s,box-shadow .07s; }
       .rp-grid-tile.rp-active { transform:scale(1.12); box-shadow:0 0 0 3px #f59e0b,0 0 14px rgba(245,158,11,.6); z-index:2; }
       .rp-grid-tile.rp-winner { transform:scale(1.18); box-shadow:0 0 0 4px #10b981,0 0 22px rgba(16,185,129,.65); z-index:3; animation:rp-pop .45s cubic-bezier(.2,1.4,.4,1) both; }
@@ -2276,7 +2278,8 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       .rp-reel { transition:border-color .3s,box-shadow .3s; }
       .rp-reel.rp-locked { border-color:#f59e0b!important; box-shadow:0 0 10px rgba(245,158,11,.4)!important; }
       .rp-reel.rp-winner-reel { border-color:#10b981!important; box-shadow:0 0 20px rgba(16,185,129,.55)!important; }
-      @media (prefers-reduced-motion: reduce) { .rp-wheel-svg { transition-duration:.01ms!important; } }
+      .rp-wheel-svg { transform-box:view-box;transform-origin:center center;will-change:transform; }
+      @media (prefers-reduced-motion: reduce) { .rp-wheel-svg { transition-duration:1.4s!important; } .rp-wheel-burst-piece { animation-duration:1.1s!important; } }
     </style>
     <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[94vh] flex flex-col">
       <div style="background:linear-gradient(135deg,#f59e0b,#ec4899);" class="px-5 py-4 flex items-center justify-between flex-shrink-0">
@@ -2462,6 +2465,49 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     return `<svg id="rp-wheel-svg" class="rp-wheel-svg block h-full w-full rounded-full border-2 border-white drop-shadow-md" viewBox="0 0 360 360" role="img" aria-label="วงล้อสุ่ม ${items.length} ตัวเลือก" style="transform:rotate(${wheelRotation}deg);transition:transform 4.8s cubic-bezier(.12,.72,.15,1)">${sectors}</svg>`
   }
 
+  function showWheelWinnerCard(target, kind) {
+    document.getElementById('rp-wheel-winner')?.remove()
+    const isStudent = kind === 'students'
+    const student = isStudent ? target.value : null
+    const winnerName = isStudent ? student.full_name : target.value
+    const overlay = document.createElement('div')
+    overlay.id = 'rp-wheel-winner'
+    overlay.className = 'fixed inset-0 z-[10010] flex items-center justify-center overflow-hidden bg-slate-950/65 p-5 backdrop-blur-[2px]'
+    overlay.innerHTML = `
+      <div class="pointer-events-none absolute inset-0" aria-hidden="true"></div>
+      <section role="dialog" aria-modal="true" aria-labelledby="rp-wheel-winner-title" class="rp-wheel-winner-card relative z-10 w-full max-w-sm overflow-hidden rounded-3xl border border-pink-100 bg-white px-6 py-7 text-center shadow-2xl">
+        <div class="absolute inset-x-0 top-0 h-2 bg-gradient-to-r from-amber-400 via-pink-500 to-violet-500"></div>
+        <p class="text-sm font-bold text-pink-700">🎉 ยินดีด้วย!</p>
+        <h2 id="rp-wheel-winner-title" class="mt-1 text-2xl font-extrabold leading-tight text-slate-900">${isStudent ? 'ผู้โชคดีคือ' : 'กิจกรรมที่ได้คือ'}</h2>
+        ${isStudent
+          ? `<div class="mx-auto mt-5 h-28 w-28 overflow-hidden rounded-full border-4 border-pink-100 bg-pink-50 shadow-lg">${student.image_url ? `<img src="${_htmlEsc(student.image_url)}" alt="" class="h-full w-full object-cover"/>` : `<div class="flex h-full w-full items-center justify-center bg-pink-100 text-4xl font-extrabold text-pink-700">${_htmlEsc((winnerName || '?').charAt(0))}</div>`}</div>`
+          : '<div class="mx-auto mt-5 flex h-28 w-28 items-center justify-center rounded-full bg-amber-50 text-5xl shadow-inner" aria-hidden="true">✨</div>'}
+        <p class="mt-4 break-words text-3xl font-extrabold leading-tight text-slate-900">${_htmlEsc(winnerName)}</p>
+        ${isStudent && student.seat_no ? `<p class="mt-1 text-sm font-semibold text-slate-500">เลขที่ ${_htmlEsc(student.seat_no)}</p>` : ''}
+        <button type="button" data-wheel-winner-close class="mt-6 min-h-12 w-full rounded-xl bg-pink-600 px-5 py-3 text-base font-bold text-white shadow-lg shadow-pink-200 transition hover:bg-pink-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-600 focus-visible:ring-offset-2">รับทราบ</button>
+      </section>`
+    document.body.appendChild(overlay)
+    const colors = ['#f59e0b','#ec4899','#10b981','#6366f1','#ef4444','#06b6d4','#8b5cf6','#f97316']
+    const confettiLayer = overlay.firstElementChild
+    for (let index = 0; index < 64; index++) {
+      const piece = document.createElement('i')
+      const angle = Math.random() * Math.PI * 2
+      const distance = 130 + Math.random() * 340
+      const delay = Math.random() * 220
+      piece.className = 'rp-wheel-burst-piece absolute left-1/2 top-1/2 h-3 w-2 rounded-sm'
+      piece.style.cssText = `--dx:${Math.cos(angle) * distance}px;--dy:${Math.sin(angle) * distance + 90}px;--spin:${360 + Math.random() * 720}deg;background:${colors[index % colors.length]};animation:rp-wheel-burst ${1.4 + Math.random() * .8}s ${delay}ms cubic-bezier(.18,.68,.28,1) both;`
+      confettiLayer.appendChild(piece)
+    }
+    const close = () => {
+      overlay.remove()
+      body.querySelector('#rp-wheel-spin')?.focus()
+    }
+    overlay.querySelector('[data-wheel-winner-close]').addEventListener('click', close)
+    overlay.addEventListener('click', event => { if (event.target === overlay) close() })
+    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') close() })
+    overlay.querySelector('[data-wheel-winner-close]').focus()
+  }
+
   function renderWheelTab() {
     const baseStudents = wheelPoolMode === 'present'
       ? (wheelPresentIds ? students.filter(student => wheelPresentIds.has(Number(student.id))) : [])
@@ -2583,18 +2629,47 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     const fullIndex = fullItems.indexOf(target)
     const step = 360 / fullItems.length
     const centerAngle = -90 + (fullIndex + .5) * step
+    const startRotation = wheelRotation
     const alignment = ((-90 - centerAngle) % 360 + 360) % 360
-    const delta = (alignment - (wheelRotation % 360) + 360) % 360
+    const delta = (alignment - (startRotation % 360) + 360) % 360
     wheelRotation += 360 * 5 + delta
     const svg = body.querySelector('#rp-wheel-svg')
     const button = body.querySelector('#rp-wheel-spin')
     const result = body.querySelector('#rp-wheel-result')
     const kind = wheelKind
+    const targetRotation = wheelRotation
     button.disabled = true
     button.textContent = 'กำลังหมุน...'
     result.textContent = 'วงล้อกำลังหมุน'
-    requestAnimationFrame(() => { if (svg) svg.style.transform = `rotate(${wheelRotation}deg)` })
-    setTimeout(async () => {
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    const spinDuration = reducedMotion ? 1400 : 5200
+    const waitForWheelSpin = () => new Promise(resolve => {
+      if (!svg) { setTimeout(resolve, spinDuration); return }
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        svg.style.transform = `rotate(${targetRotation}deg)`
+        resolve()
+      }
+      try {
+        const animation = svg.animate(
+          [{ transform: `rotate(${startRotation}deg)` }, { transform: `rotate(${targetRotation}deg)` }],
+          { duration: spinDuration, easing: 'cubic-bezier(.12,.72,.15,1)', fill: 'forwards' },
+        )
+        animation.onfinish = () => { finish(); animation.cancel() }
+        animation.oncancel = finish
+        setTimeout(finish, spinDuration + 250)
+      } catch {
+        svg.style.transition = `transform ${spinDuration}ms cubic-bezier(.12,.72,.15,1)`
+        svg.style.transform = `rotate(${startRotation}deg)`
+        void svg.getBoundingClientRect().width
+        requestAnimationFrame(() => { svg.style.transform = `rotate(${targetRotation}deg)` })
+        setTimeout(finish, spinDuration)
+      }
+    })
+    void (async () => {
+      await waitForWheelSpin()
       if (willAutoReset) {
         persistedPicked = new Set(); sessionPicked = new Set()
         try { await resetClassRandomizerPicks(classId) } catch {}
@@ -2602,7 +2677,6 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       if (kind === 'students') await markPicked(target.value.id)
       const winnerText = kind === 'students' ? `🎉 ${target.value.full_name}` : `🎉 ${target.value}`
       result.textContent = winnerText
-      _fireConfetti(body)
       if (!isDonorTeacher) {
         const randomCount = parseInt(localStorage.getItem('pp5_free_random_count') || '0', 10)
         localStorage.setItem('pp5_free_random_count', String(randomCount + 1))
@@ -2614,7 +2688,8 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         renderWheelTab()
         body.querySelector('#rp-wheel-result').textContent = winnerText
       }
-    }, 5000)
+      showWheelWinnerCard(target, kind)
+    })()
   }
 
   function spin() {

@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1190'
+import { APP_VERSION } from './version.js?v=10.22.1191'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1191': [
+    'แก้แอนิเมชันวงล้อให้หมุนจนหยุดตรงผลที่สุ่ม พร้อมการ์ดผู้ชนะและคอนเฟตตีกลางหน้าจอ',
+  ],
   '10.22.1190': [
     'เพิ่มการเลือกธีมสีหน้าครูและตั้งเวลา/เปิดปิดการเตือนก่อนเข้าคาบได้จากโปรไฟล์',
     'เพิ่มวงล้อสุ่มรายชื่อหรือกิจกรรม โดยกำหนดตัวเลือกกิจกรรมเองและสุ่มเฉพาะนักเรียนที่มาเรียนวันนี้ได้',
