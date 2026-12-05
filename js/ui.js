@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1210'
+import { APP_VERSION } from './version.js?v=10.22.1211'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1211': [
+    'เพิ่มกรอบกล้องลงทะเบียนใบหน้าให้สูงขึ้น พร้อมเส้นโครงหน้าและแนวตา จมูก ปาก เพื่อช่วยจัดระยะก่อนถ่ายตัวอย่าง',
+  ],
   '10.22.1210': [
     'ปรับปุ่มดูรายวิชาในกลุ่มของฉันให้เปิดหน้ารายละเอียดครูแบบเต็ม พร้อมปุ่มดูภาพรวม ปพ.5 ในแต่ละห้องเรียน',
   ],

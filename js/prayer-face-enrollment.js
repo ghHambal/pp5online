@@ -119,7 +119,16 @@ export async function renderPrayerFaceEnrollment(root) {
     target.innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
       <div class="flex items-start justify-between gap-3"><div><h3 class="font-extrabold text-gray-900">ลงทะเบียน · ${esc(selectedStudent.full_name)}</h3><p class="mt-1 text-xs text-gray-600">${esc(selectedStudent.student_code)} · ห้อง ${esc(selectedStudent.main_room || selectedStudent.religion_room || '—')}</p></div><button type="button" id="prayer-face-cancel" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold">ยกเลิก</button></div>
       ${selectedStudent.has_template ? '<p class="mt-3 rounded-xl bg-amber-100 p-3 text-xs font-semibold text-amber-900">นักเรียนคนนี้มีแม่แบบแล้ว การบันทึกใหม่จะแทนที่แม่แบบเดิม</p>' : ''}
-      <div id="prayer-face-camera-box" class="mt-3 hidden overflow-hidden rounded-2xl bg-slate-950"><video id="prayer-face-video" autoplay playsinline muted class="aspect-video w-full object-cover"></video></div>
+      <div id="prayer-face-camera-box" class="relative mt-3 hidden aspect-[4/5] max-h-[68svh] overflow-hidden rounded-2xl bg-slate-950 sm:aspect-[4/3]">
+        <video id="prayer-face-video" autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video>
+        <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
+          <svg viewBox="0 0 300 420" class="h-[88%] w-[72%] overflow-visible drop-shadow-[0_1px_3px_rgba(15,23,42,.9)]">
+            <path d="M150 28 C91 28 55 74 55 145 C55 235 93 326 150 354 C207 326 245 235 245 145 C245 74 209 28 150 28Z" fill="none" stroke="white" stroke-opacity=".92" stroke-width="4" stroke-dasharray="10 8" stroke-linecap="round" />
+            <path d="M91 166 Q118 150 139 165 M161 165 Q183 150 209 166 M150 166 L145 218 Q150 225 158 218 M124 258 Q150 272 176 258" fill="none" stroke="white" stroke-opacity=".86" stroke-width="3" stroke-linecap="round" />
+          </svg>
+          <span class="absolute bottom-3 rounded-full bg-slate-950/70 px-3 py-1.5 text-xs font-semibold text-white">จัดใบหน้าให้อยู่ในเส้นประ</span>
+        </div>
+      </div>
       <p id="prayer-face-status" class="mt-3 text-sm text-gray-700">ถ่ายตัวอย่าง 3 มุม: หน้าตรง, หันซ้ายเล็กน้อย, หันขวาเล็กน้อย ระบบจะสร้างแม่แบบในเครื่องและไม่เก็บภาพ</p>
       <div class="mt-3 flex flex-wrap gap-2"><button type="button" id="prayer-face-start" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white">เปิดกล้อง</button><button type="button" id="prayer-face-sample" class="hidden rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white">ถ่ายตัวอย่าง 1/3 · หน้าตรง</button></div>
       <label class="mt-4 flex items-start gap-2 rounded-xl border border-white bg-white p-3 text-xs leading-relaxed text-gray-700"><input type="checkbox" id="prayer-face-confirmed" class="mt-0.5"><span>ยืนยันว่าได้รับอนุญาตและได้แจ้งวัตถุประสงค์การใช้แม่แบบใบหน้าเพื่อสแกนการเข้าร่วมละหมาดแล้ว</span></label>
@@ -136,7 +145,7 @@ export async function renderPrayerFaceEnrollment(root) {
         stream = await startPrayerFaceCamera(video)
         button.classList.add('hidden')
         target.querySelector('#prayer-face-sample').classList.remove('hidden')
-        target.querySelector('#prayer-face-status').textContent = 'กล้องพร้อมแล้ว · จัดใบหน้าให้อยู่กลางภาพและถ่ายตามมุมที่แสดง'
+        target.querySelector('#prayer-face-status').textContent = 'กล้องพร้อมแล้ว · ขยับเข้าใกล้หรือถอยออกจนใบหน้าอยู่พอดีในเส้นประ แล้วถ่ายตามมุมที่แสดง'
       } catch (error) { toast(error.message || 'เปิดกล้องไม่สำเร็จ', 'error'); button.disabled = false; button.textContent = 'ลองเปิดกล้องอีกครั้ง' }
     })
     target.querySelector('#prayer-face-sample').addEventListener('click', async event => {
