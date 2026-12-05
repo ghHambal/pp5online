@@ -2252,6 +2252,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
   let wheelPoolMode   = 'all'
   let wheelPresentIds = null
   let wheelPresentError = false
+  let wheelPresentLoading = false
   let wheelRotation   = 0
   let wheelSoundEnabled = localStorage.getItem('pp5_random_wheel_sound') !== '0'
   const wheelDurationStorageKey = 'pp5_random_wheel_duration_seconds'
@@ -2457,9 +2458,11 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       renderWheelTab('students')
       return
     }
+    const basePool    = selectedStudentPool()
     const excluded    = excludedSet()
-    const pool        = students.filter(s => !excluded.has(s.id))
-    const pickedCount = students.length - pool.length
+    const pool        = basePool.filter(s => !excluded.has(s.id))
+    const pickedCount = basePool.length - pool.length
+    const presentStatus = presentPoolStatus()
 
     const _tileHtml = (s, cls) => {
       const bg = `hsl(${(s.id * 47) % 360},60%,55%)`
@@ -2514,17 +2517,26 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
 
     body.innerHTML = `
       ${pickEffectSelectorHtml()}
+      <div class="mb-3">
+        <p class="mb-2 text-xs font-semibold text-gray-600">รายชื่อที่จะสุ่ม</p>
+        <div class="flex gap-2" role="group" aria-label="เลือกกลุ่มนักเรียน">
+          <button type="button" data-wheel-pool="all" aria-pressed="${wheelPoolMode === 'all'}" class="flex-1 rounded-xl border px-2 py-2 text-xs font-semibold ${wheelPoolMode === 'all' ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-gray-200 text-gray-500'}">ทั้งห้อง · ${students.length}</button>
+          <button type="button" data-wheel-pool="present" aria-pressed="${wheelPoolMode === 'present'}" class="flex-1 rounded-xl border px-2 py-2 text-xs font-semibold ${wheelPoolMode === 'present' ? 'border-pink-300 bg-pink-50 text-pink-700' : 'border-gray-200 text-gray-500'}">✅ มาเรียนวันนี้${wheelPoolMode === 'present' && wheelPresentIds ? ` · ${basePool.length}` : ''}</button>
+        </div>
+        <p class="mt-1.5 text-[11px] leading-5 text-gray-500">${_htmlEsc(wheelPoolMode === 'present' ? presentStatus : `ทั้งห้อง ${students.length} คน`)} · นับสถานะมาเรียนและมาสาย</p>
+      </div>
       <div class="flex items-center gap-2 mb-3">
         <select id="rp-mode" class="${SELECT_CLS} flex-1 text-xs">
           ${RP_MODES.map(o => `<option value="${o.value}" ${o.value === currentMode ? 'selected' : ''}>${o.label}</option>`).join('')}
         </select>
         <button id="rp-reset" class="flex-shrink-0 px-3 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-500 hover:bg-gray-50">🔄 รีเซ็ต</button>
       </div>
-      ${currentMode !== 'none' ? `<p id="rp-counter" class="text-[11px] text-gray-400 mb-3">สุ่มไปแล้ว ${pickedCount} / ${students.length} คน${pool.length === 0 ? ' — ครบทุกคนแล้ว!' : ''}</p>` : ''}
+      ${currentMode !== 'none' ? `<p id="rp-counter" class="text-[11px] text-gray-400 mb-3">สุ่มไปแล้ว ${pickedCount} / ${basePool.length} คน${pool.length === 0 && basePool.length ? ' — ครบทุกคนแล้ว!' : ''}</p>` : ''}
       ${stageHtml()}
       <button id="rp-go" class="w-full py-3.5 rounded-2xl text-white font-bold text-base shadow-lg transition active:scale-[0.98]" style="background:linear-gradient(135deg,#f59e0b,#ec4899);">🎲 สุ่มเลย!</button>`
 
     bindPickEffectSelector()
+    bindStudentPoolSelector()
     body.querySelector('#rp-mode').addEventListener('change', e => changeMode(e.target.value))
     body.querySelector('#rp-reset').addEventListener('click', () => { if (!isSpinning) doReset() })
     body.querySelector('#rp-go').addEventListener('click', () => spin())
@@ -2532,6 +2544,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
 
   const wheelToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date())
   async function loadWheelPresentStudents() {
+    wheelPresentLoading = true
     wheelPresentError = false
     try {
       const records = await getAttendanceByDate(classId, wheelToday())
@@ -2539,7 +2552,38 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     } catch {
       wheelPresentIds = new Set()
       wheelPresentError = true
+    } finally {
+      wheelPresentLoading = false
     }
+  }
+
+  // Share the attendance-based name pool across all name-picking effects.
+  const selectedStudentPool = () => wheelPoolMode === 'present'
+    ? (wheelPresentIds ? students.filter(student => wheelPresentIds.has(Number(student.id))) : [])
+    : students
+  const presentPoolStatus = () => wheelPresentIds === null
+    ? (wheelPresentLoading ? 'กำลังโหลดข้อมูลเช็กชื่อวันนี้…' : 'เลือก “มาเรียนวันนี้” เพื่อโหลดข้อมูลเช็กชื่อ')
+    : wheelPresentError
+      ? 'โหลดข้อมูลเช็กชื่อไม่สำเร็จ กด “มาเรียนวันนี้” อีกครั้งเพื่อลองใหม่'
+      : wheelPresentIds.size === 0
+        ? 'วันนี้ยังไม่มีข้อมูลเช็กชื่อในห้องนี้'
+        : `มีนักเรียนมา/สายวันนี้ ${selectedStudentPool().length} คน`
+  const bindStudentPoolSelector = () => {
+    body.querySelectorAll('[data-wheel-pool]').forEach(button => button.addEventListener('click', async () => {
+      if (isSpinning) return
+      wheelPoolMode = button.dataset.wheelPool
+      if (wheelPoolMode === 'present' && !wheelPresentLoading && (wheelPresentIds === null || wheelPresentError)) {
+        wheelPresentIds = null
+        wheelPresentLoading = true
+        if (currentEffect === 'wheel') renderWheelTab('students')
+        else renderPickTab()
+        await loadWheelPresentStudents()
+      }
+      if (activeTab === 'pick') {
+        if (currentEffect === 'wheel') renderWheelTab('students')
+        else renderPickTab()
+      }
+    }))
   }
 
   function renderWheelSvg(items) {
@@ -2644,7 +2688,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
           </select>
           <button id="rp-reset" type="button" class="flex-shrink-0 rounded-xl border border-gray-200 px-3 py-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500">🔄 รีเซ็ต</button>
         </div>
-        ${currentMode !== 'none' ? `<p class="mb-2 text-[11px] text-gray-400">สุ่มไปแล้ว ${students.length - students.filter(student => !excludedSet().has(student.id)).length} / ${students.length} คน</p>` : ''}
+        ${currentMode !== 'none' ? `<p class="mb-2 text-[11px] text-gray-400">สุ่มไปแล้ว ${baseStudents.length - availableStudents.length} / ${baseStudents.length} คน</p>` : ''}
         <div class="mb-4">
           <p class="mb-2 text-xs font-semibold text-gray-600">รายชื่อที่จะหมุน</p>
           <div class="flex gap-2" role="group" aria-label="เลือกกลุ่มนักเรียน">
@@ -2685,7 +2729,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         <output id="rp-wheel-duration-value" for="rp-wheel-duration" class="min-w-[62px] text-right text-xs font-bold tabular-nums text-pink-700">${formatWheelDuration(wheelDurationSeconds)}</output>
       </div>
       <p id="rp-wheel-result" role="status" aria-live="polite" class="mb-3 min-h-7 text-center text-lg font-bold text-gray-800">${wheelItems.length ? `พร้อมหมุน · ${wheelItems.length} ตัวเลือก` : (kind === 'students' ? 'ไม่มีรายชื่อให้สุ่ม' : 'กิจกรรมหมดแล้ว · เปิดตั้งค่าเพื่อเพิ่มหรือคืนค่ารายการ')}</p>
-      <button id="rp-wheel-spin" type="button" class="w-full rounded-xl bg-pink-600 px-4 py-3.5 text-base font-bold text-white shadow-sm transition hover:bg-pink-700 active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-50" ${!wheelItems.length || (kind === 'students' && wheelPoolMode === 'present' && wheelPresentIds === null) ? 'disabled' : ''}>${kind === 'students' ? '🎡 หมุนวงล้อสุ่มรายชื่อ' : '✨ หมุนวงล้อกิจกรรม'}</button>`
+      <button id="rp-wheel-spin" type="button" class="w-full rounded-xl bg-pink-600 px-4 py-3.5 text-base font-bold text-white shadow-sm transition hover:bg-pink-700 active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-50" ${!wheelItems.length || (kind === 'students' && wheelPoolMode === 'present' && (wheelPresentIds === null || wheelPresentError || wheelPresentLoading)) ? 'disabled' : ''}>${kind === 'students' ? '🎡 หมุนวงล้อสุ่มรายชื่อ' : '✨ หมุนวงล้อกิจกรรม'}</button>`
 
     if (kind === 'students') {
       bindPickEffectSelector()
@@ -2706,15 +2750,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         showToast('คืนค่ากิจกรรมเริ่มต้นแล้ว', 'success')
       })
     }
-    body.querySelectorAll('[data-wheel-pool]').forEach(button => button.addEventListener('click', async () => {
-      if (isSpinning) return
-      wheelPoolMode = button.dataset.wheelPool
-      renderWheelTab('students')
-      if (wheelPoolMode === 'present' && wheelPresentIds === null) {
-        await loadWheelPresentStudents()
-        if (activeTab === 'pick' && currentEffect === 'wheel') renderWheelTab('students')
-      }
-    }))
+    bindStudentPoolSelector()
     body.querySelector('#rp-wheel-activity-form')?.addEventListener('submit', event => {
       event.preventDefault()
       const input = body.querySelector('#rp-wheel-activity-input')
@@ -2867,11 +2903,17 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         return
       }
     }
-    let pool = students.filter(s => !excludedSet().has(s.id))
+    if (wheelPoolMode === 'present' && (wheelPresentIds === null || wheelPresentError || wheelPresentLoading)) {
+      showToast('กำลังโหลดหรือโหลดรายชื่อมาเรียนวันนี้ไม่สำเร็จ', 'warning')
+      return
+    }
+    const basePool = selectedStudentPool()
+    let pool = basePool.filter(s => !excludedSet().has(s.id))
     let willAutoReset = false
     if (pool.length === 0) {
+      if (!basePool.length) { showToast('ไม่มีรายชื่อในกลุ่มที่เลือกให้สุ่ม', 'warning'); return }
       if (currentMode === 'manual') { showToast('สุ่มครบทุกคนแล้ว — กดปุ่ม "รีเซ็ต" เพื่อเริ่มรอบใหม่', 'warning'); return }
-      pool = students
+      pool = basePool
       willAutoReset = (currentMode === 'cycle' || currentMode === 'session')
     }
     isSpinning = true
@@ -2885,9 +2927,10 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       if (!isDonorTeacher) recordRandomUse()
       setTimeout(() => {
         isSpinning = false
-        const excl = excludedSet(); const pc = students.length - students.filter(s => !excl.has(s.id)).length
+        const currentBasePool = selectedStudentPool()
+        const excl = excludedSet(); const pc = currentBasePool.length - currentBasePool.filter(s => !excl.has(s.id)).length
         const ctr = body.querySelector('#rp-counter')
-        if (ctr) { const rem = students.length - pc; ctr.textContent = `สุ่มไปแล้ว ${pc} / ${students.length} คน${rem === 0 ? ' — ครบทุกคนแล้ว!' : ''}` }
+        if (ctr) { const rem = currentBasePool.length - pc; ctr.textContent = `สุ่มไปแล้ว ${pc} / ${currentBasePool.length} คน${rem === 0 && currentBasePool.length ? ' — ครบทุกคนแล้ว!' : ''}` }
         const btn = body.querySelector('#rp-go')
         if (!btn) return
         if (currentEffect === 'classic') {
