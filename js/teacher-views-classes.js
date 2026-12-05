@@ -2240,6 +2240,8 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
   let wheelPresentIds = null
   let wheelPresentError = false
   let wheelRotation   = 0
+  let wheelSoundEnabled = localStorage.getItem('pp5_random_wheel_sound') !== '0'
+  let wheelAudioContext = null
   const wheelActivitiesKey = `pp5_random_wheel_activities_${classId}`
   const defaultWheelActivities = ['ตอบคำถาม', 'สอนเพื่อน', 'เล่าเรื่อง', 'ร้องเพลง', 'เต้น 1 ท่า', 'วาดรูป']
   let wheelActivities = (() => {
@@ -2250,6 +2252,75 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       return Array.isArray(parsed) ? parsed.filter(item => typeof item === 'string').slice(0, 30) : defaultWheelActivities
     } catch { return defaultWheelActivities }
   })()
+  function getWheelAudioContext() {
+    const AudioContextCtor = window.AudioContext || window.webkitAudioContext
+    if (!AudioContextCtor) return null
+    try { wheelAudioContext ??= new AudioContextCtor() } catch { return null }
+    return wheelAudioContext
+  }
+
+  function scheduleWheelTick(context, time, progress) {
+    const oscillator = context.createOscillator()
+    const volume = context.createGain()
+    oscillator.type = 'triangle'
+    oscillator.frequency.setValueAtTime(1180 - progress * 420, time)
+    volume.gain.setValueAtTime(0.0001, time)
+    volume.gain.exponentialRampToValueAtTime(0.026 - progress * 0.006, time + 0.003)
+    volume.gain.exponentialRampToValueAtTime(0.0001, time + 0.045)
+    oscillator.connect(volume)
+    volume.connect(context.destination)
+    oscillator.start(time)
+    oscillator.stop(time + 0.05)
+  }
+
+  function startWheelSpinAudio(duration, itemCount) {
+    if (!wheelSoundEnabled) return
+    const context = getWheelAudioContext()
+    if (!context) return
+    void (async () => {
+      try { await context.resume() } catch { return }
+      if (!wheelSoundEnabled) return
+      const tickCount = Math.min(64, Math.max(22, Math.round(itemCount * 1.25)))
+      const weights = Array.from({ length: tickCount - 1 }, (_, index) => {
+        const progress = (index + 1) / (tickCount - 1)
+        return 0.5 + 3.2 * progress * progress
+      })
+      const weightTotal = weights.reduce((total, weight) => total + weight, 0)
+      const startAt = context.currentTime + 0.025
+      const soundDuration = duration / 1000
+      let soundAt = startAt
+      scheduleWheelTick(context, soundAt, 0)
+      for (let index = 1; index < tickCount; index++) {
+        soundAt += soundDuration * 0.9 * weights[index - 1] / weightTotal
+        scheduleWheelTick(context, soundAt, index / (tickCount - 1))
+      }
+    })()
+  }
+
+  function playWheelWinnerChime() {
+    if (!wheelSoundEnabled) return
+    const context = getWheelAudioContext()
+    if (!context) return
+    void (async () => {
+      try { await context.resume() } catch { return }
+      if (!wheelSoundEnabled) return
+      const startAt = context.currentTime + 0.02
+      ;[659.25, 783.99, 987.77, 1318.51].forEach((frequency, index) => {
+        const time = startAt + index * 0.105
+        const oscillator = context.createOscillator()
+        const volume = context.createGain()
+        oscillator.type = 'sine'
+        oscillator.frequency.setValueAtTime(frequency, time)
+        volume.gain.setValueAtTime(0.0001, time)
+        volume.gain.exponentialRampToValueAtTime(0.065, time + 0.015)
+        volume.gain.exponentialRampToValueAtTime(0.0001, time + 0.42)
+        oscillator.connect(volume)
+        volume.connect(context.destination)
+        oscillator.start(time)
+        oscillator.stop(time + 0.44)
+      })
+    })()
+  }
   let currentEffect   = localStorage.getItem('pp5_rp_effect') || 'classic'
   const EFFECT_DEFS   = [
     { key:'classic',     icon:'🎯', label:'คลาสสิก' },
@@ -2557,6 +2628,9 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         ${renderWheelSvg(wheelItems)}
         ${wheelItems.length ? '<div aria-hidden="true" class="absolute left-1/2 top-0 z-10 h-0 w-0 -translate-x-1/2 border-x-[13px] border-t-[25px] border-x-transparent border-t-slate-900"></div><div aria-hidden="true" class="absolute left-1/2 top-1/2 z-10 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-pink-600 shadow"></div>' : ''}
       </div>
+      <div class="mb-2 flex justify-end">
+        <button id="rp-wheel-sound" type="button" aria-pressed="${wheelSoundEnabled}" class="rounded-lg px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500" ${isSpinning ? 'disabled' : ''}>${wheelSoundEnabled ? '🔊 เสียงเปิด' : '🔇 เสียงปิด'}</button>
+      </div>
       <p id="rp-wheel-result" role="status" aria-live="polite" class="mb-3 min-h-7 text-center text-lg font-bold text-gray-800">${wheelItems.length ? `พร้อมหมุน · ${wheelItems.length} ตัวเลือก` : (wheelKind === 'students' ? 'ไม่มีรายชื่อให้สุ่ม' : 'เพิ่มกิจกรรมอย่างน้อย 1 รายการ')}</p>
       <button id="rp-wheel-spin" type="button" class="w-full rounded-xl bg-pink-600 px-4 py-3.5 text-base font-bold text-white shadow-sm transition hover:bg-pink-700 active:scale-[.99] disabled:cursor-not-allowed disabled:opacity-50" ${!wheelItems.length || (wheelKind === 'students' && wheelPoolMode === 'present' && wheelPresentIds === null) ? 'disabled' : ''}>🎡 หมุนวงล้อ</button>`
 
@@ -2595,6 +2669,13 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       localStorage.setItem(wheelActivitiesKey, JSON.stringify(wheelActivities))
       renderWheelTab()
     }))
+    body.querySelector('#rp-wheel-sound')?.addEventListener('click', event => {
+      if (isSpinning) return
+      wheelSoundEnabled = !wheelSoundEnabled
+      localStorage.setItem('pp5_random_wheel_sound', wheelSoundEnabled ? '1' : '0')
+      event.currentTarget.setAttribute('aria-pressed', String(wheelSoundEnabled))
+      event.currentTarget.textContent = wheelSoundEnabled ? '🔊 เสียงเปิด' : '🔇 เสียงปิด'
+    })
     body.querySelector('#rp-wheel-spin')?.addEventListener('click', () => spinWheel(wheelItems))
   }
 
@@ -2639,10 +2720,12 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     const kind = wheelKind
     const targetRotation = wheelRotation
     button.disabled = true
+    body.querySelector('#rp-wheel-sound')?.setAttribute('disabled', '')
     button.textContent = 'กำลังหมุน...'
     result.textContent = 'วงล้อกำลังหมุน'
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
     const spinDuration = reducedMotion ? 1400 : 5200
+    startWheelSpinAudio(spinDuration, fullItems.length)
     const waitForWheelSpin = () => new Promise(resolve => {
       if (!svg) { setTimeout(resolve, spinDuration); return }
       let settled = false
@@ -2689,6 +2772,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         body.querySelector('#rp-wheel-result').textContent = winnerText
       }
       showWheelWinnerCard(target, kind)
+      playWheelWinnerChime()
     })()
   }
 
