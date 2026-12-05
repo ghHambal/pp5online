@@ -27,7 +27,7 @@ import { ensurePushSubscription } from './push-notify.js'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { renderStudentSportsHome } from './sports-portals.js'
 import { openAzfutsalModal } from './azfutsal-modal.js'
-import { initInstallPrompt } from './install-prompt.js'
+import { initInstallPrompt, setInstallShortcutVisible } from './install-prompt.js'
 import { initCouncilCampaignPopup } from './council-campaign-popup.js'
 import { initCouncilElectionResultsPopup } from './council-election-results-popup.js'
 
@@ -398,7 +398,7 @@ const ROUTES = {
   prayer_scanner: () => renderStudentPrayerScanner(_student),
   asr_prayer: () => renderStudentPrayerScanner(_student, { prayerType: 'asr' }),
   prayer_scan_history: () => renderStudentPrayerScanHistory(_student),
-  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1201').then(m => m.renderStudentPrayerEquipment(_student)),
+  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1202').then(m => m.renderStudentPrayerEquipment(_student)),
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
@@ -476,6 +476,7 @@ function _setBottomNavActive(activeView) {
 async function navigate(view) {
   const navigationToken = ++_studentNavigationToken
   window._pp5StudentNavigationToken = navigationToken
+  setInstallShortcutVisible(view === 'overview')
   // กันคลิกช่วงที่ _student ยังโหลดไม่เสร็จ/หลุดชั่วคราว (บั๊กคลาสเดียวกับหน้าครู — การ์ด/ปุ่มลัดที่
   // กดเร็วกว่าโปรไฟล์นักเรียนโหลดเสร็จ จะเจอหน้าโล่ง/error เพราะ ROUTES อ่าน _student เป็น null)
   if (!_student?.id) {
@@ -534,6 +535,7 @@ function _bindNav() {
         if (btn.dataset.view === 'overview') {
           navigate('overview')
         } else if (_activeClassId) {
+          setInstallShortcutVisible(false)
           openClassTab(_activeClassId, btn.dataset.view)
         }
         return
@@ -542,6 +544,7 @@ function _bindNav() {
         if (btn.dataset.view === 'overview') {
           navigate('overview')
         } else {
+          setInstallShortcutVisible(false)
           _activeScoreTab = btn.dataset.view
           _renderScoreNav(_activeScoreTab)
           renderStudentMyScores(_student, _activeScoreTab)
@@ -550,6 +553,7 @@ function _bindNav() {
       }
       if (btn.dataset.mode === 'sports') {
         // ต่างจากโหมด subject/score — แท็บ "ภาพรวม" ที่นี่คือภาพรวมของหน้ากีฬาสีเอง ไม่ใช่กลับหน้าแรกของแอป
+        setInstallShortcutVisible(false)
         _activeSportsTab = btn.dataset.view
         _renderSportsNav(_activeSportsTab)
         renderStudentSportsHome(_student, _activeSportsTab)
@@ -569,6 +573,7 @@ async function _handleLogout() {
 window._stuNav = navigate
 
 function openClassTab(classId, tab = 'todo') {
+  setInstallShortcutVisible(false)
   _activeClassId = classId
   _activeSubjectTab = tab
   _renderSubjectNav(tab)
@@ -586,6 +591,7 @@ window._stuOpenClassTab = (classId, tab = 'todo') => {
 }
 
 window._stuNavSportsTab = (tab) => {
+  setInstallShortcutVisible(false)
   _activeSportsTab = tab
   _renderSportsNav(_activeSportsTab)
   renderStudentSportsHome(_student, _activeSportsTab)

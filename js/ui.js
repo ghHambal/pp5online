@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1201'
+import { APP_VERSION } from './version.js?v=10.22.1202'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1202': [
+    'เพิ่มปุ่มลอยเปิดคู่มือติดตั้งบนหน้าภาพรวมของครูและนักเรียน โดยซ่อนเมื่อเปิดแอปในโหมดที่ติดตั้งแล้ว',
+  ],
   '10.22.1201': [
     'แก้การสลับจากหน้าภาพรวมไปหน้าโปรไฟล์นักเรียนไม่ให้ผลโหลดข้อมูลเดิมเขียนทับหน้าที่เปิดอยู่',
     'แสดงป๊อปอัพคู่มือติดตั้งเวอร์ชันใหม่อีกครั้ง แม้เคยปิดคู่มือเวอร์ชันก่อนหน้าไว้',

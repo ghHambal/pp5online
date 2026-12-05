@@ -20,6 +20,25 @@ export async function promptInstall() {
   return outcome === 'accepted'
 }
 
+export function setInstallShortcutVisible(visible) {
+  const existing = document.getElementById('pp5-install-shortcut')
+  if (!visible || _isStandalone()) {
+    existing?.remove()
+    return
+  }
+  if (existing) return
+
+  const button = document.createElement('button')
+  button.id = 'pp5-install-shortcut'
+  button.type = 'button'
+  button.setAttribute('aria-label', 'เปิดวิธีติดตั้งแอป ปพ.5 ออนไลน์')
+  button.className = 'fixed left-3 z-[75] inline-flex min-h-11 items-center gap-2 rounded-full border border-emerald-700 bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2'
+  button.style.cssText = 'bottom:calc(max(0.75rem, env(safe-area-inset-bottom)) + 76px + 12px);left:max(0.75rem, env(safe-area-inset-left));'
+  button.innerHTML = '<svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2.75" width="14" height="18.5" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3M10 18h4"/></svg><span>ติดตั้งแอป</span>'
+  button.addEventListener('click', openInstallGuide)
+  document.body.appendChild(button)
+}
+
 function _detectInstallPlatform() {
   const ua = navigator.userAgent || ''
   const platform = navigator.platform || ''
@@ -135,6 +154,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 })
 window.addEventListener('appinstalled', () => {
   _deferredPrompt = null
+  document.getElementById('pp5-install-shortcut')?.remove()
   localStorage.removeItem(LS_DISMISS_KEY)
   localStorage.removeItem('pp5_install_dismissed_at')
 })
