@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1196'
+import { APP_VERSION } from './version.js?v=10.22.1198'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,12 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1198': [
+    'ย้ายการเปลี่ยนรูปและเลือกธีมสีไว้ในหน้าต่างแก้ไขโปรไฟล์ พร้อมแสดงธีมเป็นการ์ดตัวอย่างสี',
+  ],
+  '10.22.1197': [
+    'ย้ายการเปลี่ยนรูปและเลือกธีมสีไว้ในหน้าต่างแก้ไขโปรไฟล์ พร้อมแสดงธีมเป็นการ์ดตัวอย่างสี',
+  ],
   '10.22.1196': [
     'เพิ่มตัวเลื่อนตั้งเวลาหมุนวงล้อได้ 2–12 วินาที และจำค่าที่เลือกไว้สำหรับวงล้อรายชื่อและวงล้อกิจกรรม',
   ],

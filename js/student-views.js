@@ -32,7 +32,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1196'
+import { APP_VERSION } from './version.js?v=10.22.1198'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3168,6 +3168,9 @@ export async function renderStudentProfile(student, onLogout) {
   let selectedProfileTheme = profileThemes[profilePreferences?.theme_color] ? profilePreferences.theme_color : 'mint'
   let profileImagePath = profilePreferences?.profile_image_path || null
   let profileImageUrl = profilePreferences?.profile_image_url || student.image_url || null
+  const profilePhotoMarkup = id => profileImageUrl
+    ? `<img id="${id}" src="${_htmlEsc(profileImageUrl)}" alt="รูปโปรไฟล์ของฉัน" class="h-full w-full object-cover"/>`
+    : `<span id="${id}" style="background:${profileThemes[selectedProfileTheme].accent}" class="flex h-full w-full items-center justify-center select-none text-3xl font-bold text-white">${_htmlEsc((student.full_name ?? 'น').charAt(0))}</span>`
   let prayerEquipmentEnabled = false
   let prayerEquipmentAction = 'ยืมคืนเครื่องสแกนละหมาด'
   let prayerEquipmentDescription = 'สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น'
@@ -3217,10 +3220,7 @@ export async function renderStudentProfile(student, onLogout) {
         <div class="relative w-[84px] h-[112px] sm:w-24 sm:h-32 rounded-2xl overflow-hidden flex-shrink-0 bg-gradient-to-b from-gray-100 to-gray-200 border-2 border-white shadow-[0_8px_16px_rgba(0,0,0,0.12),inset_0_1px_2px_rgba(255,255,255,0.7)] flex items-center justify-center">
           <div class="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-white/35 pointer-events-none z-10"></div>
           <div class="absolute inset-0 border border-black/5 rounded-2xl pointer-events-none z-20"></div>
-          ${profileImageUrl
-            ? `<img id="stu-profile-photo" src="${profileImageUrl}" alt="รูปโปรไฟล์ของฉัน" class="w-full h-full object-cover relative z-0"/>`
-            : `<span id="stu-profile-photo" style="background:${profileThemes[selectedProfileTheme].accent}" class="text-white text-3xl font-bold w-full h-full flex items-center justify-center select-none relative z-0">${(student.full_name??'น').charAt(0)}</span>`
-          }
+          ${profilePhotoMarkup('stu-profile-photo')}
         </div>
         <div class="flex-1 min-w-0">
           <p class="font-bold text-gray-800 text-lg sm:text-xl leading-snug break-words">${student.full_name}</p>
@@ -3229,16 +3229,8 @@ export async function renderStudentProfile(student, onLogout) {
           ${student.religion_room ? `<p class="text-sm text-gray-500 mt-0.5">ห้องศาสนา ${student.religion_room}</p>` : ''}
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2 border-t border-black/5 pt-3">
-        <input id="stu-profile-photo-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" aria-label="เลือกรูปโปรไฟล์" />
-        <button id="stu-profile-photo-button" type="button" class="rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-xs font-semibold transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-300">เปลี่ยนรูปโปรไฟล์</button>
-        <span class="text-[11px] opacity-75">JPG, PNG หรือ WebP · ไม่เกิน 5 MB</span>
-      </div>
-      <div class="border-t border-black/5 pt-3">
-        <p class="mb-2 text-xs font-semibold">เลือกสีโปรไฟล์</p>
-        <div class="flex flex-wrap gap-2" role="group" aria-label="เลือกธีมสีโปรไฟล์">
-          ${Object.entries(profileThemes).map(([key, theme]) => `<button type="button" data-profile-theme="${key}" aria-pressed="${selectedProfileTheme === key}" aria-label="ธีม${theme.name}" title="${theme.name}" style="background:${theme.accent};outline:${selectedProfileTheme === key ? '3px solid ' + theme.ink : 'none'};outline-offset:2px" class="h-8 w-8 rounded-full border border-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"></button>`).join('')}
-        </div>
+      <div class="flex justify-end border-t border-black/5 pt-3">
+        <button id="btn-stu-edit-profile" type="button" class="rounded-xl border border-black/10 bg-white/80 px-4 py-2.5 text-sm font-semibold transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-300">✏️ แก้ไขโปรไฟล์</button>
       </div>
       <div class="grid w-full grid-cols-4 gap-2 border-t border-gray-100 pt-4">
         <button id="btn-show-my-qr" class="flex min-h-16 w-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-emerald-100 bg-emerald-50 px-1 py-2 text-emerald-600 shadow-sm transition hover:bg-emerald-100 active:scale-95" title="แสดง QR Code ของฉัน">
@@ -3274,6 +3266,43 @@ export async function renderStudentProfile(student, onLogout) {
       </button>
     </div>
 
+    <div id="stu-profile-edit-modal" class="fixed inset-0 z-[9999] hidden items-center justify-center bg-slate-950/55 p-4" role="presentation" aria-hidden="true">
+      <section role="dialog" aria-modal="true" aria-labelledby="stu-profile-edit-title" class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+        <div class="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 id="stu-profile-edit-title" class="text-lg font-bold text-gray-900">แก้ไขโปรไฟล์</h3>
+            <p class="mt-1 text-xs text-gray-500">รูปและธีมนี้แสดงเฉพาะในโปรไฟล์ของคุณ</p>
+          </div>
+          <button id="btn-close-stu-profile-edit" type="button" aria-label="ปิดหน้าต่างแก้ไขโปรไฟล์" class="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-xl text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-emerald-400">&times;</button>
+        </div>
+        <div class="flex items-center gap-4 border-b border-gray-100 pb-4">
+          <div class="h-24 w-[72px] flex-shrink-0 overflow-hidden rounded-xl border border-gray-200 bg-gray-100 shadow-sm">${profilePhotoMarkup('stu-edit-profile-photo')}</div>
+          <div class="min-w-0">
+            <p class="break-words font-bold text-gray-900">${_htmlEsc(student.full_name || '')}</p>
+            <p class="mt-1 text-sm text-gray-500">รหัส ${_htmlEsc(student.student_code || '—')}</p>
+            <input id="stu-profile-photo-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" aria-label="เลือกรูปโปรไฟล์ JPG, PNG หรือ WebP ขนาดไม่เกิน 5 MB" />
+            <button id="stu-profile-photo-button" type="button" class="mt-2 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-emerald-300">เปลี่ยนรูปโปรไฟล์</button>
+            <p class="mt-1 text-[11px] text-gray-500">JPG, PNG หรือ WebP · ไม่เกิน 5 MB</p>
+          </div>
+        </div>
+        <div class="pt-4">
+          <h4 class="mb-3 text-sm font-bold text-gray-800">เลือกธีมสีโปรไฟล์</h4>
+          <div class="grid grid-cols-3 gap-2.5" role="group" aria-label="เลือกธีมสีโปรไฟล์">
+            ${Object.entries(profileThemes).map(([key, theme]) => `
+              <button type="button" data-profile-theme="${key}" aria-pressed="${selectedProfileTheme === key}" aria-label="ธีม${theme.name}" style="border-color:${selectedProfileTheme === key ? theme.accent : '#e5e7eb'}" class="relative min-w-0 rounded-xl border-2 bg-white p-2 text-left transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-400">
+                <span class="block rounded-lg border p-2" style="background:${theme.bg};border-color:${theme.border}">
+                  <span class="block h-5 rounded-md" style="background:${theme.accent}"></span>
+                  <span class="mt-1.5 block h-2.5 rounded-md" style="background:${theme.ink}"></span>
+                </span>
+                <span class="mt-1.5 block truncate text-xs font-semibold text-gray-800">${theme.name}</span>
+                <span data-theme-check class="${selectedProfileTheme === key ? '' : 'hidden'} absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-white" style="background:${theme.accent}" aria-hidden="true">✓</span>
+              </button>`).join('')}
+          </div>
+        </div>
+        <button id="btn-done-stu-profile-edit" type="button" class="mt-5 min-h-11 w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2">เสร็จสิ้น</button>
+      </section>
+    </div>
+
     <button type="button" id="btn-stu-my-certificates-profile" class="relative overflow-hidden bg-gradient-to-r from-amber-500 to-yellow-500 rounded-2xl border border-amber-400 shadow-md p-4 sm:p-5 mb-4 text-white flex items-center justify-between gap-4 hover:opacity-95 active:scale-[0.98] transition-all w-full text-left">
       <div class="absolute -right-6 -bottom-6 text-7xl opacity-10 select-none">🎖️</div>
       <div class="min-w-0 z-10">
@@ -3300,6 +3329,26 @@ export async function renderStudentProfile(student, onLogout) {
   `)
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
+  const profileEditModal = document.getElementById('stu-profile-edit-modal')
+  const openProfileEditButton = document.getElementById('btn-stu-edit-profile')
+  const closeProfileEditor = () => {
+    profileEditModal?.classList.add('hidden')
+    profileEditModal?.classList.remove('flex')
+    profileEditModal?.setAttribute('aria-hidden', 'true')
+    openProfileEditButton?.focus()
+  }
+  openProfileEditButton?.addEventListener('click', () => {
+    profileEditModal?.classList.remove('hidden')
+    profileEditModal?.classList.add('flex')
+    profileEditModal?.setAttribute('aria-hidden', 'false')
+    document.getElementById('btn-close-stu-profile-edit')?.focus()
+  })
+  document.getElementById('btn-close-stu-profile-edit')?.addEventListener('click', closeProfileEditor)
+  document.getElementById('btn-done-stu-profile-edit')?.addEventListener('click', closeProfileEditor)
+  profileEditModal?.addEventListener('click', event => { if (event.target === profileEditModal) closeProfileEditor() })
+  profileEditModal?.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeProfileEditor()
+  })
   document.getElementById('stu-profile-photo-button')?.addEventListener('click', () => document.getElementById('stu-profile-photo-input')?.click())
   document.getElementById('stu-profile-photo-input')?.addEventListener('change', async event => {
     const file = event.currentTarget.files?.[0]
@@ -3318,14 +3367,17 @@ export async function renderStudentProfile(student, onLogout) {
       }
       profileImagePath = newPath
       profileImageUrl = URL.createObjectURL(file)
-      const currentPhoto = document.getElementById('stu-profile-photo')
-      if (currentPhoto?.tagName === 'IMG') currentPhoto.src = profileImageUrl
-      else if (currentPhoto) currentPhoto.outerHTML = `<img id="stu-profile-photo" src="${profileImageUrl}" alt="รูปโปรไฟล์ของฉัน" class="w-full h-full object-cover relative z-0"/>`
+      for (const photoId of ['stu-profile-photo', 'stu-edit-profile-photo']) {
+        const currentPhoto = document.getElementById(photoId)
+        if (currentPhoto) currentPhoto.outerHTML = profilePhotoMarkup(photoId)
+      }
       getMyStudentProfilePreferences().then(latest => {
         if (!latest?.profile_image_url) return
         profileImageUrl = latest.profile_image_url
-        const photo = document.getElementById('stu-profile-photo')
-        if (photo?.tagName === 'IMG') photo.src = profileImageUrl
+        for (const photoId of ['stu-profile-photo', 'stu-edit-profile-photo']) {
+          const photo = document.getElementById(photoId)
+          if (photo?.tagName === 'IMG') photo.src = profileImageUrl
+        }
       }).catch(() => {})
       if (oldPath && oldPath !== newPath) await deleteMyStudentProfileImage(oldPath).catch(() => {})
       showToast('เปลี่ยนรูปโปรไฟล์แล้ว', 'success')
@@ -3341,6 +3393,7 @@ export async function renderStudentProfile(student, onLogout) {
     const nextTheme = button.dataset.profileTheme
     if (!profileThemes[nextTheme] || nextTheme === selectedProfileTheme) return
     const previousTheme = selectedProfileTheme
+    button.disabled = true
     try {
       await saveMyStudentProfilePreferences({ themeColor: nextTheme })
       selectedProfileTheme = nextTheme
@@ -3348,17 +3401,24 @@ export async function renderStudentProfile(student, onLogout) {
       card.style.background = profileThemes[nextTheme].bg
       card.style.borderColor = profileThemes[nextTheme].border
       card.style.color = profileThemes[nextTheme].ink
-      const photo = document.getElementById('stu-profile-photo')
-      if (photo?.tagName === 'SPAN') photo.style.background = profileThemes[nextTheme].accent
-      document.querySelectorAll('[data-profile-theme]').forEach(option => {
+      for (const photoId of ['stu-profile-photo', 'stu-edit-profile-photo']) {
+        const photo = document.getElementById(photoId)
+        if (photo?.tagName === 'SPAN') photo.style.background = profileThemes[nextTheme].accent
+      }
+      profileEditModal?.querySelectorAll('[data-profile-theme]').forEach(option => {
         const selected = option.dataset.profileTheme === nextTheme
         option.setAttribute('aria-pressed', String(selected))
-        option.style.outline = selected ? `3px solid ${profileThemes[nextTheme].ink}` : 'none'
+        option.style.borderColor = selected ? profileThemes[nextTheme].accent : '#e5e7eb'
+        const check = option.querySelector('[data-theme-check]')
+        check?.classList.toggle('hidden', !selected)
+        if (selected && check) check.style.background = profileThemes[nextTheme].accent
       })
       showToast(`เปลี่ยนธีมเป็น${profileThemes[nextTheme].name}แล้ว`, 'success')
     } catch (error) {
       selectedProfileTheme = previousTheme
       showToast(`บันทึกสีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}`, 'error')
+    } finally {
+      button.disabled = false
     }
   }))
   document.getElementById('btn-stu-prayer-equipment')?.addEventListener('click', () => window._stuNav?.('prayer_equipment'))
@@ -4388,7 +4448,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1196')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1198')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
