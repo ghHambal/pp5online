@@ -16,6 +16,8 @@ import {
   getMyActiveLeavePermission, getMyLeaveHistory,
   getStudentRoomLeaveCapacity, getMyPendingRoomLeaveRequests,
   submitMyRoomLeaveRequest, cancelMyRoomLeaveRequest,
+  getMyStudentProfilePreferences, saveMyStudentProfilePreferences,
+  uploadMyStudentProfileImage, deleteMyStudentProfileImage,
   updateStudentEmail, getMyClassAssignments, getMyAllAssignments, submitAssignment, getClassSyllabus,
   requestSubjectGroupChange, getMySubjectGroupRequests,
 } from './student-api.js'
@@ -30,7 +32,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1189'
+import { APP_VERSION } from './version.js?v=10.22.1190'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3153,6 +3155,19 @@ export async function renderExamRequestForm(student, classId) {
 
 // ─── Profile ──────────────────────────────────────────────────────────────────
 export async function renderStudentProfile(student, onLogout) {
+  let profilePreferences = null
+  try { profilePreferences = await getMyStudentProfilePreferences() } catch { /* Preferences stay optional until their schema is available. */ }
+  const profileThemes = {
+    mint: { name: 'มิ้นต์', bg: '#ecfdf5', border: '#a7f3d0', ink: '#065f46', accent: '#10b981' },
+    rose: { name: 'ชมพู', bg: '#fff1f2', border: '#fecdd3', ink: '#9f1239', accent: '#e11d48' },
+    ocean: { name: 'ฟ้า', bg: '#eff6ff', border: '#bfdbfe', ink: '#1e40af', accent: '#3b82f6' },
+    violet: { name: 'ม่วง', bg: '#f5f3ff', border: '#ddd6fe', ink: '#5b21b6', accent: '#8b5cf6' },
+    amber: { name: 'ส้ม', bg: '#fffbeb', border: '#fde68a', ink: '#92400e', accent: '#f59e0b' },
+    slate: { name: 'เทา', bg: '#f8fafc', border: '#cbd5e1', ink: '#334155', accent: '#64748b' },
+  }
+  let selectedProfileTheme = profileThemes[profilePreferences?.theme_color] ? profilePreferences.theme_color : 'mint'
+  let profileImagePath = profilePreferences?.profile_image_path || null
+  let profileImageUrl = profilePreferences?.profile_image_url || student.image_url || null
   let prayerEquipmentEnabled = false
   let prayerEquipmentAction = 'ยืมคืนเครื่องสแกนละหมาด'
   let prayerEquipmentDescription = 'สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น'
@@ -3196,15 +3211,15 @@ export async function renderStudentProfile(student, onLogout) {
 
   setContent(`
     <h2 class="font-bold text-gray-800 mb-4">👤 โปรไฟล์ของฉัน</h2>
-    <div class="bg-white rounded-2xl border border-gray-200 shadow-md p-4 mb-4 flex flex-col gap-4 relative overflow-hidden min-h-[15rem]">
+    <div id="stu-profile-card" style="background:${profileThemes[selectedProfileTheme].bg};border-color:${profileThemes[selectedProfileTheme].border};color:${profileThemes[selectedProfileTheme].ink}" class="rounded-2xl border shadow-md p-4 mb-4 flex flex-col gap-4 relative overflow-hidden min-h-[15rem]">
       <div class="flex w-full items-center gap-4">
         <!-- Specular vertical frame with 3D shadow and sheen -->
         <div class="relative w-[84px] h-[112px] sm:w-24 sm:h-32 rounded-2xl overflow-hidden flex-shrink-0 bg-gradient-to-b from-gray-100 to-gray-200 border-2 border-white shadow-[0_8px_16px_rgba(0,0,0,0.12),inset_0_1px_2px_rgba(255,255,255,0.7)] flex items-center justify-center">
           <div class="absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-white/35 pointer-events-none z-10"></div>
           <div class="absolute inset-0 border border-black/5 rounded-2xl pointer-events-none z-20"></div>
-          ${student.image_url
-            ? `<img src="${student.image_url}" class="w-full h-full object-cover relative z-0"/>`
-            : `<span class="text-white text-3xl font-bold bg-gradient-to-tr from-emerald-400 to-teal-400 w-full h-full flex items-center justify-center select-none relative z-0">${(student.full_name??'น').charAt(0)}</span>`
+          ${profileImageUrl
+            ? `<img id="stu-profile-photo" src="${profileImageUrl}" alt="รูปโปรไฟล์ของฉัน" class="w-full h-full object-cover relative z-0"/>`
+            : `<span id="stu-profile-photo" style="background:${profileThemes[selectedProfileTheme].accent}" class="text-white text-3xl font-bold w-full h-full flex items-center justify-center select-none relative z-0">${(student.full_name??'น').charAt(0)}</span>`
           }
         </div>
         <div class="flex-1 min-w-0">
@@ -3212,6 +3227,17 @@ export async function renderStudentProfile(student, onLogout) {
           <p class="text-sm text-gray-400 mt-1">รหัส ${student.student_code}</p>
           <p class="text-sm text-gray-500 mt-0.5">ห้อง ${student.main_room ?? '—'}</p>
           ${student.religion_room ? `<p class="text-sm text-gray-500 mt-0.5">ห้องศาสนา ${student.religion_room}</p>` : ''}
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 border-t border-black/5 pt-3">
+        <input id="stu-profile-photo-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" aria-label="เลือกรูปโปรไฟล์" />
+        <button id="stu-profile-photo-button" type="button" class="rounded-xl border border-black/10 bg-white/80 px-3 py-2 text-xs font-semibold transition hover:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-300">เปลี่ยนรูปโปรไฟล์</button>
+        <span class="text-[11px] opacity-75">JPG, PNG หรือ WebP · ไม่เกิน 5 MB</span>
+      </div>
+      <div class="border-t border-black/5 pt-3">
+        <p class="mb-2 text-xs font-semibold">เลือกสีโปรไฟล์</p>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="เลือกธีมสีโปรไฟล์">
+          ${Object.entries(profileThemes).map(([key, theme]) => `<button type="button" data-profile-theme="${key}" aria-pressed="${selectedProfileTheme === key}" aria-label="ธีม${theme.name}" title="${theme.name}" style="background:${theme.accent};outline:${selectedProfileTheme === key ? '3px solid ' + theme.ink : 'none'};outline-offset:2px" class="h-8 w-8 rounded-full border border-white shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"></button>`).join('')}
         </div>
       </div>
       <div class="grid w-full grid-cols-4 gap-2 border-t border-gray-100 pt-4">
@@ -3274,6 +3300,67 @@ export async function renderStudentProfile(student, onLogout) {
   `)
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
+  document.getElementById('stu-profile-photo-button')?.addEventListener('click', () => document.getElementById('stu-profile-photo-input')?.click())
+  document.getElementById('stu-profile-photo-input')?.addEventListener('change', async event => {
+    const file = event.currentTarget.files?.[0]
+    if (!file) return
+    const button = document.getElementById('stu-profile-photo-button')
+    const oldPath = profileImagePath
+    button.disabled = true
+    button.textContent = 'กำลังบันทึกรูป…'
+    try {
+      const newPath = await uploadMyStudentProfileImage(file)
+      try {
+        await saveMyStudentProfilePreferences({ profileImagePath: newPath })
+      } catch (error) {
+        await deleteMyStudentProfileImage(newPath).catch(() => {})
+        throw error
+      }
+      profileImagePath = newPath
+      profileImageUrl = URL.createObjectURL(file)
+      const currentPhoto = document.getElementById('stu-profile-photo')
+      if (currentPhoto?.tagName === 'IMG') currentPhoto.src = profileImageUrl
+      else if (currentPhoto) currentPhoto.outerHTML = `<img id="stu-profile-photo" src="${profileImageUrl}" alt="รูปโปรไฟล์ของฉัน" class="w-full h-full object-cover relative z-0"/>`
+      getMyStudentProfilePreferences().then(latest => {
+        if (!latest?.profile_image_url) return
+        profileImageUrl = latest.profile_image_url
+        const photo = document.getElementById('stu-profile-photo')
+        if (photo?.tagName === 'IMG') photo.src = profileImageUrl
+      }).catch(() => {})
+      if (oldPath && oldPath !== newPath) await deleteMyStudentProfileImage(oldPath).catch(() => {})
+      showToast('เปลี่ยนรูปโปรไฟล์แล้ว', 'success')
+    } catch (error) {
+      showToast(`เปลี่ยนรูปไม่สำเร็จ: ${getFriendlyErrorMessage(error)}`, 'error')
+    } finally {
+      button.disabled = false
+      button.textContent = 'เปลี่ยนรูปโปรไฟล์'
+      event.currentTarget.value = ''
+    }
+  })
+  document.querySelectorAll('[data-profile-theme]').forEach(button => button.addEventListener('click', async () => {
+    const nextTheme = button.dataset.profileTheme
+    if (!profileThemes[nextTheme] || nextTheme === selectedProfileTheme) return
+    const previousTheme = selectedProfileTheme
+    try {
+      await saveMyStudentProfilePreferences({ themeColor: nextTheme })
+      selectedProfileTheme = nextTheme
+      const card = document.getElementById('stu-profile-card')
+      card.style.background = profileThemes[nextTheme].bg
+      card.style.borderColor = profileThemes[nextTheme].border
+      card.style.color = profileThemes[nextTheme].ink
+      const photo = document.getElementById('stu-profile-photo')
+      if (photo?.tagName === 'SPAN') photo.style.background = profileThemes[nextTheme].accent
+      document.querySelectorAll('[data-profile-theme]').forEach(option => {
+        const selected = option.dataset.profileTheme === nextTheme
+        option.setAttribute('aria-pressed', String(selected))
+        option.style.outline = selected ? `3px solid ${profileThemes[nextTheme].ink}` : 'none'
+      })
+      showToast(`เปลี่ยนธีมเป็น${profileThemes[nextTheme].name}แล้ว`, 'success')
+    } catch (error) {
+      selectedProfileTheme = previousTheme
+      showToast(`บันทึกสีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}`, 'error')
+    }
+  }))
   document.getElementById('btn-stu-prayer-equipment')?.addEventListener('click', () => window._stuNav?.('prayer_equipment'))
   document.getElementById('btn-stu-attendance-checkin')?.addEventListener('click', () => _openStudentAttendanceQrScanner(student))
   document.getElementById('btn-stu-leave-request')?.addEventListener('click', () => renderStudentLeaveRequests(student))

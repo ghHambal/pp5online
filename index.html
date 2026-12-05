@@ -511,5 +511,9 @@
       import('./js/tutorial.js').then(m => m.openPageTutorial('registration'))
     })
   </script>
+  <script type="module">
+    import { initInstallPrompt } from './js/install-prompt.js'
+    initInstallPrompt({ immediate: true })
+  </script>
 </body>
 </html>

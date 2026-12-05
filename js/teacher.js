@@ -25,7 +25,7 @@ import { applyThemeForRole } from './theme.js'
 import { APP_VERSION } from './version.js?v=10.22.1189'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
-import { initInstallPrompt } from './install-prompt.js'
+import { openTeacherAppSettings } from './teacher-app-settings.js'
 import { ensurePushSubscription } from './push-notify.js'
 import { POS_LBL, _teacherPositionList, _teacherPositionLabel } from './teacher-views-utils.js'
 import { clearSsoPassword, buildWenSsoUrl } from './wen-sso.js'
@@ -3478,6 +3478,9 @@ async function _openTeacherScanLauncher() {
 }
 
 window._openTeacherScanLauncher = _openTeacherScanLauncher
+window._openTeacherAppSettings = () => openTeacherAppSettings(_teacher, {
+  refreshReminders: () => _teacher?.id ? _scheduleClassNotifications(_teacher.id) : undefined,
+})
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 // ── Web Notifications ─────────────────────────────────────────────────────────
@@ -3524,10 +3527,16 @@ function _showNotifyPermissionBanner() {
 }
 
 async function _scheduleClassNotifications(teacherId) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return
+  ;(window._notifyTimeouts ?? []).forEach(t => clearTimeout(t))
+  window._notifyTimeouts = []
+  const reminderPrefs = _teacher?.overview_prefs?.classReminders ?? {}
+  if (reminderPrefs.enabled === false || !('Notification' in window) || Notification.permission !== 'granted') return
   try {
     const cfg = await getSystemConfig().catch(() => ({}))
-    const notifyBefore = parseInt(cfg.notifyBeforeMinutes) || 10
+    const preferredMinutes = Number(reminderPrefs.minutes)
+    const notifyBefore = Number.isInteger(preferredMinutes) && preferredMinutes >= 0 && preferredMinutes <= 60
+      ? preferredMinutes
+      : (parseInt(cfg.notifyBeforeMinutes) || 10)
     const academicYear  = parseInt(cfg.academicYear ?? 2568)
     const semester      = parseInt(cfg.semester ?? 1)
 
@@ -3549,10 +3558,6 @@ async function _scheduleClassNotifications(teacherId) {
     })
     const classMap  = Object.fromEntries(classes.map(c => [c.id, c]))
     const periodMap = Object.fromEntries(periods.map(p => [p.period_no, p]))
-
-    // clear old timeouts
-    ;(window._notifyTimeouts ?? []).forEach(t => clearTimeout(t))
-    window._notifyTimeouts = []
 
     const todayEntries = schedule
       .filter(s => s.day_of_week === todayDow && (linksBySchedule[s.id] ?? []).length > 0)
@@ -4035,7 +4040,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (_teacher?.id) _checkScheduleLinkPopup()
   if (_teacher?.id) _checkTeacherShirtSizePopup()
   if (_teacher?.id) _initNotifications(_teacher.id)
-  initInstallPrompt()
   _loadAnnouncementBanners()
   _checkTerangganuSurveyNudge()
   initHeavyLoadBanner()

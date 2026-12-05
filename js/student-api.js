@@ -18,6 +18,68 @@ export async function getMyStudentProfile() {
   return data
 }
 
+export async function getMyStudentProfilePreferences() {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) return null
+  const { data, error } = await supabase
+    .from('student_profile_preferences')
+    .select('profile_image_path, theme_color')
+    .eq('profile_id', session.user.id)
+    .maybeSingle()
+  if (error) throw error
+  if (!data?.profile_image_path) return { ...data, profile_image_url: null }
+  const { data: signed, error: urlError } = await supabase.storage
+    .from('student-profile-avatars')
+    .createSignedUrl(data.profile_image_path, 3600)
+  if (urlError) throw urlError
+  return { ...data, profile_image_url: signed.signedUrl }
+}
+
+export async function saveMyStudentProfilePreferences({ themeColor, profileImagePath } = {}) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) throw new Error('กรุณาเข้าสู่ระบบอีกครั้ง')
+  const { data: current, error: readError } = await supabase
+    .from('student_profile_preferences')
+    .select('profile_image_path, theme_color')
+    .eq('profile_id', session.user.id)
+    .maybeSingle()
+  if (readError) throw readError
+  const values = {
+    profile_id: session.user.id,
+    profile_image_path: profileImagePath === undefined ? current?.profile_image_path ?? null : profileImagePath,
+    theme_color: themeColor === undefined ? current?.theme_color ?? 'mint' : themeColor,
+    updated_at: new Date().toISOString(),
+  }
+  const { error } = await supabase
+    .from('student_profile_preferences')
+    .upsert(values, { onConflict: 'profile_id' })
+  if (error) throw error
+}
+
+export async function uploadMyStudentProfileImage(file) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) throw new Error('กรุณาเข้าสู่ระบบอีกครั้ง')
+  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' })[file?.type]
+  if (!extension) throw new Error('รองรับไฟล์ JPG, PNG หรือ WebP เท่านั้น')
+  if (file.size > 5 * 1024 * 1024) throw new Error('ขนาดรูปต้องไม่เกิน 5 MB')
+  const path = `${session.user.id}/avatar-${Date.now()}.${extension}`
+  const { error } = await supabase.storage.from('student-profile-avatars').upload(path, file, {
+    contentType: file.type,
+    cacheControl: '3600',
+    upsert: false,
+  })
+  if (error) throw error
+  return path
+}
+
+export async function deleteMyStudentProfileImage(path) {
+  if (!path) return
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) throw new Error('กรุณาเข้าสู่ระบบอีกครั้ง')
+  const { error } = await supabase.storage.from('student-profile-avatars').remove([path])
+  if (error) throw error
+}
+
 // ผูกอีเมลส่วนตัวของตัวเอง (สำหรับกู้คืนรหัสผ่านในอนาคต) — อัปเดตทันที ไม่ต้องกดยืนยันจากอีเมล
 export async function updateStudentEmail(newEmail) {
   const { error } = await supabase.rpc('student_update_own_email', { p_new_email: newEmail })

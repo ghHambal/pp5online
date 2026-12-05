@@ -43,6 +43,8 @@ function mix(hex, target, amount) {
 }
 
 function teacherColor(cfg, teacher = {}) {
+  const personalColor = teacher?.overview_prefs?.appThemeColor
+  if (isHex(personalColor)) return personalColor
   const subjectGroup = teacher.subject_group ?? ''
   const skillGroup = teacher.skill_group ?? ''
   const category = teacher.category ?? ''

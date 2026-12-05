@@ -3313,6 +3313,17 @@ export async function renderProfile(teacher, homeroomRooms = [], onRefresh) {
       </form>
     </div>
 
+    <!-- การใช้งานแอป -->
+    <section class="mt-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="font-bold text-gray-900">📱 การใช้งานแอป PP5</h3>
+          <p class="mt-1 text-sm leading-6 text-gray-500">ติดตั้งบน iPhone, Android หรือคอมพิวเตอร์ · เลือกสีธีม · ตั้งเตือนก่อนเข้าคาบ</p>
+        </div>
+        <button type="button" onclick="window._openTeacherAppSettings?.()" class="min-h-11 shrink-0 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">เปิดการตั้งค่า</button>
+      </div>
+    </section>
+
     <!-- เปลี่ยนรหัสผ่าน -->
     <div class="bg-white rounded-2xl border border-gray-200 shadow-md p-7 mt-4">
       <h3 class="font-bold text-gray-800 mb-4">🔒 เปลี่ยนรหัสผ่าน</h3>
