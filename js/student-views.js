@@ -32,7 +32,7 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1202'
+import { APP_VERSION } from './version.js?v=10.22.1203'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3156,8 +3156,45 @@ export async function renderExamRequestForm(student, classId) {
 
 // ─── Profile ──────────────────────────────────────────────────────────────────
 export async function renderStudentProfile(student, onLogout, navigationToken) {
-  let profilePreferences = null
-  try { profilePreferences = await getMyStudentProfilePreferences() } catch { /* Preferences stay optional until their schema is available. */ }
+  setContent(`<div class="flex min-h-48 flex-col items-center justify-center gap-3 text-gray-500" role="status" aria-live="polite">
+    <svg class="h-7 w-7 animate-spin text-emerald-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+      <path class="opacity-80" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
+    </svg>
+    <p class="text-sm font-semibold">กำลังเปิดโปรไฟล์นักเรียน…</p>
+  </div>`, navigationToken)
+
+  const settleProfileRead = (promise, timeoutMs = 1500) => new Promise(resolve => {
+    const timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs)
+    Promise.resolve(promise).then(
+      value => { clearTimeout(timer); resolve({ value }) },
+      error => { clearTimeout(timer); resolve({ error }) },
+    )
+  })
+  const profilePreferencesRequest = getMyStudentProfilePreferences().catch(() => null)
+  const equipmentRequest = (async () => {
+    if (!student?.can_scan_prayer) return null
+    try {
+      const { data, error } = await supabase.rpc('prayer_equipment_access')
+      const enabled = !error && data?.can_borrow === true
+      if (!enabled) return { enabled: false }
+      const { data: loans, error: loansError } = await supabase.rpc('prayer_equipment_my_loans')
+      const activeLoan = !loansError && (loans || []).find(loan => ['borrowed', 'return_pending'].includes(loan.status))
+      return {
+        enabled: true,
+        action: activeLoan?.status === 'borrowed' ? 'คืนเครื่องสแกนละหมาด' : activeLoan?.status === 'return_pending' ? 'ติดตามการคืนเครื่องสแกนละหมาด' : 'ยืมคืนเครื่องสแกนละหมาด',
+        description: activeLoan?.status === 'borrowed' ? 'ถ่ายรูปอุปกรณ์เพื่อส่งคืนเครื่องสแกน' : activeLoan?.status === 'return_pending' ? 'ส่งหลักฐานแล้ว รอผู้ดูแลยืนยันรับคืน' : 'สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น',
+      }
+    } catch { return { enabled: false } }
+  })()
+  const [profilePreferencesResult, equipmentResult] = await Promise.all([
+    settleProfileRead(profilePreferencesRequest),
+    settleProfileRead(equipmentRequest),
+  ])
+  if (navigationToken !== undefined && navigationToken !== window._pp5StudentNavigationToken) return
+  let profilePreferences = profilePreferencesResult.value ?? null
+  const profilePreferencesTimedOut = profilePreferencesResult.timedOut === true
+  let profilePreferencesMutated = false
   const profileThemes = {
     mint: { name: 'มิ้นต์', bg: '#ecfdf5', border: '#a7f3d0', ink: '#065f46', accent: '#10b981' },
     rose: { name: 'ชมพู', bg: '#fff1f2', border: '#fecdd3', ink: '#9f1239', accent: '#e11d48' },
@@ -3175,24 +3212,10 @@ export async function renderStudentProfile(student, onLogout, navigationToken) {
   let prayerEquipmentEnabled = false
   let prayerEquipmentAction = 'ยืมคืนเครื่องสแกนละหมาด'
   let prayerEquipmentDescription = 'สำหรับนักเรียนที่ได้รับสิทธิ์สแกนเท่านั้น'
-  if (student?.can_scan_prayer) {
-    try {
-      const { data, error } = await supabase.rpc('prayer_equipment_access')
-      prayerEquipmentEnabled = !error && data?.can_borrow === true
-      if (prayerEquipmentEnabled) {
-        const { data: loans, error: loansError } = await supabase.rpc('prayer_equipment_my_loans')
-        if (!loansError) {
-          const activeLoan = (loans || []).find(loan => ['borrowed', 'return_pending'].includes(loan.status))
-          if (activeLoan?.status === 'borrowed') {
-            prayerEquipmentAction = 'คืนเครื่องสแกนละหมาด'
-            prayerEquipmentDescription = 'ถ่ายรูปอุปกรณ์เพื่อส่งคืนเครื่องสแกน'
-          } else if (activeLoan?.status === 'return_pending') {
-            prayerEquipmentAction = 'ติดตามการคืนเครื่องสแกนละหมาด'
-            prayerEquipmentDescription = 'ส่งหลักฐานแล้ว รอผู้ดูแลยืนยันรับคืน'
-          }
-        }
-      }
-    } catch { /* Equipment UI stays hidden until its database migration is applied. */ }
+  if (equipmentResult.value?.enabled) {
+    prayerEquipmentEnabled = true
+    prayerEquipmentAction = equipmentResult.value.action
+    prayerEquipmentDescription = equipmentResult.value.description
   }
   const _contactLinks = () => `
       <div class="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden mb-4">
@@ -3329,8 +3352,38 @@ export async function renderStudentProfile(student, onLogout, navigationToken) {
     </p>
   `, navigationToken)
 
-  document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
   const profileEditModal = document.getElementById('stu-profile-edit-modal')
+  if (profilePreferencesTimedOut) {
+    profilePreferencesRequest.then(latest => {
+      if (!latest || profilePreferencesMutated || (navigationToken !== undefined && navigationToken !== window._pp5StudentNavigationToken)) return
+      const card = document.getElementById('stu-profile-card')
+      if (!card) return
+      profilePreferences = latest
+      selectedProfileTheme = profileThemes[latest.theme_color] ? latest.theme_color : 'mint'
+      profileImagePath = latest.profile_image_path || null
+      profileImageUrl = latest.profile_image_url || student.image_url || null
+      const theme = profileThemes[selectedProfileTheme]
+      card.style.background = theme.bg
+      card.style.borderColor = theme.border
+      card.style.color = theme.ink
+      for (const photoId of ['stu-profile-photo', 'stu-edit-profile-photo']) {
+        const photo = document.getElementById(photoId)
+        if (!photo) continue
+        if (profileImageUrl) photo.outerHTML = profilePhotoMarkup(photoId)
+        else if (photo.tagName === 'SPAN') photo.style.background = theme.accent
+      }
+      profileEditModal?.querySelectorAll('[data-profile-theme]').forEach(option => {
+        const selected = option.dataset.profileTheme === selectedProfileTheme
+        option.setAttribute('aria-pressed', String(selected))
+        option.style.borderColor = selected ? theme.accent : '#e5e7eb'
+        const check = option.querySelector('[data-theme-check]')
+        check?.classList.toggle('hidden', !selected)
+        if (selected && check) check.style.background = theme.accent
+      })
+    }).catch(() => {})
+  }
+
+  document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
   const openProfileEditButton = document.getElementById('btn-stu-edit-profile')
   const closeProfileEditor = () => {
     profileEditModal?.classList.add('hidden')
@@ -3368,6 +3421,7 @@ export async function renderStudentProfile(student, onLogout, navigationToken) {
       }
       profileImagePath = newPath
       profileImageUrl = URL.createObjectURL(file)
+      profilePreferencesMutated = true
       for (const photoId of ['stu-profile-photo', 'stu-edit-profile-photo']) {
         const currentPhoto = document.getElementById(photoId)
         if (currentPhoto) currentPhoto.outerHTML = profilePhotoMarkup(photoId)
@@ -3397,6 +3451,7 @@ export async function renderStudentProfile(student, onLogout, navigationToken) {
     button.disabled = true
     try {
       await saveMyStudentProfilePreferences({ themeColor: nextTheme })
+      profilePreferencesMutated = true
       selectedProfileTheme = nextTheme
       const card = document.getElementById('stu-profile-card')
       card.style.background = profileThemes[nextTheme].bg
@@ -4449,7 +4504,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1202')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1203')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
