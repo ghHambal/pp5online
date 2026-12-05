@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1194'
+import { APP_VERSION } from './version.js?v=10.22.1195'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1195': [
+    'ปรับแท็บสุ่มรายชื่อให้เลือกได้ทั้งสุ่มแบบเดิมและวงล้อสุ่มรายชื่อ พร้อมแยกแท็บกิจกรรมในห้องเรียนสำหรับวงล้อกิจกรรม',
+  ],
   '10.22.1194': [
     'แก้หน้าลงทะเบียนใบหน้าและหน้าละหมาดอัศรีให้เปิดได้โดยโหลดไลบรารีประมวลผลใบหน้าเมื่อเริ่มใช้กล้องเท่านั้น',
   ],
