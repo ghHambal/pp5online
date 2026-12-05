@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1218'
+import { APP_VERSION } from './version.js?v=10.22.1219'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1219': [
+    'แก้สูตรคะแนนจับคู่ใบหน้าให้ตรงกับมาตรฐาน Human FaceRes',
+  ],
   '10.22.1218': [
     'แก้สเกล embedding ของแม่แบบให้ตรงกับโมเดล และแจ้งเมื่อต้องลงทะเบียนแม่แบบเดิมใหม่',
   ],
