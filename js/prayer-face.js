@@ -13,7 +13,7 @@ export async function getPrayerFaceModel() {
         cacheModels: true,
         face: {
           enabled: true,
-          detector: { enabled: true, modelPath: 'blazeface.json', rotation: true, minConfidence: MIN_FACE_CONFIDENCE, maxDetected: 4 },
+          detector: { enabled: true, modelPath: 'blazeface.json', rotation: true, minConfidence: MIN_FACE_CONFIDENCE, maxDetected: 12 },
           mesh: { enabled: true, modelPath: 'facemesh.json' },
           description: { enabled: true, modelPath: 'faceres.json', minConfidence: MIN_FACE_CONFIDENCE },
           iris: { enabled: false },
@@ -58,18 +58,53 @@ export function stopPrayerFaceCamera(video, stream) {
 }
 
 export async function getPrayerFaceEmbedding(human, source) {
+  const faces = await getPrayerFaceEmbeddings(human, source)
+  if (faces.length !== 1) {
+    if (faces.length > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
+    throw new Error('ยังไม่พบใบหน้าชัดเจน ลองปรับแสงและหันหน้าตรง')
+  }
+  return faces[0]
+}
+
+export async function getPrayerFaceEmbeddings(human, source) {
   const result = await human.detect(source)
   const faces = (result.face ?? []).filter(face =>
     Array.isArray(face.embedding) && face.embedding.length >= 64 && Number(face.confidence) >= MIN_FACE_CONFIDENCE
     && Number(face.real) >= MIN_FACE_CONFIDENCE && Number(face.live) >= MIN_FACE_CONFIDENCE
   )
-  if (faces.length !== 1) {
-    const detectedCount = (result.face ?? []).length
-    if (detectedCount > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
-    if (detectedCount === 1) throw new Error('ยืนยันใบหน้าจริงไม่ผ่าน ลองขยับหน้าและมองกล้องโดยตรง')
-    throw new Error('ยังไม่พบใบหน้าชัดเจน ลองปรับแสงและหันหน้าตรง')
+  return faces.map(face => ({ embedding: face.embedding.map(Number), box: face.box, confidence: Number(face.confidence) }))
+}
+
+export function renderPrayerFaceOverlays(container, detectedFaces, video) {
+  if (!container) return
+  container.replaceChildren()
+  const frameWidth = Number(video?.videoWidth)
+  const frameHeight = Number(video?.videoHeight)
+  if (!frameWidth || !frameHeight) return
+  for (const face of detectedFaces ?? []) {
+    const [x, y, width, height] = Array.isArray(face.box) ? face.box.map(Number) : []
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue
+    const left = Math.max(0, Math.min(100, x / frameWidth * 100))
+    const top = Math.max(0, Math.min(96, y / frameHeight * 100))
+    const box = document.createElement('div')
+    box.className = 'absolute'
+    box.style.left = `${left}%`
+    box.style.top = `${top}%`
+    box.style.width = `${Math.max(2, Math.min(100 - left, width / frameWidth * 100))}%`
+    box.style.height = `${Math.max(2, Math.min(100 - top, height / frameHeight * 100))}%`
+    const frame = document.createElement('div')
+    frame.className = 'absolute inset-0 rounded-lg border-2 border-emerald-300 shadow-[0_0_0_1px_rgba(15,23,42,.55)]'
+    box.append(frame)
+    if (face.student) {
+      const label = document.createElement('span')
+      label.className = 'absolute bottom-full left-0 mb-0.5 max-w-[min(15rem,75vw)] truncate rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-extrabold leading-tight text-white shadow'
+      label.textContent = `${face.student.student_code} · ${face.student.full_name}`
+      box.append(label)
+    } else {
+      frame.classList.replace('border-emerald-300', 'border-amber-300')
+    }
+    container.append(box)
   }
-  return { embedding: faces[0].embedding.map(Number), box: faces[0].box, confidence: Number(faces[0].confidence) }
 }
 
 export function averagePrayerFaceEmbeddings(embeddings) {

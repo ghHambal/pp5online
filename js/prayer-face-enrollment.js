@@ -45,11 +45,11 @@ export async function renderPrayerFaceEnrollment(root) {
       ${access?.is_admin ? `<section class="rounded-2xl border border-gray-200 bg-white p-4">
         <h3 class="font-bold text-gray-800">มอบสิทธิ์ครูที่ปรึกษา</h3>
         <p class="mt-1 text-xs text-gray-500">ครูจะลงทะเบียนได้เฉพาะห้องที่แอดมินมอบหมาย และผูกแม่แบบกับนักเรียนกลางใน PP5</p>
-        <div class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-          <select id="prayer-face-teacher" class="min-h-11 rounded-xl border border-gray-200 px-3 text-sm"><option value="">เลือกครูที่ปรึกษา</option>${(adminData?.teachers ?? []).map(t=>`<option value="${esc(t.profile_id)}">${esc(t.full_name)} · ${esc(t.teacher_code)}</option>`).join('')}</select>
-          <select id="prayer-face-room" class="min-h-11 rounded-xl border border-gray-200 px-3 text-sm" disabled><option value="">เลือกห้องที่ปรึกษา</option></select>
+        <div class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <select id="prayer-face-room" class="min-h-11 rounded-xl border border-gray-200 px-3 text-sm"><option value="">เลือกห้องที่ปรึกษา</option>${(adminData?.rooms ?? []).map(r=>`<option value="${esc(r.main_room)}">${esc(r.main_room)}</option>`).join('')}</select>
           <button id="prayer-face-grant" type="button" class="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white disabled:opacity-50" disabled>มอบสิทธิ์</button>
         </div>
+        <p id="prayer-face-room-advisors" class="mt-2 text-xs text-gray-500">เลือกห้องเพื่อดูครูที่ปรึกษาปัจจุบันจากข้อมูล PP5</p>
         <div class="mt-3 space-y-2">${(adminData?.grants ?? []).map(g=>`<div class="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-sm"><span><b>${esc(g.teacher_name)}</b><span class="ml-2 text-xs text-gray-500">${esc(g.teacher_code)} · ห้อง ${esc(g.main_room)}</span></span><button type="button" data-revoke-face-access="${esc(g.profile_id)}" data-room="${esc(g.main_room)}" class="shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700">ถอนสิทธิ์</button></div>`).join('') || '<p class="text-xs text-gray-400">ยังไม่มีครูที่ได้รับสิทธิ์</p>'}</div>
       </section>` : ''}
       <section class="rounded-2xl border border-gray-200 bg-white p-4">
@@ -63,20 +63,22 @@ export async function renderPrayerFaceEnrollment(root) {
   }
 
   const bind = () => {
-    const teacherSelect = root.querySelector('#prayer-face-teacher')
     const roomSelect = root.querySelector('#prayer-face-room')
     const grantButton = root.querySelector('#prayer-face-grant')
-    teacherSelect?.addEventListener('change', () => {
-      const teacher = adminData?.teachers?.find(t => t.profile_id === teacherSelect.value)
-      roomSelect.innerHTML = `<option value="">เลือกห้องที่ปรึกษา</option>${(teacher?.rooms ?? []).map(room=>`<option value="${esc(room)}">${esc(room)}</option>`).join('')}`
-      roomSelect.disabled = !(teacher?.rooms?.length)
-      grantButton.disabled = !teacher?.rooms?.length
+    roomSelect?.addEventListener('change', () => {
+      const room = adminData?.rooms?.find(item => item.main_room === roomSelect.value)
+      const teachers = room?.teachers ?? []
+      const advisorInfo = root.querySelector('#prayer-face-room-advisors')
+      if (advisorInfo) advisorInfo.textContent = teachers.length
+        ? `ครูที่ปรึกษาห้องนี้: ${teachers.map(t => `${t.full_name} (${t.teacher_code})`).join(', ')}`
+        : 'ห้องนี้ยังไม่มีครูที่ปรึกษาที่มีบัญชีในระบบ จึงยังมอบสิทธิ์ไม่ได้'
+      grantButton.disabled = !roomSelect.value || !teachers.length
     })
     grantButton?.addEventListener('click', async () => {
       grantButton.disabled = true
       try {
-        await rpc('prayer_face_set_enrollment_access', { p_profile_id: teacherSelect.value, p_main_room: roomSelect.value, p_enabled: true })
-        toast('มอบสิทธิ์ลงทะเบียนใบหน้าแล้ว', 'success')
+        const result = await rpc('prayer_face_grant_room_advisors', { p_main_room: roomSelect.value })
+        toast(`มอบสิทธิ์ห้อง ${result.main_room} ให้ครูที่ปรึกษาแล้ว`, 'success')
         access = await rpc('prayer_face_my_enrollment_access')
         adminData = await rpc('prayer_face_enrollment_admin_data')
         render()
