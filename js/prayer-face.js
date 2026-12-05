@@ -1,4 +1,4 @@
-const MODEL_VERSION = 'human-3.3.6-faceres'
+const MODEL_VERSION = 'human-3.3.6-faceres-raw-v2'
 const MIN_FACE_CONFIDENCE = 0.6
 let humanPromise
 
@@ -122,8 +122,8 @@ export function averagePrayerFaceEmbeddings(embeddings) {
   const average = Array.from({ length: size }, (_, index) =>
     embeddings.reduce((sum, vector) => sum + Number(vector[index]), 0) / embeddings.length
   )
-  const norm = Math.sqrt(average.reduce((sum, value) => sum + value * value, 0)) || 1
-  return average.map(value => value / norm)
+  // FaceRes descriptors are raw model outputs; preserve their scale for Human.match-compatible distances.
+  return average
 }
 
 export { MODEL_VERSION as PRAYER_FACE_MODEL_VERSION }

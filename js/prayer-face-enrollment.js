@@ -279,6 +279,7 @@ export async function renderPrayerFaceEnrollment(root) {
                 below_threshold: 'คะแนนความเหมือนยังต่ำกว่าเกณฑ์',
                 ambiguous: 'ใบหน้าใกล้เคียงกับแม่แบบอื่นด้วย',
                 different_student: 'ใบหน้าที่เห็นจับคู่กับรหัสนี้ไม่ได้',
+                template_outdated: 'แม่แบบนี้สร้างด้วยสูตรเดิมและต้องลงทะเบียนใหม่',
                 no_active_template: 'ไม่พบแม่แบบที่ใช้งานอยู่',
               }[result.reason] || 'ยังยืนยันแม่แบบนี้ไม่ได้'
               const percent = Number.isFinite(Number(result.similarity)) ? ` · คะแนน ${Math.round(Number(result.similarity) * 100)}%` : ''
