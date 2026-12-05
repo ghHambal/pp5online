@@ -2550,7 +2550,7 @@ export async function renderSettings() {
     cfg.feedbackQuotaTeacher = cfg.feedbackQuotaTeacher || '5'
     cfg.feedbackQuotaStudent = cfg.feedbackQuotaStudent || '3'
     cfg.freeAttendanceScanLimit = cfg.freeAttendanceScanLimit || '2'
-    cfg.freeRandomPickerLimit = cfg.freeRandomPickerLimit || '1'
+    cfg.freeRandomPickerLimit = cfg.freeRandomPickerLimit || '10'
     cfg.freeTimerLimit = cfg.freeTimerLimit || '1'
     cfg.freeDashboardLimit = cfg.freeDashboardLimit || '0'
     cfg.freePromptAiLimit = cfg.freePromptAiLimit || '1'
@@ -3087,8 +3087,8 @@ export async function renderSettings() {
             section('โควตาทดลองใช้งานฟรี (สำหรับครูทั่วไป)', [
               { key:'freeAttendanceScanLimit', label:'สแกน QR เช็คชื่อรายคาบ (ครั้ง/สัปดาห์)', type:'text', placeholder:'2',
                 hint:'จำนวนครั้งต่อสัปดาห์ที่ครูทั่วไปสามารถใช้กล้องสแกน QR Code เช็คชื่อได้ (ค่าเริ่มต้นคือ 2)' },
-              { key:'freeRandomPickerLimit', label:'สุ่มรายชื่อนักเรียน (ครั้งตลอดชีพ)', type:'text', placeholder:'1',
-                hint:'จำนวนครั้งทั้งหมดที่ครูทั่วไปสามารถทดลองสุ่มรายชื่อได้ (ค่าเริ่มต้นคือ 1)' },
+              { key:'freeRandomPickerLimit', label:'สุ่มรายชื่อ วงล้อ และจัดกลุ่ม (ครั้ง/เดือน)', type:'text', placeholder:'10',
+                hint:'จำนวนครั้งต่อเดือนที่ครูทั่วไปสามารถใช้สุ่มรายชื่อ วงล้อ และจัดกลุ่มได้ (ค่าเริ่มต้น 10 ครั้ง)' },
               { key:'freeTimerLimit', label:'จับเวลาเต็มจอ (ครั้งตลอดชีพ)', type:'text', placeholder:'1',
                 hint:'จำนวนครั้งทั้งหมดที่ครูทั่วไปสามารถทดลองใช้ฟีเจอร์จับเวลาเต็มจอได้ (ค่าเริ่มต้นคือ 1)' },
               { key:'freeDashboardLimit', label:'เข้าดูแดชบอร์ดห้องเรียน (ครั้ง/สัปดาห์)', type:'text', placeholder:'0',

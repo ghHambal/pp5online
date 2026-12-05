@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1192'
+import { APP_VERSION } from './version.js?v=10.22.1193'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1193': [
+    'เพิ่มโควตาครูทั่วไปสำหรับสุ่มรายชื่อ วงล้อ และจัดกลุ่มเป็น 10 ครั้งต่อเดือน โดยแยกยอดตามบัญชีและรีเซ็ตอัตโนมัติตามเดือนในประเทศไทย',
+  ],
   '10.22.1192': [
     'เพิ่มเสียงคลิกตามจังหวะวงล้อและเสียงฉลองเมื่อสุ่มได้ พร้อมปุ่มเปิด/ปิดเสียง',
   ],

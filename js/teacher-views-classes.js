@@ -2197,14 +2197,21 @@ export async function openClassPromptGenModal(teacher, classId, cls, cfg = {}) {
 }
 
 export async function _openRandomPickerModal(classId, cls, students, isDonorTeacher) {
+  let randomQuotaTeacherId = 'anonymous'
+  try { randomQuotaTeacherId = (await supabase.auth.getUser()).data?.user?.id || randomQuotaTeacherId } catch {}
+  const randomQuotaMonthParts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit',
+  }).formatToParts(new Date())
+  const randomQuotaMonth = `${randomQuotaMonthParts.find(part => part.type === 'year')?.value}-${randomQuotaMonthParts.find(part => part.type === 'month')?.value}`
+  const randomQuotaKey = `pp5_free_random_count_${randomQuotaTeacherId}_${randomQuotaMonth}`
   const systemLimitVal = window._pp5SystemCfg?.freeRandomPickerLimit
-  let limit = 1
+  let limit = 10
   if (systemLimitVal !== undefined && systemLimitVal !== '') {
     const parsedVal = parseInt(systemLimitVal, 10)
-    if (Number.isFinite(parsedVal)) {
-      limit = parsedVal
-    }
+    if (Number.isFinite(parsedVal)) limit = Math.max(10, parsedVal)
   }
+  const getRandomCount = () => Math.max(0, parseInt(localStorage.getItem(randomQuotaKey) || '0', 10) || 0)
+  const recordRandomUse = () => localStorage.setItem(randomQuotaKey, String(getRandomCount() + 1))
 
   document.getElementById('random-picker-modal')?.remove()
 
@@ -2214,7 +2221,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
         <button id="rp-paywall-close" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
         <div class="text-6xl mt-4">🔒</div>
         <p class="font-bold text-gray-700 text-lg">สิทธิ์สุ่มทดลองใช้งานครบแล้ว</p>
-        <p class="text-sm text-gray-500 leading-relaxed max-w-xs mx-auto">ฟีเจอร์สุ่มรายชื่อและจัดกลุ่มจำกัดการทดลองสุ่มฟรี ${limit} ครั้งสำหรับผู้ใช้ทั่วไป<br>สนับสนุนระบบเพื่อเปิดใช้งานแบบไม่จำกัด</p>
+        <p class="text-sm text-gray-500 leading-relaxed max-w-xs mx-auto">ครูทั่วไปใช้การสุ่มได้ ${limit} ครั้งต่อเดือน ครบแล้วจะเริ่มนับใหม่เดือนหน้า<br>สนับสนุนระบบเพื่อเปิดใช้งานแบบไม่จำกัด</p>
         <button id="rp-upgrade" class="mt-2 w-full py-3.5 rounded-2xl text-white font-bold text-sm shadow-lg hover:opacity-90 transition"
           style="background:linear-gradient(135deg,#f59e0b,#d97706)">⭐ ดูรายละเอียด/สนับสนุนโครงการ</button>
       </div>`
@@ -2682,8 +2689,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
   function spinWheel(items) {
     if (isSpinning || !items.length) return
     if (!isDonorTeacher) {
-      const randomCount = parseInt(localStorage.getItem('pp5_free_random_count') || '0', 10)
-      if (randomCount >= limit) { showPaywallPopup(); return }
+      if (getRandomCount() >= limit) { showPaywallPopup(); return }
     }
     let pool = items
     let willAutoReset = false
@@ -2760,10 +2766,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       if (kind === 'students') await markPicked(target.value.id)
       const winnerText = kind === 'students' ? `🎉 ${target.value.full_name}` : `🎉 ${target.value}`
       result.textContent = winnerText
-      if (!isDonorTeacher) {
-        const randomCount = parseInt(localStorage.getItem('pp5_free_random_count') || '0', 10)
-        localStorage.setItem('pp5_free_random_count', String(randomCount + 1))
-      }
+      if (!isDonorTeacher) recordRandomUse()
       isSpinning = false
       button.disabled = false
       button.textContent = '🎡 หมุนอีกครั้ง'
@@ -2779,8 +2782,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
   function spin() {
     if (isSpinning) return
     if (!isDonorTeacher) {
-      const randomCount = parseInt(localStorage.getItem('pp5_free_random_count') || '0', 10)
-      if (randomCount >= limit) {
+      if (getRandomCount() >= limit) {
         showPaywallPopup()
         return
       }
@@ -2800,10 +2802,7 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
     const _onFinish = async () => {
       if (willAutoReset) { persistedPicked = new Set(); sessionPicked = new Set(); try { await resetClassRandomizerPicks(classId) } catch {} }
       await markPicked(target.id)
-      if (!isDonorTeacher) {
-        const randomCount = parseInt(localStorage.getItem('pp5_free_random_count') || '0', 10)
-        localStorage.setItem('pp5_free_random_count', String(randomCount + 1))
-      }
+      if (!isDonorTeacher) recordRandomUse()
       setTimeout(() => {
         isSpinning = false
         const excl = excludedSet(); const pc = students.length - students.filter(s => !excl.has(s.id)).length
@@ -3246,15 +3245,14 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
 
     body.querySelector('#rp-group-go').addEventListener('click', () => {
       if (!isDonorTeacher) {
-        const randomCount = parseInt(localStorage.getItem('pp5_free_random_count') || '0', 10)
-        if (randomCount >= limit) {
+        if (getRandomCount() >= limit) {
           showPaywallPopup()
           return
         }
-        localStorage.setItem('pp5_free_random_count', String(randomCount + 1))
       }
       const activeStudents = getActiveStudents()
       if (!activeStudents.length) { showToast('ยังไม่มีนักเรียนในกลุ่มที่เลือกไว้', 'warning'); return }
+      if (!isDonorTeacher) recordRandomUse()
 
       const n = Math.max(1, parseInt(body.querySelector('#rp-gnum').value, 10) || 1)
       const splitByGender = !!body.querySelector('#rp-gender-split')?.checked
