@@ -156,8 +156,10 @@ let _selfTeacher = null
 let _depts = []
 let _svContainer = null
 let _isAdminView = false
+let _detailBackHandler = null
 
 export async function renderSupervisorDashboard(container, teacher, isAdmin = false) {
+  _detailBackHandler = null
   if (!teacher) {
     container.innerHTML = `<div style="padding:40px;text-align:center;color:#dc2626;">โหลดข้อมูลครูไม่สำเร็จ กรุณาปิดหน้าต่างนี้แล้วลองใหม่</div>`
     return
@@ -265,6 +267,36 @@ export async function renderSupervisorDashboard(container, teacher, isAdmin = fa
     await loadSelectedTerm(defaultYear, defaultSemester)
   } catch(e) {
     document.getElementById('sv-loading').innerHTML = `<div style="color:#dc2626;">โหลดไม่สำเร็จ: ${e.message}</div>`
+  }
+}
+
+export async function renderSupervisorTeacherDetail(container, viewer, teacherId, academicYear, semester, onBack) {
+  _svContainer = container
+  _selfTeacher = viewer
+  _isAdminView = false
+  _detailBackHandler = typeof onBack === 'function' ? onBack : null
+  container.innerHTML = `<div style="padding:48px 16px;text-align:center;color:#6b7280;">⏳ กำลังโหลดรายละเอียดครูและภาพรวม ปพ.5...</div>`
+
+  try {
+    const [metrics, departments] = await Promise.all([
+      getSupervisorProgress(academicYear, semester, [teacherId]),
+      getDepartments().catch(() => []),
+    ])
+    _depts = departments
+    const metric = metrics.find(row => Number(row.id) === Number(teacherId))
+    if (!metric) throw new Error('ไม่พบข้อมูลรายวิชาของครูในภาคเรียนนี้')
+    _showDetail(metric)
+  } catch (error) {
+    container.innerHTML = `<div style="max-width:860px;margin:0 auto;padding:24px 20px;">
+      <button id="sv-group-detail-back" style="border:0;background:none;color:#6b7280;font-size:14px;cursor:pointer;padding:8px 0;">← กลับกลุ่มของฉัน</button>
+      <div id="sv-group-detail-error" style="padding:36px 12px;text-align:center;color:#dc2626;"></div>
+    </div>`
+    container.querySelector('#sv-group-detail-error').textContent = `โหลดรายละเอียดไม่สำเร็จ: ${String(error?.message ?? error)}`
+    container.querySelector('#sv-group-detail-back')?.addEventListener('click', () => {
+      const back = _detailBackHandler
+      _detailBackHandler = null
+      back?.()
+    })
   }
 }
 
@@ -724,7 +756,14 @@ function _showDetail(m) {
       ${_commentSectionHTML()}
     </div>`
 
-  document.getElementById('sv-back').onclick = () => renderSupervisorDashboard(_svContainer, _selfTeacher, _isAdminView)
+  document.getElementById('sv-back').onclick = () => {
+    if (_detailBackHandler) {
+      const back = _detailBackHandler
+      _detailBackHandler = null
+      back()
+    }
+    else renderSupervisorDashboard(_svContainer, _selfTeacher, _isAdminView)
+  }
 
   // Profile hover
   const profileArea = document.getElementById('sv-profile-area')

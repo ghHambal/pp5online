@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1209'
+import { APP_VERSION } from './version.js?v=10.22.1210'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1210': [
+    'ปรับปุ่มดูรายวิชาในกลุ่มของฉันให้เปิดหน้ารายละเอียดครูแบบเต็ม พร้อมปุ่มดูภาพรวม ปพ.5 ในแต่ละห้องเรียน',
+  ],
   '10.22.1209': [
     'แก้ timeout ของ Dashboard ติดตามจากการตรวจสิทธิ์เช็กชื่อซ้ำทุกแถว และเพิ่มปุ่มดูรายวิชาของครูแต่ละคนในกลุ่มของฉันตามภาคเรียนปัจจุบัน',
   ],
