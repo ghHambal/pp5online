@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1205'
+import { APP_VERSION } from './version.js?v=10.22.1206'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1206': [
+    'เพิ่มวงล้อเป็นตัวเลือกที่ 5 ในชุดสุ่มรายชื่อ และให้วงล้อใช้โหมดจำรายชื่อกับปุ่มรีเซ็ตชุดเดียวกับการสุ่มแบบอื่น',
+    'พับการตั้งค่ารายการกิจกรรมไว้หลังปุ่ม และเพิ่มปุ่มคืนค่ากิจกรรมเริ่มต้นเมื่อรายการถูกสุ่มตัดออกหมด',
+  ],
   '10.22.1205': [
     'แก้หน้าโปรไฟล์ค้างจากการเรียกตัวช่วยแปลงข้อความที่ไม่ได้ import ทำให้เปิดหน้าและสลับแท็บได้ตามปกติ',
   ],
