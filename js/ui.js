@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1199'
+import { APP_VERSION } from './version.js?v=10.22.1200'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1200': [
+    'ปรับป๊อปอัพติดตั้งให้เปิดกลางจอ ตรวจชนิดอุปกรณ์ และแสดงคู่มือ iPhone/iPad, Android หรือคอมพิวเตอร์ให้ตรงกับเครื่อง พร้อมแก้พาธ CSS ให้แอปที่ติดตั้งโหลดหน้าครบ',
+    'เพิ่มตัวเลือกให้ตัดกิจกรรมออกจากวงล้อหลังสุ่มได้ และจำค่านี้แยกตามห้อง',
+  ],
   '10.22.1199': [
     'ปรับสิทธิ์ลงทะเบียนใบหน้าให้เลือกห้องและดึงครูที่ปรึกษาจาก PP5 พร้อมรองรับการสแกนหลายใบหน้าและยืนยันรายชื่อเป็นชุดสำหรับดุฮรีและอัศรี',
   ],

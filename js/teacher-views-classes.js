@@ -2253,6 +2253,8 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
   let wheelDurationSeconds = Number.isFinite(savedWheelDuration) && savedWheelDuration >= 2 && savedWheelDuration <= 12 ? savedWheelDuration : 5.2
   let wheelAudioContext = null
   const wheelActivitiesKey = `pp5_random_wheel_activities_${classId}`
+  const wheelRemoveDrawnKey = `pp5_random_wheel_remove_drawn_${classId}`
+  let wheelRemoveDrawnActivity = localStorage.getItem(wheelRemoveDrawnKey) === '1'
   const formatWheelDuration = value => `${Number.isInteger(value) ? value : value.toFixed(1)} วินาที`
   const defaultWheelActivities = ['ตอบคำถาม', 'สอนเพื่อน', 'เล่าเรื่อง', 'ร้องเพลง', 'เต้น 1 ท่า', 'วาดรูป']
   let wheelActivities = (() => {
@@ -2650,6 +2652,10 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
             <button type="submit" class="rounded-xl bg-pink-600 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" ${wheelActivities.length >= 30 ? 'disabled' : ''}>เพิ่ม</button>
           </form>
           <ul class="mt-2 max-h-28 space-y-1 overflow-y-auto">${wheelActivities.map((item, index) => `<li class="flex items-center justify-between gap-2 text-xs text-gray-700"><span class="min-w-0 truncate">${_htmlEsc(item)}</span><button type="button" data-remove-wheel-activity="${index}" aria-label="ลบ ${_htmlEsc(item)}" class="rounded-lg px-2 py-1 text-gray-400 hover:bg-gray-100 hover:text-red-600">ลบ</button></li>`).join('') || '<li class="text-xs text-gray-400">เพิ่มรายการเพื่อเริ่มหมุนวงล้อ</li>'}</ul>
+          <label class="mt-3 flex cursor-pointer items-start gap-2 border-t border-gray-100 pt-3 text-xs text-gray-700">
+            <input id="rp-wheel-remove-drawn" type="checkbox" class="mt-0.5 h-4 w-4 accent-pink-600" ${wheelRemoveDrawnActivity ? 'checked' : ''} ${isSpinning ? 'disabled' : ''}/>
+            <span><span class="font-semibold">สุ่มแล้วตัดกิจกรรมออกจากวงล้อ</span><span class="mt-0.5 block text-[11px] leading-5 text-gray-500">ปิดไว้หากต้องการให้กิจกรรมเดิมสุ่มซ้ำได้</span></span>
+          </label>
           <p class="mt-1 text-[10px] text-gray-400">เก็บรายการไว้ในเบราว์เซอร์ของอุปกรณ์นี้</p>
         </div>`}
       <div class="relative mx-auto mb-3 aspect-square w-full max-w-[320px] p-1">
@@ -2698,6 +2704,11 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       localStorage.setItem(wheelActivitiesKey, JSON.stringify(wheelActivities))
       renderWheelTab('activities')
     }))
+    body.querySelector('#rp-wheel-remove-drawn')?.addEventListener('change', event => {
+      if (isSpinning) return
+      wheelRemoveDrawnActivity = event.currentTarget.checked
+      localStorage.setItem(wheelRemoveDrawnKey, wheelRemoveDrawnActivity ? '1' : '0')
+    })
     body.querySelector('#rp-wheel-sound')?.addEventListener('click', event => {
       if (isSpinning) return
       wheelSoundEnabled = !wheelSoundEnabled
@@ -2792,6 +2803,13 @@ export async function _openRandomPickerModal(classId, cls, students, isDonorTeac
       }
       if (kind === 'students') await markPicked(target.value.id)
       const winnerText = kind === 'students' ? `🎉 ${target.value.full_name}` : `🎉 ${target.value}`
+      if (kind === 'activities' && wheelRemoveDrawnActivity) {
+        const activityIndex = wheelActivities.indexOf(target.value)
+        if (activityIndex >= 0) {
+          wheelActivities.splice(activityIndex, 1)
+          localStorage.setItem(wheelActivitiesKey, JSON.stringify(wheelActivities))
+        }
+      }
       result.textContent = winnerText
       if (!isDonorTeacher) recordRandomUse()
       isSpinning = false
