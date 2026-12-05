@@ -1,10 +1,12 @@
 {
   "name": "pp5-online",
   "private": true,
-  "version": "10.22.1188",
+  "version": "10.22.1189",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/copy-prayer-face-models.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-prayer-face-models.mjs",
     "build": "vite build",
     "preview": "vite preview"
   },
@@ -19,6 +21,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.95.3",
+    "@vladmandic/human": "3.3.6",
     "html-to-image": "^1.11.13",
     "html2pdf.js": "0.14.0",
     "jspdf": "^4.2.1",

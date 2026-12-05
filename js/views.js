@@ -7769,7 +7769,14 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     canManageEquipmentTab = !error && data?.can_manage === true
   } catch { /* RPC is available after the equipment migration is applied. */ }
   if (canManageEquipmentTab) {
-    import('./prayer-equipment.js?v=10.22.1188').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+    import('./prayer-equipment.js?v=10.22.1189').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+  }
+  let canManagePrayerFaces = false
+  if (!councilPrayerAccess) {
+    try {
+      const { data, error } = await supabase.rpc('prayer_face_my_enrollment_access')
+      canManagePrayerFaces = !error && (data?.is_admin === true || data?.rooms?.length > 0)
+    } catch { /* Feature becomes available after the face enrollment migration is applied. */ }
   }
 
   // ─── Shell (tabs) ─────────────────────────────────────────────────────────
@@ -7803,6 +7810,10 @@ export async function renderPrayerAdmin(teacher, options = {}) {
       ${!councilPrayerAccess ? `<button id="pr-tab-asr" data-tab="asr-prayer"
         class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
         🕌 ติดตามอัซรี
+      </button>` : ''}
+      ${canManagePrayerFaces ? `<button id="pr-tab-face-enrollment" data-tab="face-enrollment"
+        class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
+        🧑‍🦰 ลงทะเบียนใบหน้า
       </button>` : ''}
       ${isAllowedScanner ? `
       <button id="pr-tab-scanner-cam" data-tab="scanner-cam"
@@ -8528,7 +8539,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
           const studentCode = (rec.students?.student_code || '').toLowerCase()
           const studentRoom = (rec.main_room || '').toLowerCase()
           const scannedByStr = (rec.scanned_by || rec.teachers?.full_name || 'บันทึกมือ (เดิม)').toLowerCase()
-          const inputMethodStr = rec.input_method === 'manual' ? 'กรอกรหัส manual' : 'qr'
+          const inputMethodStr = rec.input_method === 'manual' ? 'กรอกรหัส manual' : rec.input_method === 'face' ? 'สแกนใบหน้า face' : 'qr'
           return studentName.includes(searchVal) ||
                  studentCode.includes(searchVal) ||
                  studentRoom.includes(searchVal) ||
@@ -8628,7 +8639,9 @@ export async function renderPrayerAdmin(teacher, options = {}) {
         const operator = rec.scanned_by || rec.teachers?.full_name || 'บันทึกมือ (เดิม)'
         const methodBadge = rec.input_method === 'manual'
           ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-50 text-slate-700 border border-slate-200">กรอกรหัส</span>`
-          : ''
+          : rec.input_method === 'face'
+            ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">สแกนใบหน้า</span>`
+            : ''
         const sameRoomBadge = rec.same_room_flag
           ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">ห้องเดียวกัน</span>`
           : ''
@@ -9726,14 +9739,19 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='history') _showHistory();
     else if (tab==='equipment') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./prayer-equipment.js?v=10.22.1188').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
+      import('./prayer-equipment.js?v=10.22.1189').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าติดตามอุปกรณ์ไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1188').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1189').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
+    }
+    else if (tab==='face-enrollment') {
+      document.getElementById('pr-tab-actions').innerHTML = ''
+      import('./prayer-face-enrollment.js?v=10.22.1189').then(({ renderPrayerFaceEnrollment }) => renderPrayerFaceEnrollment(document.getElementById('pr-tab-content')))
+        .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าลงทะเบียนใบหน้าไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else _showConfig()
   }
@@ -9743,6 +9761,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
   document.getElementById('pr-tab-scanners').addEventListener('click', ()=>_switchTab('scanners'))
   document.getElementById('pr-tab-config').addEventListener('click', ()=>_switchTab('config'))
   document.getElementById('pr-tab-asr')?.addEventListener('click', ()=>_switchTab('asr-prayer'))
+  document.getElementById('pr-tab-face-enrollment')?.addEventListener('click', ()=>_switchTab('face-enrollment'))
   if (isAllowedScanner) {
     document.getElementById('pr-tab-scanner-cam')?.addEventListener('click', async () => {
       const { renderStudentPrayerScanner } = await import('./student-views.js')
@@ -9750,7 +9769,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     })
   }
   const requestedTab = councilPrayerAccess ? 'scanners' : initialTab
-  _switchTab(['scores', 'history', 'equipment', 'scanners', 'config', 'scanner-cam', 'asr-prayer'].includes(requestedTab) ? requestedTab : 'scores')
+  _switchTab(['scores', 'history', 'equipment', 'scanners', 'config', 'scanner-cam', 'asr-prayer', 'face-enrollment'].includes(requestedTab) ? requestedTab : 'scores')
 }
 
 function _openReadingModal(col, year, sem, onSave) {

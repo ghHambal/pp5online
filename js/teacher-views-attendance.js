@@ -3855,7 +3855,9 @@ export async function renderPrayerRoomMonitor(teacher, homeroomRooms = [], prefe
         : `<span class="inline-flex px-2.5 py-1 rounded-full bg-gray-50 text-gray-400 font-bold border border-gray-100">ยังไม่สแกน</span>`
       const methodBadge = rec?.input_method === 'manual'
         ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full bg-slate-50 text-slate-600 border border-slate-200 text-[10px] font-bold">กรอกรหัส</span>`
-        : ''
+        : rec?.input_method === 'face'
+          ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">สแกนใบหน้า</span>`
+          : ''
       const sameRoomBadge = rec?.same_room_flag
         ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">ห้องเดียวกัน</span>`
         : ''

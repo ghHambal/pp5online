@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1188'
+import { APP_VERSION } from './version.js?v=10.22.1189'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1189': [
+    'เพิ่มลงทะเบียนและสแกนใบหน้าในหน้าละหมาดดุฮรีและอัศรี โดยแอดมินมอบสิทธิ์ครูที่ปรึกษาได้ และผู้สแกนยืนยันชื่อก่อนบันทึก',
+    'อัปเดตแพ็กเกจที่มีช่องโหว่ระดับ High ใน dependency ฝั่งใช้งานจริง',
+  ],
   '10.22.1188': [
     'ปรับแถวเช็คชื่อเวรรายวันสภาให้แสดงสมาชิกหนึ่งแถว พร้อมปุ่มสถานะย่อและช่องหมายเหตุท้ายแถว',
   ],

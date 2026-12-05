@@ -370,7 +370,7 @@ function displayStudentCheckIn(student, record) {
 
   // Update details
   studentName.textContent = student.full_name
-  const methodLabel = record.input_method === 'manual' ? ' · กรอกรหัส' : ''
+  const methodLabel = record.input_method === 'manual' ? ' · กรอกรหัส' : record.input_method === 'face' ? ' · สแกนใบหน้า' : ''
   const sameRoomLabel = record.same_room_flag ? ' · ห้องเดียวกัน' : ''
   studentCodeRoom.textContent = `รหัส ${student.student_code} · ห้อง ${student.main_room || '—'}${methodLabel}${sameRoomLabel}`
 
@@ -507,7 +507,9 @@ function renderRecentList() {
         const locationBadgeColor = getLocationBadgeClass(rec.location)
         const methodBadge = rec.input_method === 'manual'
           ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-50 text-slate-700 border border-slate-200">กรอกรหัส</span>`
-          : ''
+          : rec.input_method === 'face'
+            ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">สแกนใบหน้า</span>`
+            : ''
         const sameRoomBadge = rec.same_room_flag
           ? `<span class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">ห้องเดียวกัน</span>`
           : ''

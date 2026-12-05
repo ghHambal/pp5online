@@ -1,0 +1,189 @@
+import { supabase } from './supabase.js'
+import { showToast } from './ui.js'
+import { getPrayerFaceEmbedding, getPrayerFaceModel, averagePrayerFaceEmbeddings, PRAYER_FACE_MODEL_VERSION, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
+const rpc = async (name, args = {}) => {
+  const { data, error } = await supabase.rpc(name, args)
+  if (error) throw error
+  return data
+}
+const toast = (message, type = 'info') => showToast(message, type)
+
+export async function renderPrayerFaceEnrollment(root) {
+  if (!root) return
+  let access = null
+  let adminData = null
+  let selectedStudent = null
+  let stream = null
+  let model = null
+  let samples = []
+  let sampleIndex = 0
+
+  const releaseCamera = () => {
+    const video = root.querySelector('#prayer-face-video')
+    stopPrayerFaceCamera(video, stream)
+    stream = null
+    samples = []
+    sampleIndex = 0
+  }
+
+  const closeCapture = () => {
+    releaseCamera()
+    selectedStudent = null
+    const capture = root.querySelector('#prayer-face-capture')
+    if (capture) capture.innerHTML = ''
+    root.querySelector('#prayer-face-search')?.focus()
+  }
+
+  const render = () => {
+    root.innerHTML = `<div class="space-y-4">
+      <section class="rounded-2xl border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-950">
+        <h2 class="font-extrabold">ลงทะเบียนใบหน้าเพื่อสแกนละหมาด</h2>
+        <p class="mt-1 text-xs leading-relaxed">ใช้ข้อมูลนักเรียนเดิมใน PP5 · เก็บเฉพาะแม่แบบตัวเลข ไม่เก็บภาพจากกล้อง · แม่แบบเดียวใช้ได้ทั้งดุฮรีและอัศรี</p>
+      </section>
+      ${access?.is_admin ? `<section class="rounded-2xl border border-gray-200 bg-white p-4">
+        <h3 class="font-bold text-gray-800">มอบสิทธิ์ครูที่ปรึกษา</h3>
+        <p class="mt-1 text-xs text-gray-500">ครูจะลงทะเบียนได้เฉพาะห้องที่แอดมินมอบหมาย และผูกแม่แบบกับนักเรียนกลางใน PP5</p>
+        <div class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <select id="prayer-face-teacher" class="min-h-11 rounded-xl border border-gray-200 px-3 text-sm"><option value="">เลือกครูที่ปรึกษา</option>${(adminData?.teachers ?? []).map(t=>`<option value="${esc(t.profile_id)}">${esc(t.full_name)} · ${esc(t.teacher_code)}</option>`).join('')}</select>
+          <select id="prayer-face-room" class="min-h-11 rounded-xl border border-gray-200 px-3 text-sm" disabled><option value="">เลือกห้องที่ปรึกษา</option></select>
+          <button id="prayer-face-grant" type="button" class="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white disabled:opacity-50" disabled>มอบสิทธิ์</button>
+        </div>
+        <div class="mt-3 space-y-2">${(adminData?.grants ?? []).map(g=>`<div class="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2 text-sm"><span><b>${esc(g.teacher_name)}</b><span class="ml-2 text-xs text-gray-500">${esc(g.teacher_code)} · ห้อง ${esc(g.main_room)}</span></span><button type="button" data-revoke-face-access="${esc(g.profile_id)}" data-room="${esc(g.main_room)}" class="shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700">ถอนสิทธิ์</button></div>`).join('') || '<p class="text-xs text-gray-400">ยังไม่มีครูที่ได้รับสิทธิ์</p>'}</div>
+      </section>` : ''}
+      <section class="rounded-2xl border border-gray-200 bg-white p-4">
+        <label for="prayer-face-search" class="text-sm font-bold text-gray-800">ค้นหานักเรียนจากรายชื่อ PP5</label>
+        <div class="mt-2 flex gap-2"><input id="prayer-face-search" type="search" autocomplete="off" placeholder="พิมพ์ชื่อหรือรหัสนักเรียนอย่างน้อย 2 ตัว" class="min-h-11 min-w-0 flex-1 rounded-xl border border-gray-200 px-3 text-sm"><button id="prayer-face-search-btn" class="min-h-11 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white">ค้นหา</button></div>
+        <div id="prayer-face-students" class="mt-3 space-y-2"></div>
+        <div id="prayer-face-capture" class="mt-4"></div>
+      </section>
+    </div>`
+    bind()
+  }
+
+  const bind = () => {
+    const teacherSelect = root.querySelector('#prayer-face-teacher')
+    const roomSelect = root.querySelector('#prayer-face-room')
+    const grantButton = root.querySelector('#prayer-face-grant')
+    teacherSelect?.addEventListener('change', () => {
+      const teacher = adminData?.teachers?.find(t => t.profile_id === teacherSelect.value)
+      roomSelect.innerHTML = `<option value="">เลือกห้องที่ปรึกษา</option>${(teacher?.rooms ?? []).map(room=>`<option value="${esc(room)}">${esc(room)}</option>`).join('')}`
+      roomSelect.disabled = !(teacher?.rooms?.length)
+      grantButton.disabled = !teacher?.rooms?.length
+    })
+    grantButton?.addEventListener('click', async () => {
+      grantButton.disabled = true
+      try {
+        await rpc('prayer_face_set_enrollment_access', { p_profile_id: teacherSelect.value, p_main_room: roomSelect.value, p_enabled: true })
+        toast('มอบสิทธิ์ลงทะเบียนใบหน้าแล้ว', 'success')
+        access = await rpc('prayer_face_my_enrollment_access')
+        adminData = await rpc('prayer_face_enrollment_admin_data')
+        render()
+      } catch (error) { toast(error.message || 'มอบสิทธิ์ไม่สำเร็จ', 'error'); grantButton.disabled = false }
+    })
+    root.querySelectorAll('[data-revoke-face-access]').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true
+      try {
+        await rpc('prayer_face_set_enrollment_access', { p_profile_id: button.dataset.revokeFaceAccess, p_main_room: button.dataset.room, p_enabled: false })
+        access = await rpc('prayer_face_my_enrollment_access')
+        adminData = await rpc('prayer_face_enrollment_admin_data')
+        render()
+      } catch (error) { toast(error.message || 'ถอนสิทธิ์ไม่สำเร็จ', 'error'); button.disabled = false }
+    }))
+    const search = async () => {
+      const list = root.querySelector('#prayer-face-students')
+      list.innerHTML = '<p class="py-4 text-center text-sm text-gray-400">กำลังค้นหา…</p>'
+      try {
+        const students = await rpc('prayer_face_enrollment_students', { p_query: root.querySelector('#prayer-face-search').value })
+        list.innerHTML = students.length ? students.map(s=>`<button type="button" data-student="${s.id}" class="flex w-full items-center gap-3 rounded-xl border border-gray-100 p-3 text-left hover:border-emerald-300 hover:bg-emerald-50">
+          ${s.image_url ? `<img src="${esc(s.image_url)}" alt="" class="h-12 w-10 rounded-lg object-cover">` : '<span class="grid h-12 w-10 place-items-center rounded-lg bg-gray-100">👤</span>'}
+          <span class="min-w-0 flex-1"><b class="block truncate text-sm text-gray-800">${esc(s.full_name)}</b><span class="text-xs text-gray-500">${esc(s.student_code)} · ${esc(s.main_room || '—')}</span></span>
+          <span class="rounded-full px-2 py-1 text-[11px] font-bold ${s.has_template ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}">${s.has_template ? 'ลงทะเบียนแล้ว' : 'ยังไม่มีแม่แบบ'}</span>
+        </button>`).join('') : '<p class="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">ไม่พบนักเรียนในห้องที่คุณได้รับสิทธิ์</p>'
+        list.querySelectorAll('[data-student]').forEach(button => button.addEventListener('click', () => {
+          selectedStudent = students.find(s => Number(s.id) === Number(button.dataset.student))
+          showCapture()
+        }))
+      } catch (error) { list.innerHTML = `<p class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">ค้นหาไม่สำเร็จ: ${esc(error.message)}</p>` }
+    }
+    root.querySelector('#prayer-face-search-btn')?.addEventListener('click', search)
+    root.querySelector('#prayer-face-search')?.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); search() } })
+  }
+
+  const showCapture = () => {
+    releaseCamera()
+    const target = root.querySelector('#prayer-face-capture')
+    target.innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+      <div class="flex items-start justify-between gap-3"><div><h3 class="font-extrabold text-gray-900">ลงทะเบียน · ${esc(selectedStudent.full_name)}</h3><p class="mt-1 text-xs text-gray-600">${esc(selectedStudent.student_code)} · ห้อง ${esc(selectedStudent.main_room || selectedStudent.religion_room || '—')}</p></div><button type="button" id="prayer-face-cancel" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold">ยกเลิก</button></div>
+      ${selectedStudent.has_template ? '<p class="mt-3 rounded-xl bg-amber-100 p-3 text-xs font-semibold text-amber-900">นักเรียนคนนี้มีแม่แบบแล้ว การบันทึกใหม่จะแทนที่แม่แบบเดิม</p>' : ''}
+      <div id="prayer-face-camera-box" class="mt-3 hidden overflow-hidden rounded-2xl bg-slate-950"><video id="prayer-face-video" autoplay playsinline muted class="aspect-video w-full object-cover"></video></div>
+      <p id="prayer-face-status" class="mt-3 text-sm text-gray-700">ถ่ายตัวอย่าง 3 มุม: หน้าตรง, หันซ้ายเล็กน้อย, หันขวาเล็กน้อย ระบบจะสร้างแม่แบบในเครื่องและไม่เก็บภาพ</p>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="button" id="prayer-face-start" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white">เปิดกล้อง</button><button type="button" id="prayer-face-sample" class="hidden rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white">ถ่ายตัวอย่าง 1/3 · หน้าตรง</button></div>
+      <label class="mt-4 flex items-start gap-2 rounded-xl border border-white bg-white p-3 text-xs leading-relaxed text-gray-700"><input type="checkbox" id="prayer-face-confirmed" class="mt-0.5"><span>ยืนยันว่าได้รับอนุญาตและได้แจ้งวัตถุประสงค์การใช้แม่แบบใบหน้าเพื่อสแกนการเข้าร่วมละหมาดแล้ว</span></label>
+      <button type="button" id="prayer-face-save" class="mt-3 hidden w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-50" disabled>บันทึกแม่แบบใบหน้า</button>
+    </div>`
+    target.querySelector('#prayer-face-cancel').addEventListener('click', closeCapture)
+    target.querySelector('#prayer-face-start').addEventListener('click', async event => {
+      const button = event.currentTarget
+      button.disabled = true; button.textContent = 'กำลังเตรียมโมเดล…'
+      try {
+        model = await getPrayerFaceModel()
+        const video = target.querySelector('#prayer-face-video')
+        target.querySelector('#prayer-face-camera-box').classList.remove('hidden')
+        stream = await startPrayerFaceCamera(video)
+        button.classList.add('hidden')
+        target.querySelector('#prayer-face-sample').classList.remove('hidden')
+        target.querySelector('#prayer-face-status').textContent = 'กล้องพร้อมแล้ว · จัดใบหน้าให้อยู่กลางภาพและถ่ายตามมุมที่แสดง'
+      } catch (error) { toast(error.message || 'เปิดกล้องไม่สำเร็จ', 'error'); button.disabled = false; button.textContent = 'ลองเปิดกล้องอีกครั้ง' }
+    })
+    target.querySelector('#prayer-face-sample').addEventListener('click', async event => {
+      const button = event.currentTarget
+      button.disabled = true
+      const status = target.querySelector('#prayer-face-status')
+      status.textContent = 'กำลังอ่านภาพในเครื่อง…'
+      try {
+        const result = await getPrayerFaceEmbedding(model, target.querySelector('#prayer-face-video'))
+        samples[sampleIndex] = result.embedding
+        sampleIndex += 1
+        if (sampleIndex >= 3) {
+          button.classList.add('hidden')
+          target.querySelector('#prayer-face-save').classList.remove('hidden')
+          status.textContent = 'ได้ตัวอย่างครบ 3 มุมแล้ว ตรวจ checkbox เพื่อยืนยันก่อนบันทึก'
+        } else {
+          const angle = ['หน้าตรง', 'หันซ้ายเล็กน้อย', 'หันขวาเล็กน้อย'][sampleIndex]
+          button.textContent = `ถ่ายตัวอย่าง ${sampleIndex + 1}/3 · ${angle}`
+          status.textContent = `เก็บตัวอย่างแล้ว ${sampleIndex}/3 · ปรับมุมหน้า ${angle}`
+          button.disabled = false
+        }
+      } catch (error) { status.textContent = error.message || 'อ่านใบหน้าไม่สำเร็จ'; button.disabled = false }
+    })
+    const confirm = target.querySelector('#prayer-face-confirmed')
+    const save = target.querySelector('#prayer-face-save')
+    confirm.addEventListener('change', () => { save.disabled = !confirm.checked })
+    save.addEventListener('click', async () => {
+      if (selectedStudent.has_template && !window.confirm(`แทนที่แม่แบบใบหน้าของ ${selectedStudent.full_name} ใช่หรือไม่?`)) return
+      save.disabled = true; save.textContent = 'กำลังบันทึกแม่แบบ…'
+      try {
+        const embedding = averagePrayerFaceEmbeddings(samples)
+        await rpc('prayer_face_save_template', {
+          p_student_id: Number(selectedStudent.id), p_embedding: embedding,
+          p_model_version: PRAYER_FACE_MODEL_VERSION, p_enrollment_confirmed: confirm.checked,
+        })
+        releaseCamera()
+        toast('ลงทะเบียนใบหน้าแล้ว ใช้ได้ทั้งดุฮรีและอัศรี', 'success')
+        closeCapture()
+        root.querySelector('#prayer-face-search-btn')?.click()
+      } catch (error) { toast(error.message || 'บันทึกไม่สำเร็จ', 'error'); save.disabled = false; save.textContent = 'ลองบันทึกอีกครั้ง' }
+    })
+  }
+
+  try {
+    access = await rpc('prayer_face_my_enrollment_access')
+    if (!access?.is_admin && !(access?.rooms?.length)) throw new Error('บัญชีนี้ยังไม่ได้รับสิทธิ์ลงทะเบียนใบหน้า')
+    if (access.is_admin) adminData = await rpc('prayer_face_enrollment_admin_data')
+    render()
+  } catch (error) {
+    root.innerHTML = `<div class="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center"><p class="font-bold text-amber-900">ยังเปิดหน้าลงทะเบียนใบหน้าไม่ได้</p><p class="mt-2 text-sm text-amber-800">${esc(error.message)}</p><p class="mt-2 text-xs text-amber-700">ต้องสร้างตารางและ RPC จาก migration ก่อน แล้วแอดมินมอบสิทธิ์ครูที่ปรึกษา</p></div>`
+  }
+}

@@ -30,12 +30,13 @@ import { _readingGrade, applyReadingGradesFromConfig, _currentWeek, _dateInputVa
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1188'
+import { APP_VERSION } from './version.js?v=10.22.1189'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
 import { openMyCertificatesModal } from './student-certificates-modal.js'
 import { startPrayerCamera } from './prayer-camera.js?v=10.22.1127'
+import { getPrayerFaceEmbedding, getPrayerFaceModel, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 import { academicTermKey, collectAcademicTerms, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { renderRegradeMenuCta, startRegradeMenuCountdowns } from './regrade-menu-window.js'
 
@@ -4300,7 +4301,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1188')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1189')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -4398,6 +4399,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   // Setup active scanner cleanups
   if (window._activePrayerScannerState) {
     try {
+      if (window._activePrayerScannerState.faceStop) window._activePrayerScannerState.faceStop()
       if (window._activePrayerScannerState.html5Qrcode) {
         window._activePrayerScannerState.html5Qrcode.stop().catch(() => {})
       }
@@ -4411,7 +4413,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     html5Qrcode: null,
     focusInterval: null,
     syncInterval: null,
-    countdownInterval: null
+    countdownInterval: null,
+    faceStop: null
   }
 
   // Setup memory of synced IDs for today and prefill from device history
@@ -4434,6 +4437,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   let isSyncing = false
   let scannerSystemsStarted = false
   let scanWindowExpired = false
+  let prayerFaceStream = null, prayerFaceTimer = null, prayerFaceModel = null, prayerFaceBusy = false, prayerFacePending = null, prayerFaceStableId = null, prayerFaceStableCount = 0
   let scannerResultColumns = localStorage.getItem('prayer_scan_result_columns') === 'one' ? 'one' : 'two'
   const scannerAmanahPosterUrl = `${import.meta.env.BASE_URL || '/'}prayer-scanner-amanah.png`
 
@@ -4630,6 +4634,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       <!-- Scanners Area -->
       <div id="scanner-view-camera" class="relative overflow-hidden bg-slate-950 rounded-3xl w-full max-w-sm mx-auto aspect-square border border-slate-800 shadow-inner flex flex-col items-center justify-center p-0 mb-4 ${inputMode === 'camera' ? '' : 'hidden'}">
         <div id="camera-reader" class="w-full h-full rounded-2xl overflow-hidden"></div>
+        <video id="prayer-face-video" autoplay playsinline muted class="absolute inset-0 hidden h-full w-full object-cover"></video>
+        <div id="prayer-face-match-result" class="absolute inset-x-3 bottom-3 z-20 hidden rounded-xl bg-white/95 p-3 shadow-lg"></div>
         
         <!-- Custom Square Viewfinder Overlay -->
         <div class="absolute inset-0 pointer-events-none z-10 flex items-center justify-center overflow-hidden">
@@ -4646,6 +4652,11 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             <div class="w-full h-[2.5px] bg-emerald-400 opacity-90 absolute top-0 shadow-[0_0_8px_rgba(52,211,153,0.85)] animate-laser-move"></div>
           </div>
         </div>
+      </div>
+
+      <div id="prayer-face-camera-controls" class="mx-auto mb-4 flex w-full max-w-sm gap-2 ${inputMode === 'camera' ? '' : 'hidden'}">
+        <button type="button" id="prayer-face-start" class="min-h-11 flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-bold text-white">สแกนด้วยใบหน้า</button>
+        <button type="button" id="prayer-face-stop" class="hidden min-h-11 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700">กลับไปสแกน QR</button>
       </div>
 
       <style>
@@ -4744,6 +4755,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     document.getElementById('opt-input-gun').addEventListener('click', () => {
       setInputMode('gun')
     })
+    document.getElementById('prayer-face-start')?.addEventListener('click', startPrayerFaceMode)
+    document.getElementById('prayer-face-stop')?.addEventListener('click', () => stopPrayerFaceMode())
 
     // Option: Device mode
     document.getElementById('opt-device-single').addEventListener('click', () => {
@@ -4886,6 +4899,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
 
   function setInputMode(mode) {
     if (mode === inputMode) return
+    stopPrayerFaceMode({ restartQR: false })
     inputMode = mode
     localStorage.setItem('prayer_scan_input_mode', mode)
     
@@ -4904,6 +4918,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     // Update Option active classes
     document.getElementById('opt-input-camera').className = `flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mode === 'camera' ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-500'}`
     document.getElementById('opt-input-gun').className = `flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${mode === 'gun' ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-500'}`
+    document.getElementById('prayer-face-camera-controls')?.classList.toggle('hidden', mode !== 'camera')
   }
 
   function setDeviceMode(mode) {
@@ -4993,6 +5008,80 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     }
   }
 
+  function showPrayerFaceMatch(match) {
+    const result = document.getElementById('prayer-face-match-result')
+    if (!result) return
+    result.classList.remove('hidden')
+    if (!match) {
+      prayerFacePending = null
+      result.innerHTML = '<p class="text-center text-xs font-semibold text-slate-700">ยังไม่พบใบหน้าที่ตรง · ให้หันหน้าตรงและเข้าใกล้กล้อง</p>'
+      return
+    }
+    prayerFacePending = match
+    result.innerHTML = `<div class="flex items-center gap-3"><img src="${_htmlEsc(match.student.image_url || '')}" alt="" class="h-12 w-10 rounded-lg object-cover ${match.student.image_url ? '' : 'hidden'}"><div class="min-w-0 flex-1"><b class="block truncate text-sm text-slate-900">${_htmlEsc(match.student.full_name)}</b><span class="text-xs text-slate-600">${_htmlEsc(match.student.student_code)} · ${_htmlEsc(match.student.main_room || '—')} · ${Math.round(match.similarity * 100)}%</span></div></div><button type="button" data-prayer-face-confirm class="mt-2 min-h-10 w-full rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white">ยืนยันบันทึกการสแกน</button><p class="mt-1 text-center text-[10px] text-slate-600">ตรวจสอบตัวนักเรียนต่อหน้า ก่อนยืนยัน</p>`
+    result.querySelector('[data-prayer-face-confirm]')?.addEventListener('click', async event => {
+      const button = event.currentTarget
+      button.disabled = true
+      button.textContent = 'กำลังบันทึก…'
+      await processCheckIn(match.student.student_code, { inputMethod: 'face' })
+      showPrayerFaceMatch(null)
+    })
+  }
+
+  async function startPrayerFaceMode() {
+    if (scanWindowExpired || inputMode !== 'camera') return
+    const start = document.getElementById('prayer-face-start')
+    const stop = document.getElementById('prayer-face-stop')
+    if (start) { start.disabled = true; start.textContent = 'กำลังเตรียมโมเดล…' }
+    try {
+      stopCamera()
+      prayerFaceModel = await getPrayerFaceModel()
+      const video = document.getElementById('prayer-face-video')
+      video?.classList.remove('hidden')
+      prayerFaceStream = await startPrayerFaceCamera(video)
+      window._activePrayerScannerState.faceStop = () => stopPrayerFaceMode({ restartQR: false })
+      if (start) start.classList.add('hidden')
+      stop?.classList.remove('hidden')
+      prayerFaceTimer = setInterval(async () => {
+        if (prayerFaceBusy || !prayerFaceStream || video.readyState < 2) return
+        prayerFaceBusy = true
+        try {
+          const detected = await getPrayerFaceEmbedding(prayerFaceModel, video)
+          const { data, error } = await supabase.rpc('prayer_face_match_candidate', { p_embedding: detected.embedding, p_prayer_period: 'dhuhr' })
+          if (error) throw error
+          const match = data?.matched ? data : null
+          if (!match) { prayerFaceStableId = null; prayerFaceStableCount = 0; if (!prayerFacePending) showPrayerFaceMatch(null); return }
+          const id = Number(match.student.id)
+          prayerFaceStableCount = prayerFaceStableId === id ? prayerFaceStableCount + 1 : 1
+          prayerFaceStableId = id
+          if (prayerFaceStableCount >= 2 && !prayerFacePending) showPrayerFaceMatch(match)
+        } catch { if (!prayerFacePending) showPrayerFaceMatch(null) }
+        finally { prayerFaceBusy = false }
+      }, 1400)
+      showToast('เปิดกล้องสแกนใบหน้าแล้ว', 'success')
+    } catch (error) {
+      stopPrayerFaceMode({ restartQR: true })
+      if (start) { start.classList.remove('hidden'); start.disabled = false; start.textContent = 'ลองเปิดกล้องสแกนใบหน้าอีกครั้ง' }
+      showToast(error.message || 'เปิดกล้องสแกนใบหน้าไม่สำเร็จ', 'error')
+    }
+  }
+
+  function stopPrayerFaceMode({ restartQR = true } = {}) {
+    if (prayerFaceTimer) clearInterval(prayerFaceTimer)
+    prayerFaceTimer = null
+    stopPrayerFaceCamera(document.getElementById('prayer-face-video'), prayerFaceStream)
+    prayerFaceStream = null
+    prayerFacePending = null
+    prayerFaceStableId = null
+    prayerFaceStableCount = 0
+    document.getElementById('prayer-face-match-result')?.classList.add('hidden')
+    document.getElementById('prayer-face-start')?.classList.remove('hidden')
+    const start = document.getElementById('prayer-face-start')
+    if (start) { start.disabled = false; start.textContent = 'สแกนด้วยใบหน้า' }
+    document.getElementById('prayer-face-stop')?.classList.add('hidden')
+    if (restartQR && inputMode === 'camera' && !scanWindowExpired) startCamera()
+  }
+
   // ─── Scanner Gun Wedge Handler ─────────────────────────────────────────────
   function startScannerGun() {
     if (scanWindowExpired) return
@@ -5078,7 +5167,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   async function processCheckIn(studentRawCode, options = {}) {
     console.log('[Scanner] Raw scanned text:', studentRawCode)
     if (!studentRawCode) return
-    const inputMethod = options.inputMethod === 'manual' ? 'manual' : 'qr'
+    const inputMethod = ['manual', 'face'].includes(options.inputMethod) ? options.inputMethod : 'qr'
 
     if (scanWindowExpired) return
     if (!isOperatorTeacher && !_isPrayerTimeWindow(systemConfig, hasExtendedScanWindow)) {
@@ -5278,7 +5367,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     // Feedbacks
     playBeep('success', student.gender)
     triggerScreenFlash()
-    const methodLabel = inputMethod === 'manual' ? ' (กรอกรหัส)' : ''
+    const methodLabel = inputMethod === 'manual' ? ' (กรอกรหัส)' : inputMethod === 'face' ? ' (สแกนใบหน้า)' : ''
     showScanFeedback(student, studentCode, `บันทึกสำเร็จลงเครื่องแล้ว${methodLabel}${statusWarning}`, true, finalStatus)
     
     updateQueueUI()
@@ -5570,7 +5659,9 @@ export async function renderStudentPrayerScanner(student, options = {}) {
           const isUsor = r.status === 'usor'
           const methodBadgeHTML = r.input_method === 'manual'
             ? `<span class="flex-shrink-0 px-2 py-0.5 rounded-full bg-slate-50 text-slate-700 text-[10px] font-bold border border-slate-200">กรอกรหัส</span>`
-            : ''
+            : r.input_method === 'face'
+              ? `<span class="flex-shrink-0 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold border border-indigo-200">สแกนใบหน้า</span>`
+              : ''
           const sameRoomBadgeHTML = r.same_room_flag
             ? `<span class="flex-shrink-0 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-100">ห้องเดียวกัน</span>`
             : ''
