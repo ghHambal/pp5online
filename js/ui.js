@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1203'
+import { APP_VERSION } from './version.js?v=10.22.1204'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1204': [
+    'เปิดหน้าโปรไฟล์นักเรียนได้ทันที โดยอ่านธีมและรูปจากแคชในเครื่องก่อน ลดการเรียกข้อมูลซ้ำ และเติมข้อมูลเสริมภายหลัง',
+    'แคชรูปโปรไฟล์ส่วนตัวใน IndexedDB และแคชสีทีมไว้ในเบราว์เซอร์ โดยแยกข้อมูลตามบัญชีนักเรียน',
+  ],
   '10.22.1203': [
     'แก้การเปิดโปรไฟล์นักเรียนให้แสดงหน้าโหลดทันที และไม่ติดค้างรอข้อมูลเสริมที่ตอบช้า',
   ],

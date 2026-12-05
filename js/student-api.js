@@ -6,6 +6,84 @@ import { getClassSessionDOWs, getSystemConfig } from './api.js'
 import { isGradeColumn, effectiveScore, scoreForGrade } from './score-display.js'
 
 // ─── Student Profile ──────────────────────────────────────────────────────────
+const STUDENT_PROFILE_CACHE_PREFIX = 'pp5-student-profile-preferences-v1:'
+const STUDENT_AVATAR_DB = 'pp5-student-profile-cache'
+let _studentAvatarDbPromise
+
+function _profileCacheKey(profileId) {
+  return `${STUDENT_PROFILE_CACHE_PREFIX}${profileId}`
+}
+
+export function getCachedMyStudentProfilePreferences(profileId) {
+  if (!profileId) return null
+  try {
+    const cached = JSON.parse(localStorage.getItem(_profileCacheKey(profileId)) || 'null')
+    return cached?.preferences ? cached.preferences : null
+  } catch { return null }
+}
+
+export function isMyStudentProfilePreferencesCacheFresh(profileId, maxAgeMs = 6 * 60 * 60 * 1000) {
+  if (!profileId) return false
+  try {
+    const cached = JSON.parse(localStorage.getItem(_profileCacheKey(profileId)) || 'null')
+    return Boolean(cached?.preferences && Number.isFinite(cached.savedAt) && Date.now() - cached.savedAt < maxAgeMs)
+  } catch { return false }
+}
+
+function _cacheMyStudentProfilePreferences(profileId, preferences) {
+  if (!profileId || !preferences) return
+  try {
+    localStorage.setItem(_profileCacheKey(profileId), JSON.stringify({ preferences, savedAt: Date.now() }))
+  } catch { /* Private mode or a full local store: fall back to the server. */ }
+}
+
+function _openStudentAvatarDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
+  if (!_studentAvatarDbPromise) {
+    _studentAvatarDbPromise = new Promise(resolve => {
+      try {
+        const request = indexedDB.open(STUDENT_AVATAR_DB, 1)
+        request.onupgradeneeded = () => {
+          const db = request.result
+          if (!db.objectStoreNames.contains('avatars')) db.createObjectStore('avatars', { keyPath: 'profileId' })
+        }
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = request.onblocked = () => resolve(null)
+      } catch { resolve(null) }
+    })
+  }
+  return _studentAvatarDbPromise
+}
+
+export async function getCachedMyStudentProfileImage(profileId, expectedPath) {
+  if (!profileId || !expectedPath) return null
+  const db = await _openStudentAvatarDb()
+  if (!db) return null
+  return new Promise(resolve => {
+    try {
+      const request = db.transaction('avatars', 'readonly').objectStore('avatars').get(profileId)
+      request.onsuccess = () => {
+        const cached = request.result
+        resolve(cached?.path === expectedPath && cached.blob instanceof Blob ? URL.createObjectURL(cached.blob) : null)
+      }
+      request.onerror = () => resolve(null)
+    } catch { resolve(null) }
+  })
+}
+
+export async function cacheMyStudentProfileImage(profileId, path, blob) {
+  if (!profileId || !path || !(blob instanceof Blob)) return
+  const db = await _openStudentAvatarDb()
+  if (!db) return
+  await new Promise(resolve => {
+    try {
+      const transaction = db.transaction('avatars', 'readwrite')
+      transaction.objectStore('avatars').put({ profileId, path, blob, savedAt: Date.now() })
+      transaction.oncomplete = transaction.onerror = transaction.onabort = () => resolve()
+    } catch { resolve() }
+  })
+}
+
 export async function getMyStudentProfile() {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) return null
@@ -27,12 +105,14 @@ export async function getMyStudentProfilePreferences() {
     .eq('profile_id', session.user.id)
     .maybeSingle()
   if (error) throw error
-  if (!data?.profile_image_path) return { ...data, profile_image_url: null }
+  const preferences = { profile_image_path: data?.profile_image_path ?? null, theme_color: data?.theme_color ?? 'mint' }
+  _cacheMyStudentProfilePreferences(session.user.id, preferences)
+  if (!data?.profile_image_path) return { ...preferences, profile_image_url: null }
   const { data: signed, error: urlError } = await supabase.storage
     .from('student-profile-avatars')
     .createSignedUrl(data.profile_image_path, 3600)
   if (urlError) throw urlError
-  return { ...data, profile_image_url: signed.signedUrl }
+  return { ...preferences, profile_image_url: signed.signedUrl }
 }
 
 export async function saveMyStudentProfilePreferences({ themeColor, profileImagePath } = {}) {
@@ -54,6 +134,10 @@ export async function saveMyStudentProfilePreferences({ themeColor, profileImage
     .from('student_profile_preferences')
     .upsert(values, { onConflict: 'profile_id' })
   if (error) throw error
+  _cacheMyStudentProfilePreferences(session.user.id, {
+    profile_image_path: values.profile_image_path,
+    theme_color: values.theme_color,
+  })
 }
 
 export async function uploadMyStudentProfileImage(file) {
@@ -347,13 +431,22 @@ export async function getMyPrayerRecords(studentId, academicYear = null, semeste
 // ─── House Color ──────────────────────────────────────────────────────────────
 export async function getHouseColorHex(colorName) {
   if (!colorName) return null
+  const cacheKey = `pp5-student-house-color-v1:${colorName}`
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null')
+    if (cached?.hex && Date.now() - cached.savedAt < 24 * 60 * 60 * 1000) return cached.hex
+  } catch { /* Ignore unavailable local storage. */ }
   const { data } = await supabase
     .from('house_groups')
     .select('color_hex, gender')
     .eq('name', colorName)
     .limit(1)
     .maybeSingle()
-  return data?.color_hex ?? null
+  const hex = data?.color_hex ?? null
+  if (hex) {
+    try { localStorage.setItem(cacheKey, JSON.stringify({ hex, savedAt: Date.now() })) } catch { /* Cache is optional. */ }
+  }
+  return hex
 }
 
 // ─── Daily Schedule (for overview routine widget) ─────────────────────────────
