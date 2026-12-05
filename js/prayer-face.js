@@ -63,21 +63,22 @@ export async function getPrayerFaceEmbedding(human, source, { requireLiveness = 
   if (detected.length > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
   const face = detected[0]
   if (!face) throw new Error('กล้องยังจับใบหน้าไม่ได้ ลองจัดหน้าให้อยู่ในเส้นประและเพิ่มแสง')
-  if (!(Number(face.confidence) >= MIN_FACE_CONFIDENCE)) throw new Error('จับใบหน้าได้แต่ภาพยังไม่ชัดพอ ลองหันหน้าตรงและถือกล้องให้นิ่ง')
+  const confidence = Number(face.score)
+  if (!(confidence >= MIN_FACE_CONFIDENCE)) throw new Error('จับใบหน้าได้แต่ภาพยังไม่ชัดพอ ลองหันหน้าตรงและถือกล้องให้นิ่ง')
   if (!Array.isArray(face.embedding) || face.embedding.length < 64) throw new Error('อ่านรายละเอียดใบหน้าไม่สำเร็จ ลองถ่ายอีกครั้ง')
   if (requireLiveness && (!(Number(face.real) >= MIN_FACE_CONFIDENCE) || !(Number(face.live) >= MIN_FACE_CONFIDENCE))) {
     throw new Error('ระบบยังยืนยันใบหน้าจริงไม่ได้ กรุณามองกล้องและลองถ่ายอีกครั้ง')
   }
-  return { embedding: face.embedding.map(Number), box: face.box, confidence: Number(face.confidence) }
+  return { embedding: face.embedding.map(Number), box: face.box, confidence }
 }
 
 export async function getPrayerFaceEmbeddings(human, source) {
   const result = await human.detect(source)
   const faces = (result.face ?? []).filter(face =>
-    Array.isArray(face.embedding) && face.embedding.length >= 64 && Number(face.confidence) >= MIN_FACE_CONFIDENCE
+    Array.isArray(face.embedding) && face.embedding.length >= 64 && Number(face.score) >= MIN_FACE_CONFIDENCE
     && Number(face.real) >= MIN_FACE_CONFIDENCE && Number(face.live) >= MIN_FACE_CONFIDENCE
   )
-  return faces.map(face => ({ embedding: face.embedding.map(Number), box: face.box, confidence: Number(face.confidence) }))
+  return faces.map(face => ({ embedding: face.embedding.map(Number), box: face.box, confidence: Number(face.score) }))
 }
 
 export function renderPrayerFaceOverlays(container, detectedFaces, video) {

@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1212'
+import { APP_VERSION } from './version.js?v=10.22.1213'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1213': [
+    'แก้การอ่านคะแนนใบหน้าจาก Human API โดยใช้ face.score แทน field confidence ที่ไม่มี ทำให้ลงทะเบียนและสแกนใบหน้าได้',
+  ],
   '10.22.1212': [
     'แก้การลงทะเบียนใบหน้าที่ถูกตัวกรอง liveness ปฏิเสธทั้งที่ภาพชัด และแยกข้อความให้บอกสาเหตุที่จับหน้าไม่ผ่าน',
   ],
