@@ -7769,7 +7769,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     canManageEquipmentTab = !error && data?.can_manage === true
   } catch { /* RPC is available after the equipment migration is applied. */ }
   if (canManageEquipmentTab) {
-    import('./prayer-equipment.js?v=10.22.1207').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+    import('./prayer-equipment.js?v=10.22.1208').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
   }
   let canManagePrayerFaces = false
   if (!councilPrayerAccess) {
@@ -9739,18 +9739,18 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='history') _showHistory();
     else if (tab==='equipment') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./prayer-equipment.js?v=10.22.1207').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
+      import('./prayer-equipment.js?v=10.22.1208').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าติดตามอุปกรณ์ไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1207').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1208').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='face-enrollment') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./prayer-face-enrollment.js?v=10.22.1207').then(({ renderPrayerFaceEnrollment }) => renderPrayerFaceEnrollment(document.getElementById('pr-tab-content')))
+      import('./prayer-face-enrollment.js?v=10.22.1208').then(({ renderPrayerFaceEnrollment }) => renderPrayerFaceEnrollment(document.getElementById('pr-tab-content')))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าลงทะเบียนใบหน้าไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else _showConfig()
