@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1215'
+import { APP_VERSION } from './version.js?v=10.22.1216'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1216': [
+    'เพิ่มการทดสอบแม่แบบใบหน้าหลังลงทะเบียน โดยยืนยันผลกับนักเรียนคนที่เลือกและไม่บันทึกการเช็กชื่อ',
+  ],
   '10.22.1215': [
     'ให้เครื่องยิง QR ใช้ได้ต่อเนื่องระหว่างสแกนใบหน้าดุฮรี และแจ้งเมื่อพบหน้าแต่จับคู่แม่แบบไม่ได้',
   ],

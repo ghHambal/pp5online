@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 import { showToast } from './ui.js'
-import { getPrayerFaceEmbedding, getPrayerFaceModel, averagePrayerFaceEmbeddings, PRAYER_FACE_MODEL_VERSION, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { getPrayerFaceEmbedding, getPrayerFaceEmbeddings, getPrayerFaceModel, averagePrayerFaceEmbeddings, PRAYER_FACE_MODEL_VERSION, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const rpc = async (name, args = {}) => {
@@ -19,9 +19,16 @@ export async function renderPrayerFaceEnrollment(root) {
   let model = null
   let samples = []
   let sampleIndex = 0
+  let verificationTimer = null
+  let verificationBusy = false
+  let verificationMatchCount = 0
 
   const releaseCamera = () => {
-    const video = root.querySelector('#prayer-face-video')
+    if (verificationTimer) clearInterval(verificationTimer)
+    verificationTimer = null
+    verificationBusy = false
+    verificationMatchCount = 0
+    const video = root.querySelector('#prayer-face-video, #prayer-face-verify-video')
     stopPrayerFaceCamera(video, stream)
     stream = null
     samples = []
@@ -181,11 +188,113 @@ export async function renderPrayerFaceEnrollment(root) {
           p_student_id: Number(selectedStudent.id), p_embedding: embedding,
           p_model_version: PRAYER_FACE_MODEL_VERSION, p_enrollment_confirmed: confirm.checked,
         })
+        selectedStudent = { ...selectedStudent, has_template: true }
         releaseCamera()
         toast('ลงทะเบียนใบหน้าแล้ว ใช้ได้ทั้งดุฮรีและอัศรี', 'success')
-        closeCapture()
+        showVerification()
         root.querySelector('#prayer-face-search-btn')?.click()
       } catch (error) { toast(error.message || 'บันทึกไม่สำเร็จ', 'error'); save.disabled = false; save.textContent = 'ลองบันทึกอีกครั้ง' }
+    })
+  }
+
+  const showVerification = () => {
+    releaseCamera()
+    const target = root.querySelector('#prayer-face-capture')
+    target.innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+      <div class="flex items-start justify-between gap-3"><div><h3 class="font-extrabold text-gray-900">ทดสอบแม่แบบใบหน้า</h3><p class="mt-1 text-xs text-gray-600">${esc(selectedStudent.student_code)} · ${esc(selectedStudent.full_name)}</p></div><button type="button" id="prayer-face-verify-done" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold">เสร็จ</button></div>
+      <p class="mt-3 rounded-xl bg-white p-3 text-xs leading-relaxed text-gray-700">เปิดกล้องและให้คนที่ลงทะเบียนยืนหน้ากล้อง ระบบจะทดสอบกับแม่แบบของรหัสนี้โดยตรง การทดสอบไม่บันทึกการเช็กชื่อและไม่เก็บภาพ</p>
+      <div id="prayer-face-verify-camera-box" class="relative mt-3 hidden aspect-[4/5] max-h-[68svh] overflow-hidden rounded-2xl bg-slate-950 sm:aspect-[4/3]">
+        <video id="prayer-face-verify-video" autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video>
+        <div id="prayer-face-verify-overlays" class="pointer-events-none absolute inset-0"></div>
+      </div>
+      <p id="prayer-face-verify-status" role="status" aria-live="polite" class="mt-3 rounded-xl bg-white p-3 text-sm text-gray-700">พร้อมทดสอบ · ใช้คนและอุปกรณ์เดียวกับที่จะใช้สแกนจริง</p>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="button" id="prayer-face-verify-start" class="min-h-11 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white">ทดสอบกับกล้อง</button><button type="button" id="prayer-face-verify-stop" class="hidden min-h-11 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-bold text-gray-700">หยุดทดสอบ</button><button type="button" id="prayer-face-re-register" class="min-h-11 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-bold text-gray-700">ลงทะเบียนใหม่</button></div>
+    </div>`
+    target.querySelector('#prayer-face-verify-done').addEventListener('click', closeCapture)
+    target.querySelector('#prayer-face-re-register').addEventListener('click', showCapture)
+    const start = target.querySelector('#prayer-face-verify-start')
+    const stop = target.querySelector('#prayer-face-verify-stop')
+    const status = target.querySelector('#prayer-face-verify-status')
+    const stopTest = () => {
+      releaseCamera()
+      target.querySelector('#prayer-face-verify-camera-box')?.classList.add('hidden')
+      target.querySelector('#prayer-face-verify-overlays')?.replaceChildren()
+      start.classList.remove('hidden')
+      start.disabled = false
+      start.textContent = 'ทดสอบอีกครั้ง'
+      stop.classList.add('hidden')
+    }
+    stop.addEventListener('click', stopTest)
+    start.addEventListener('click', async () => {
+      verificationMatchCount = 0
+      start.disabled = true
+      start.textContent = 'กำลังเปิดกล้อง…'
+      try {
+        model = model || await getPrayerFaceModel()
+        const video = target.querySelector('#prayer-face-verify-video')
+        target.querySelector('#prayer-face-verify-camera-box').classList.remove('hidden')
+        stream = await startPrayerFaceCamera(video)
+        start.classList.add('hidden')
+        stop.classList.remove('hidden')
+        status.textContent = 'กำลังตรวจใบหน้า · หันหน้าตรงและให้เห็นใบหน้าเพียงคนเดียว'
+        verificationTimer = setInterval(async () => {
+          if (verificationBusy || !stream || video.readyState < 2) return
+          verificationBusy = true
+          try {
+            const detected = await getPrayerFaceEmbeddings(model, video)
+            if (detected.length !== 1) {
+              verificationMatchCount = 0
+              renderPrayerFaceOverlays(target.querySelector('#prayer-face-verify-overlays'), detected, video)
+              status.textContent = detected.length > 1
+                ? 'พบหลายใบหน้า · ให้มีคนอยู่หน้ากล้องทีละคน'
+                : 'ยังตรวจใบหน้าไม่ผ่าน · มองกล้อง ปรับแสง และถือกล้องให้นิ่ง'
+              return
+            }
+            const result = await rpc('prayer_face_verify_template', {
+              p_student_id: Number(selectedStudent.id),
+              p_embedding: detected[0].embedding,
+            })
+            renderPrayerFaceOverlays(target.querySelector('#prayer-face-verify-overlays'), [{ ...detected[0], student: result.matched ? selectedStudent : null }], video)
+            if (result.matched) {
+              verificationMatchCount += 1
+              status.textContent = verificationMatchCount >= 2
+                ? `ทดสอบผ่าน · จับคู่กับ ${selectedStudent.student_code} ${selectedStudent.full_name} ได้ต่อเนื่อง (${Math.round(Number(result.similarity) * 100)}%)`
+                : 'พบแม่แบบตรงกัน · กำลังยืนยันซ้ำอีกครั้ง…'
+              if (verificationMatchCount >= 2) {
+                clearInterval(verificationTimer)
+                verificationTimer = null
+                stopPrayerFaceCamera(video, stream)
+                stream = null
+                target.querySelector('#prayer-face-verify-camera-box')?.classList.add('hidden')
+                target.querySelector('#prayer-face-verify-overlays')?.replaceChildren()
+                stop.classList.add('hidden')
+                start.classList.remove('hidden')
+                start.disabled = false
+                start.textContent = 'ทดสอบอีกครั้ง'
+              }
+            } else {
+              verificationMatchCount = 0
+              const reason = {
+                below_threshold: 'คะแนนความเหมือนยังต่ำกว่าเกณฑ์',
+                ambiguous: 'ใบหน้าใกล้เคียงกับแม่แบบอื่นด้วย',
+                different_student: 'ใบหน้าที่เห็นจับคู่กับรหัสนี้ไม่ได้',
+                no_active_template: 'ไม่พบแม่แบบที่ใช้งานอยู่',
+              }[result.reason] || 'ยังยืนยันแม่แบบนี้ไม่ได้'
+              const percent = Number.isFinite(Number(result.similarity)) ? ` · คะแนน ${Math.round(Number(result.similarity) * 100)}%` : ''
+              status.textContent = `${reason}${percent} · ลองจัดหน้าและแสงใหม่ หรือถ่ายตัวอย่างลงทะเบียนอีกครั้ง`
+            }
+          } catch (error) {
+            verificationMatchCount = 0
+            status.textContent = error.message || 'ทดสอบแม่แบบไม่สำเร็จ'
+          } finally { verificationBusy = false }
+        }, 1200)
+      } catch (error) {
+        releaseCamera()
+        target.querySelector('#prayer-face-verify-camera-box')?.classList.add('hidden')
+        status.textContent = error.message || 'เปิดกล้องเพื่อทดสอบไม่สำเร็จ'
+        start.disabled = false
+        start.textContent = 'ลองเปิดกล้องอีกครั้ง'
+      }
     })
   }
 
