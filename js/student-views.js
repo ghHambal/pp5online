@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1214'
+import { APP_VERSION } from './version.js?v=10.22.1215'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -4495,7 +4495,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1214')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1215')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -4632,6 +4632,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   let scannerSystemsStarted = false
   let scanWindowExpired = false
   let prayerFaceStream = null, prayerFaceTimer = null, prayerFaceModel = null, prayerFaceBusy = false
+  let prayerFaceHasDetection = false, prayerFaceMatchRejected = false
   const prayerFaceCandidates = new Map(), prayerFaceSelected = new Set()
   let scannerResultColumns = localStorage.getItem('prayer_scan_result_columns') === 'one' ? 'one' : 'two'
   const scannerAmanahPosterUrl = `${import.meta.env.BASE_URL || '/'}prayer-scanner-amanah.png`
@@ -4827,6 +4828,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       </div>
 
       <!-- Scanners Area -->
+      <input id="scanner-gun-input" type="text" inputmode="none" autocomplete="off" aria-label="รับข้อมูลจากเครื่องยิง QR" class="pointer-events-none absolute h-px w-px opacity-0" />
       <div id="scanner-view-camera" class="relative overflow-hidden bg-slate-950 rounded-3xl w-full max-w-sm mx-auto aspect-square border border-slate-800 shadow-inner flex flex-col items-center justify-center p-0 mb-4 ${inputMode === 'camera' ? '' : 'hidden'}">
         <div id="camera-reader" class="w-full h-full rounded-2xl overflow-hidden"></div>
         <video id="prayer-face-video" autoplay playsinline muted class="absolute inset-0 hidden h-full w-full object-cover"></video>
@@ -4868,7 +4870,6 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       </style>
 
       <div id="scanner-view-gun" class="border border-dashed border-gray-300 bg-white rounded-3xl py-12 px-6 text-center shadow-sm mb-4 transition-all relative ${inputMode === 'gun' ? '' : 'hidden'}">
-        <input id="scanner-gun-input" type="text" inputmode="none" class="absolute opacity-0 pointer-events-none" autocomplete="off" />
         <div class="w-16 h-16 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-100">
           <span class="text-3xl animate-pulse">🔌</span>
         </div>
@@ -5210,7 +5211,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     result.classList.remove('hidden')
     const candidates = [...prayerFaceCandidates.values()].filter(item => item.count >= 2 && Date.now() - item.seenAt < 8000)
     if (!candidates.length) {
-      result.innerHTML = '<p class="text-center text-xs font-semibold text-slate-700">หันหน้าเข้ากล้องให้เห็นชัด ระบบจะระบุรหัสเมื่อพบใบหน้าที่ตรง</p>'
+      const message = prayerFaceHasDetection && prayerFaceMatchRejected
+        ? 'กล้องตรวจพบใบหน้าแล้ว แต่ยังจับคู่แม่แบบไม่ได้ · ตรวจสอบว่าเลือกนักเรียนและลงทะเบียนใบหน้าคนเดียวกัน หรือใช้ QR Code'
+        : 'หันหน้าเข้ากล้องให้เห็นชัด ระบบจะระบุรหัสเมื่อพบใบหน้าที่ตรง'
+      result.innerHTML = `<p class="text-center text-xs font-semibold text-slate-700">${message}</p>`
       return
     }
     result.innerHTML = `<p class="mb-1 text-xs font-bold text-slate-800">พบ ${candidates.length} คน · ตรวจสอบรายชื่อก่อนบันทึก</p><div class="max-h-32 space-y-1 overflow-auto">${candidates.map(item => `<label class="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-xs"><input type="checkbox" data-prayer-face-student="${_htmlEsc(item.student.id)}" ${prayerFaceSelected.has(Number(item.student.id)) ? 'checked' : ''}><span class="min-w-0 flex-1 truncate"><b>${_htmlEsc(item.student.student_code)}</b> · ${_htmlEsc(item.student.full_name)}</span><span class="shrink-0 text-[10px] text-slate-500">${Math.round(item.similarity * 100)}%</span></label>`).join('')}</div><button type="button" data-prayer-face-confirm class="mt-2 min-h-10 w-full rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white">ยืนยันบันทึก ${candidates.filter(item => prayerFaceSelected.has(Number(item.student.id))).length} คน</button><p class="mt-1 text-center text-[10px] text-slate-600">กรุณาตรวจสอบว่ารหัสตรงกับนักเรียนที่อยู่หน้ากล้อง</p>`
@@ -5254,6 +5258,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       document.getElementById('prayer-qr-overlay')?.classList.add('hidden')
       document.getElementById('scanner-view-camera')?.classList.replace('aspect-square', 'aspect-[4/3]')
       prayerFaceStream = await startPrayerFaceCamera(video)
+      startScannerGun()
       window._activePrayerScannerState.faceStop = () => stopPrayerFaceMode({ restartQR: false })
       if (start) start.classList.add('hidden')
       stop?.classList.remove('hidden')
@@ -5263,6 +5268,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         try {
           const detected = await getPrayerFaceEmbeddings(prayerFaceModel, video)
           if (!detected.length) {
+            prayerFaceHasDetection = false
+            prayerFaceMatchRejected = false
             renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], video)
             prayerFaceCandidates.clear()
             prayerFaceSelected.clear()
@@ -5271,6 +5278,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
           }
           const { data, error } = await supabase.rpc('prayer_face_match_candidates', { p_embeddings: detected.map(face => face.embedding), p_prayer_period: 'dhuhr' })
           if (error) throw error
+          prayerFaceHasDetection = true
+          prayerFaceMatchRejected = !(data ?? []).some(row => row.matched && row.student)
           const matches = new Map((data ?? []).filter(row => row.matched && row.student).map(row => [Number(row.face_index), row]))
           renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), detected.map((face, index) => ({ ...face, student: matches.get(index)?.student })), video)
           const seenIds = new Set()
@@ -5304,6 +5313,9 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   function stopPrayerFaceMode({ restartQR = true } = {}) {
     if (prayerFaceTimer) clearInterval(prayerFaceTimer)
     prayerFaceTimer = null
+    stopScannerGun()
+    prayerFaceHasDetection = false
+    prayerFaceMatchRejected = false
     stopPrayerFaceCamera(document.getElementById('prayer-face-video'), prayerFaceStream)
     prayerFaceStream = null
     prayerFaceCandidates.clear()
@@ -5325,7 +5337,33 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     if (scanWindowExpired) return
     const gunInput = document.getElementById('scanner-gun-input')
     if (!gunInput) return
-    let scanBuffer = ''
+    if (gunInput.dataset.prayerGunBound !== 'true') {
+      let scanBuffer = ''
+      gunInput.dataset.prayerGunBound = 'true'
+      gunInput.addEventListener('keydown', (e) => {
+        if (scanWindowExpired) {
+          e.preventDefault()
+          return
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          const code = (scanBuffer || gunInput.value).trim()
+          scanBuffer = ''
+          gunInput.value = ''
+          if (code) processCheckIn(code)
+          return
+        }
+        if (e.code && /^(?:Digit|Numpad)[0-9]$/.test(e.code)) {
+          e.preventDefault()
+          scanBuffer += e.code.slice(-1)
+          return
+        }
+        if (e.key?.length === 1) {
+          e.preventDefault()
+          scanBuffer += e.key
+        }
+      })
+    }
 
     // Keep wedge input auto-focused continuously
     gunInput.focus()
@@ -5338,39 +5376,6 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       }
     }, 1000)
     window._activePrayerScannerState.focusInterval = focusInterval
-
-    gunInput.addEventListener('keydown', (e) => {
-      if (scanWindowExpired) {
-        e.preventDefault()
-        return
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        const code = (scanBuffer || gunInput.value).trim()
-        scanBuffer = ''
-        gunInput.value = ''
-        if (code) {
-          processCheckIn(code)
-        }
-        return
-      }
-
-      // USB scanners send keyboard events. On iPad, e.key follows the active
-      // keyboard language (for example Thai), while e.code identifies the
-      // physical number key. Use that physical key for numeric student codes.
-      if (e.code && /^(?:Digit|Numpad)[0-9]$/.test(e.code)) {
-        e.preventDefault()
-        scanBuffer += e.code.slice(-1)
-        return
-      }
-
-      // Keep support for non-numeric QR payloads and scanners that don't expose
-      // KeyboardEvent.code by collecting the reported character as a fallback.
-      if (e.key?.length === 1) {
-        e.preventDefault()
-        scanBuffer += e.key
-      }
-    })
   }
 
   function stopScannerGun() {
