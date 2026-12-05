@@ -2056,6 +2056,34 @@ export async function getReligionGroupMembers(groupId) {
   return data ?? []
 }
 
+export async function getTeacherCourseDetailsForTerm(teacherId, academicYear, semester) {
+  const { data: subjects, error: subjectError } = await supabase
+    .from('master_subjects')
+    .select('id, subject_code, subject_name, subject_group, credit, grade_level, learning_area')
+    .eq('teacher_id', teacherId)
+    .eq('academic_year', academicYear)
+    .eq('semester', semester)
+    .order('subject_code')
+  if (subjectError) throw subjectError
+  if (!subjects?.length) return []
+
+  const { data: classes, error: classError } = await supabase
+    .from('classes')
+    .select('id, class_name, course_id, day1_date, day2_date, day3_date, day4_date, day5_date, day6_date')
+    .in('course_id', subjects.map(subject => subject.id))
+    .eq('academic_year', academicYear)
+    .eq('semester', semester)
+    .order('class_name')
+  if (classError) throw classError
+
+  const classesByCourse = new Map()
+  for (const cls of classes ?? []) {
+    if (!classesByCourse.has(cls.course_id)) classesByCourse.set(cls.course_id, [])
+    classesByCourse.get(cls.course_id).push(cls)
+  }
+  return subjects.map(subject => ({ ...subject, classes: classesByCourse.get(subject.id) ?? [] }))
+}
+
 // แทนที่รายชื่อสมาชิกทั้งหมดของกลุ่มด้วยรายการ teacherIds ที่ส่งมา
 export async function setReligionGroupMembers(groupId, teacherIds) {
   const { error: delErr } = await supabase.from('religion_group_members').delete().eq('group_id', groupId)

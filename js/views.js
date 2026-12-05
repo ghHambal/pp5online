@@ -32,7 +32,7 @@ import { getStats, getTeachers, getClasses, getStudents,
          getAllAppFeedback, setFeedbackRead, setFeedbackCategory, setFeedbackStatusReply, deleteAppFeedback,
          advisorResetStudentPassword, markStudentPasswordResetNotice,
          getReligionGroups, createReligionGroup, updateReligionGroup, deleteReligionGroup,
-         getReligionGroupMembers, setReligionGroupMembers,
+         getReligionGroupMembers, getTeacherCourseDetailsForTerm, setReligionGroupMembers,
          updateTeacherPosition, updateClassroomLeaders, getStudentByCode, getClassroomLeaders, updateClassroomCertToggle, updateAllClassroomCertsToggle, purgeTermSourceDataBatch,
          getPendingSubjectGroupRequests, getAllSubjectGroupRequests, getCandidateClassesForGroupRequest,
          approveSubjectGroupRequest, rejectSubjectGroupRequest, notifyFeedbackReply } from './api.js'
@@ -7769,7 +7769,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     canManageEquipmentTab = !error && data?.can_manage === true
   } catch { /* RPC is available after the equipment migration is applied. */ }
   if (canManageEquipmentTab) {
-    import('./prayer-equipment.js?v=10.22.1208').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+    import('./prayer-equipment.js?v=10.22.1209').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
   }
   let canManagePrayerFaces = false
   if (!councilPrayerAccess) {
@@ -9739,18 +9739,18 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='history') _showHistory();
     else if (tab==='equipment') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./prayer-equipment.js?v=10.22.1208').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
+      import('./prayer-equipment.js?v=10.22.1209').then(({ renderPrayerEquipmentAdmin }) => renderPrayerEquipmentAdmin(document.getElementById('pr-tab-content')))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าติดตามอุปกรณ์ไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1208').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1209').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='face-enrollment') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./prayer-face-enrollment.js?v=10.22.1208').then(({ renderPrayerFaceEnrollment }) => renderPrayerFaceEnrollment(document.getElementById('pr-tab-content')))
+      import('./prayer-face-enrollment.js?v=10.22.1209').then(({ renderPrayerFaceEnrollment }) => renderPrayerFaceEnrollment(document.getElementById('pr-tab-content')))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดหน้าลงทะเบียนใบหน้าไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else _showConfig()
@@ -14279,10 +14279,21 @@ export async function renderMyReligionGroup(teacher) {
   }
 
   const religionTeachers = _getReligionTeachers(allTeachers)
-  await _renderMyGroupMembers(myGroup, religionTeachers)
+  const [academicTerms, cfg] = await Promise.all([
+    getAcademicTerms().catch(() => []),
+    getSystemConfig().catch(() => ({})),
+  ])
+  const currentTerm = academicTerms.find(term => term.is_current)
+  const configuredYear = Number(cfg.academicYear ?? cfg.academic_year)
+  const configuredSemester = Number(cfg.semester)
+  const academicYear = Number.isInteger(configuredYear) && configuredYear > 0
+    ? configuredYear : Number(currentTerm?.academic_year)
+  const semester = [1, 2].includes(configuredSemester)
+    ? configuredSemester : Number(currentTerm?.semester)
+  await _renderMyGroupMembers(myGroup, religionTeachers, academicYear, semester)
 }
 
-async function _renderMyGroupMembers(group, religionTeachers) {
+async function _renderMyGroupMembers(group, religionTeachers, academicYear, semester) {
   const wrap = document.getElementById('mrg-content')
   let members = []
   try {
@@ -14303,14 +14314,17 @@ async function _renderMyGroupMembers(group, religionTeachers) {
       ${members.length ? `
         <ul class="divide-y divide-gray-50">
           ${members.map(m => { const t = m.teachers; return `
-            <li class="px-5 py-3 flex items-center gap-3">
+            <li class="px-4 sm:px-5 py-3 flex items-center gap-3">
               ${t?.image_url
                 ? `<img src="${t.image_url}" class="w-8 h-8 rounded-full object-cover" />`
                 : `<div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-500 text-xs font-bold">${_esc(t?.full_name?.charAt(0) ?? '?')}</div>`}
-              <div>
+              <div class="min-w-0 flex-1">
                 <span class="font-medium text-gray-800">${_esc(t?.full_name ?? '')}</span>
                 ${t?.teacher_code ? `<span class="block text-xs font-mono text-gray-400">${t.teacher_code}</span>` : ''}
               </div>
+              <button type="button" class="btn-mrg-course-detail shrink-0 px-3 py-2 text-xs sm:text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-xl" data-teacher-id="${Number(t?.id ?? m.teacher_id)}" ${!Number.isInteger(academicYear) || ![1, 2].includes(semester) ? 'disabled' : ''}>
+                📚 ดูรายวิชา
+              </button>
             </li>`}).join('')}
         </ul>` : `
         <div class="text-center py-16 text-gray-400">
@@ -14322,8 +14336,51 @@ async function _renderMyGroupMembers(group, religionTeachers) {
 
   document.getElementById('btn-mrg-add').onclick = () =>
     _openMyGroupMembersModal(group, religionTeachers, members, async () => {
-      await _renderMyGroupMembers(group, religionTeachers)
+      await _renderMyGroupMembers(group, religionTeachers, academicYear, semester)
     })
+
+  wrap.querySelectorAll('.btn-mrg-course-detail').forEach(button => {
+    const teacherId = Number(button.dataset.teacherId)
+    const memberTeacher = members.find(row => Number(row.teacher_id) === teacherId)?.teachers
+    button.onclick = () => _openMyGroupTeacherCourses(
+      teacherId, memberTeacher, academicYear, semester
+    )
+  })
+}
+
+async function _openMyGroupTeacherCourses(teacherId, teacher, academicYear, semester) {
+  const overlay = document.createElement('div')
+  overlay.className = 'fixed inset-0 z-[9000] bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4'
+  overlay.innerHTML = `<section class="bg-white w-full sm:max-w-2xl max-h-[88vh] rounded-t-2xl sm:rounded-2xl flex flex-col shadow-xl">
+    <header class="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
+      <div><h3 class="font-bold text-gray-800 text-lg">📚 รายวิชาที่รับผิดชอบ</h3>
+        <p class="text-sm text-gray-500">${_esc(teacher?.full_name ?? 'ครู')} · ภาคเรียน ${semester}/${academicYear}</p></div>
+      <button type="button" class="text-gray-400 hover:text-gray-700 text-2xl leading-none" aria-label="ปิด">×</button>
+    </header>
+    <div class="overflow-y-auto p-4 sm:p-5" id="mrg-course-detail-body"><div class="text-center py-10 text-gray-500">⏳ กำลังโหลดรายวิชา...</div></div>
+  </section>`
+  const close = () => overlay.remove()
+  overlay.querySelector('button').onclick = close
+  overlay.addEventListener('click', event => { if (event.target === overlay) close() })
+  document.body.appendChild(overlay)
+  try {
+    const subjects = await getTeacherCourseDetailsForTerm(teacherId, academicYear, semester)
+    const body = overlay.querySelector('#mrg-course-detail-body')
+    if (!body?.isConnected) return
+    body.innerHTML = subjects.length ? `<div class="space-y-3">${subjects.map(subject => `
+      <article class="border border-gray-100 rounded-xl p-4">
+        <div class="flex flex-wrap items-center gap-2 mb-1">
+          ${subject.subject_code ? `<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 rounded-md px-2 py-1">${_esc(subject.subject_code)}</span>` : ''}
+          ${subject.grade_level ? `<span class="text-xs text-gray-500">${_esc(subject.grade_level)}</span>` : ''}
+        </div>
+        <h4 class="font-semibold text-gray-800">${_esc(subject.subject_name ?? 'ไม่ระบุชื่อรายวิชา')}</h4>
+        <p class="text-xs text-gray-500 mt-1">${_esc(subject.subject_group ?? subject.learning_area ?? 'รายวิชา')} · ${subject.credit ?? 0} หน่วยกิต</p>
+        <div class="mt-3 flex flex-wrap gap-2">${subject.classes.length ? subject.classes.map(cls => `<span class="text-xs text-gray-700 bg-gray-100 rounded-lg px-2.5 py-1.5">🏫 ${_esc(cls.class_name)}</span>`).join('') : '<span class="text-xs text-gray-400">ยังไม่มีห้องเรียนในภาคเรียนนี้</span>'}</div>
+      </article>`).join('')}</div>` : `<div class="text-center py-10 text-gray-500">ไม่พบรายวิชาของครูในภาคเรียน ${semester}/${academicYear}</div>`
+  } catch (error) {
+    const body = overlay.querySelector('#mrg-course-detail-body')
+    if (body) body.innerHTML = `<div class="text-center py-10 text-red-600">โหลดรายวิชาไม่สำเร็จ: ${_esc(error.message)}</div>`
+  }
 }
 
 function _openMyGroupMembersModal(group, religionTeachers, currentMembers, onSave) {
