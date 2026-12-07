@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1220'
+import { APP_VERSION } from './version.js?v=10.22.1221'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1221': [
+    'เพิ่ม QR ส่งต่อเครื่องสแกนแบบใช้ครั้งเดียว ให้นักเรียนคนถัดไปรับช่วงต่อในบัญชีของตัวเอง พร้อมเก็บประวัติผู้ส่งและผู้รับ',
+  ],
   '10.22.1220': [
     'สร้างแบบทดสอบแยกตามห้อง เลือกคลังข้อสอบหลายคลังและปักข้อสอบรายข้อ พร้อมกรองรายวิชาและระดับชั้น',
   ],

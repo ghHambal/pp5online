@@ -59,13 +59,16 @@ export async function renderStudentPrayerEquipment(student) {
     if (!student?.can_scan_prayer) throw new Error('หน้านี้เปิดได้เฉพาะนักเรียนที่ได้รับสิทธิ์สแกนละหมาด')
     const access = await call('prayer_equipment_access')
     if (!access?.can_borrow) throw new Error('ไม่พบสิทธิ์เบิกอุปกรณ์ในบัญชีนี้')
-    const token = new URLSearchParams(location.search).get('prayer_equipment')
-    const [loans, target] = await Promise.all([
+    const params = new URLSearchParams(location.search)
+    const token = params.get('prayer_equipment')
+    const handoffToken = params.get('prayer_handoff')
+    const [loans, target, handoff] = await Promise.all([
       call('prayer_equipment_my_loans'),
       token ? call('prayer_equipment_get_for_student', { p_qr_token: token }).catch(error => ({ error: error.message })) : null,
+      handoffToken ? call('prayer_equipment_get_handoff', { p_token: handoffToken }).catch(error => ({ error: error.message })) : null,
     ])
     const active = loans || []
-    const devicePhoto = target?.photo_path ? await signedUrl(BUCKET_DEVICE, target.photo_path) : ''
+    const devicePhoto = (target?.photo_path || handoff?.photo_path) ? await signedUrl(BUCKET_DEVICE, target?.photo_path || handoff.photo_path) : ''
     const activePhotoUrls = await Promise.all(active.map(loan => signedUrl(BUCKET_DEVICE, loan.photo_path)))
     const targetError = target?.error
     setRoot(root, `
@@ -84,13 +87,20 @@ export async function renderStudentPrayerEquipment(student) {
                 <span class="mt-2 inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${loan.status === 'return_pending' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">${loan.status === 'return_pending' ? 'รอตรวจรับคืน' : 'กำลังยืม'}</span>
               </div>
             </div>
-            ${loan.status === 'borrowed' ? `<label class="mt-4 block text-sm font-semibold text-slate-700">ถ่ายรูปหลักฐานอุปกรณ์ทั้งชุด</label>
+            ${loan.status === 'borrowed' ? `<button data-handoff-loan="${loan.loan_id}" class="mt-4 w-full rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 hover:bg-emerald-100">สร้าง QR ส่งต่อเครื่องให้นักเรียนคนถัดไป</button>
+              <label class="mt-4 block text-sm font-semibold text-slate-700">ถ่ายรูปหลักฐานอุปกรณ์ทั้งชุด</label>
               <p class="mb-2 text-xs text-slate-500">จัดวางเครื่องและอะแด็ปเตอร์ทั้งสองชิ้นให้เห็นครบในภาพเดียว ระบบจะบีบอัดรูปและลบหลัง 14 วัน</p>
               <input id="pe-return-photo-${loan.loan_id}" type="file" accept="image/*" capture="environment" class="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-bold file:text-emerald-800">
               <button data-return-loan="${loan.loan_id}" class="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">ส่งหลักฐานเพื่อคืนอุปกรณ์</button>` : '<p class="mt-3 text-sm text-amber-800">ส่งหลักฐานแล้ว รอผู้ดูแลตรวจอุปกรณ์ก่อนปิดรายการ</p>'}
           </article>`).join('') : ''}
         ${!active.length ? `<section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div class="flex items-center justify-between gap-3"><div><h2 class="font-bold text-slate-900">${target && !targetError ? 'ยืนยันยืมอุปกรณ์' : 'สแกน QR ประจำเครื่อง'}</h2><p class="mt-1 text-xs text-slate-500">${target?.label ? `รหัสชุด ${esc(target.label)}` : 'สแกน QR ที่ติดอยู่บนเครื่องสแกน'}</p></div><span class="text-3xl">📷</span></div>
+          ${handoff && !handoff.error ? `<div class="flex items-center justify-between gap-3"><div><h2 class="font-bold text-slate-900">รับช่วงต่อเครื่องสแกน</h2><p class="mt-1 text-xs text-slate-500">${esc(handoff.label)} · จาก ${esc(handoff.from_student_name)} (${esc(handoff.from_student_code)})</p></div><span class="text-3xl">📦</span></div>
+            <div class="mt-4 grid grid-cols-[112px_1fr] gap-4">${photoCard(devicePhoto, handoff.label, 'h-28 w-28')}<div><p class="text-sm font-semibold text-slate-700">ในชุดประกอบด้วย</p><ul class="mt-2 space-y-1 text-sm text-slate-600">${KIT_ITEMS.map(item => `<li>✓ ${item}</li>`).join('')}</ul></div></div>
+            <p class="mt-3 text-xs text-slate-500">QR นี้ใช้ได้ถึง ${fmtDate(handoff.expires_at)} และรับช่วงต่อได้ครั้งเดียว</p>
+            <label class="mt-3 flex gap-2 text-sm text-slate-700"><input id="pe-confirm-kit" type="checkbox" class="mt-0.5 accent-emerald-700"><span>ยืนยันว่าได้รับอุปกรณ์ครบทั้ง 3 รายการ</span></label>
+            <button id="pe-handoff-accept" class="mt-3 w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white hover:bg-emerald-800">ยืนยันรับช่วงต่อ</button>`
+          : handoff?.error ? `<div class="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">${esc(handoff.error)}</div><button id="pe-clear-handoff" class="mt-3 rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700">กลับไปสแกน QR</button>`
+          : `<div class="flex items-center justify-between gap-3"><div><h2 class="font-bold text-slate-900">${target && !targetError ? 'ยืนยันยืมอุปกรณ์' : 'สแกน QR ประจำเครื่อง'}</h2><p class="mt-1 text-xs text-slate-500">${target?.label ? `รหัสชุด ${esc(target.label)}` : 'สแกน QR บนเครื่อง หรือ QR ส่งต่อจากผู้ยืมคนก่อน'}</p></div><span class="text-3xl">📷</span></div>
           ${target && !targetError ? `<div class="mt-4 grid grid-cols-[112px_1fr] gap-4">${photoCard(devicePhoto, target.label, 'h-28 w-28')}
             <div><p class="text-sm font-semibold text-slate-700">ในชุดประกอบด้วย</p><ul class="mt-2 space-y-1 text-sm text-slate-600">${KIT_ITEMS.map(item => `<li>✓ ${item}</li>`).join('')}</ul></div></div>
             <p class="mt-3 rounded-xl ${target.is_active && target.is_available ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'} px-3 py-2 text-sm font-semibold">${!target.is_active ? 'เครื่องนี้ปิดใช้งาน' : target.is_available ? 'พร้อมให้ยืม' : 'เครื่องนี้มีผู้ยืมอยู่แล้ว'}</p>
@@ -98,7 +108,7 @@ export async function renderStudentPrayerEquipment(student) {
             : `<div class="mt-4"><div id="pe-reader" class="overflow-hidden rounded-xl bg-slate-950"></div>
               <button id="pe-start-scan" class="w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white hover:bg-emerald-800">เปิดกล้องสแกน QR</button>
               ${targetError ? `<p class="mt-2 text-sm text-rose-700">${esc(targetError)}</p>` : ''}
-              <p class="mt-2 text-xs text-slate-500">อนุญาตให้ใช้กล้อง แล้วเล็งไปที่ QR บนเครื่อง</p></div>`}
+              <p class="mt-2 text-xs text-slate-500">อนุญาตให้ใช้กล้อง แล้วเล็งไปที่ QR บนเครื่องหรือ QR ส่งต่อ</p></div>`}`}
         </section>` : ''}
         <aside class="rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">รายการอุปกรณ์ในชุด: ${KIT_ITEMS.join(' · ')}. หากพบของไม่ครบ ให้แจ้งผู้ดูแลก่อนยืนยันรับเครื่อง</aside>
       </div>`)
@@ -126,10 +136,13 @@ export async function renderStudentPrayerEquipment(student) {
           try { current.stop().then(() => current.clear()).catch(() => {}) } catch {}
         }
         await scanner.start({ facingMode:'environment' }, { fps:10, qrbox:{ width:240, height:240 } }, async decoded => {
-          const scannedToken = readQrToken(decoded)
-          if (!scannedToken) { toast('QR นี้ไม่ใช่รหัสเครื่องสแกนละหมาด', 'warning'); return }
+          const scanned = readQrToken(decoded)
+          if (!scanned) { toast('QR นี้ไม่ใช่รหัสเครื่องสแกนละหมาด', 'warning'); return }
           window._cleanupPrayerEquipmentQr?.()
-          const url = new URL(location.href); url.searchParams.set('prayer_equipment', scannedToken); history.replaceState({}, '', url)
+          const url = new URL(location.href)
+          url.searchParams.delete('prayer_equipment'); url.searchParams.delete('prayer_handoff')
+          url.searchParams.set(scanned.type === 'handoff' ? 'prayer_handoff' : 'prayer_equipment', scanned.token)
+          history.replaceState({}, '', url)
           renderStudentPrayerEquipment(student)
         }, () => {})
         button.textContent = 'กำลังสแกน QR…'
@@ -146,6 +159,52 @@ export async function renderStudentPrayerEquipment(student) {
         renderStudentPrayerEquipment(student)
       } catch (error) { button.disabled = false; button.textContent = 'ยืนยันการยืม'; toast(error.message || 'บันทึกการยืมไม่สำเร็จ', 'error') }
     })
+    root.querySelector('#pe-clear-handoff')?.addEventListener('click', () => {
+      const url = new URL(location.href); url.searchParams.delete('prayer_handoff'); history.replaceState({}, '', url)
+      renderStudentPrayerEquipment(student)
+    })
+    root.querySelector('#pe-handoff-accept')?.addEventListener('click', async event => {
+      const button = event.currentTarget
+      if (!root.querySelector('#pe-confirm-kit')?.checked) { toast('กรุณายืนยันว่าได้รับอุปกรณ์ครบก่อน', 'warning'); return }
+      button.disabled = true; button.textContent = 'กำลังรับช่วงต่อ…'
+      try {
+        const result = await call('prayer_equipment_accept_handoff', { p_token:handoffToken })
+        toast(`รับช่วงต่อ ${result.label} สำเร็จ`, 'success')
+        const url = new URL(location.href); url.searchParams.delete('prayer_handoff'); history.replaceState({}, '', url)
+        renderStudentPrayerEquipment(student)
+      } catch (error) { button.disabled = false; button.textContent = 'ยืนยันรับช่วงต่อ'; toast(error.message || 'รับช่วงต่อไม่สำเร็จ', 'error') }
+    })
+    root.querySelectorAll('[data-handoff-loan]').forEach(button => button.addEventListener('click', async event => {
+      const trigger = event.currentTarget
+      trigger.disabled = true; trigger.textContent = 'กำลังสร้าง QR ส่งต่อ…'
+      try {
+        const handoffResult = await call('prayer_equipment_create_handoff', { p_loan_id:Number(trigger.dataset.handoffLoan) })
+        const handoffUrl = new URL('./student.html', location.href)
+        handoffUrl.searchParams.set('prayer_handoff', handoffResult.token)
+        const qr = await QRCode.toDataURL(handoffUrl.href, { width:320, margin:2, errorCorrectionLevel:'H' })
+        const overlay = document.createElement('div')
+        overlay.className = 'fixed inset-0 z-[390] flex items-center justify-center bg-slate-950/65 p-4'
+        overlay.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="pe-handoff-title" class="w-full max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl"><h2 id="pe-handoff-title" class="text-xl font-extrabold text-slate-900">QR สำหรับส่งต่อเครื่อง</h2><p class="mt-2 text-sm text-slate-600">ให้นักเรียนคนถัดไปเปิดหน้ารับเครื่องใน ปพ.5 แล้วสแกน QR นี้</p><img src="${qr}" alt="QR ส่งต่อเครื่องสแกน" class="mx-auto mt-4 h-64 w-64"><p class="mt-2 text-xs font-semibold text-amber-700">ใช้ได้ถึง ${fmtDate(handoffResult.expires_at)} · ใช้ได้ครั้งเดียว</p><button type="button" class="mt-4 w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white">ปิด</button></section>`
+        let handoffPoll = null
+        const close = () => { document.removeEventListener('keydown', onKey); clearInterval(handoffPoll); overlay.remove() }
+        const onKey = keyEvent => { if (keyEvent.key === 'Escape') close() }
+        overlay.querySelector('button').addEventListener('click', close)
+        overlay.addEventListener('click', e => { if (e.target === overlay) close() })
+        document.addEventListener('keydown', onKey)
+        document.body.append(overlay)
+        handoffPoll = setInterval(async () => {
+          try {
+            const currentLoans = await call('prayer_equipment_my_loans')
+            if (!(currentLoans || []).some(loan => Number(loan.loan_id) === Number(trigger.dataset.handoffLoan))) {
+              close()
+              toast('นักเรียนคนถัดไปรับช่วงต่อแล้ว', 'success')
+              renderStudentPrayerEquipment(student)
+            }
+          } catch { /* The QR remains usable until its expiry. */ }
+        }, 4000)
+      } catch (error) { toast(error.message || 'สร้าง QR ส่งต่อไม่สำเร็จ', 'error') }
+      finally { trigger.disabled = false; trigger.textContent = 'สร้าง QR ส่งต่อเครื่องให้นักเรียนคนถัดไป' }
+    }))
     root.querySelectorAll('[data-return-loan]').forEach(button => button.addEventListener('click', async event => {
       const loanId = event.currentTarget.dataset.returnLoan
       const input = root.querySelector(`#pe-return-photo-${loanId}`)
@@ -175,7 +234,11 @@ export async function renderStudentPrayerEquipment(student) {
 function readQrToken(value) {
   try {
     const url = new URL(value, location.origin)
-    return url.searchParams.get('prayer_equipment') || ''
+    const handoff = url.searchParams.get('prayer_handoff')
+    const equipment = url.searchParams.get('prayer_equipment')
+    if (handoff) return { type:'handoff', token:handoff }
+    if (equipment) return { type:'equipment', token:equipment }
+    return null
   } catch { return '' }
 }
 
@@ -207,7 +270,7 @@ export async function renderPrayerEquipmentAdmin(root) {
           return `<article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="relative">${photoCard(asset.photo_url, asset.label, 'h-44 w-full rounded-none border-0')}${busy ? `<div class="absolute inset-0 flex items-end bg-gradient-to-t from-slate-950/80 via-transparent to-transparent p-3"><div class="flex items-center gap-2 text-white">${asset.student_image_url ? `<img src="${esc(asset.student_image_url)}" alt="" class="h-11 w-11 rounded-full border-2 border-white object-cover">` : '<span class="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white bg-indigo-700 font-bold">น</span>'}<div><p class="font-bold">${esc(asset.student_name)}</p><p class="text-xs text-white/80">${esc(asset.student_code)} · ${esc(asset.student_room)}</p></div></div></div>` : ''}</div><div class="space-y-3 p-4"><div class="flex items-start justify-between gap-3"><div><h3 class="font-bold text-slate-900">${esc(asset.label)}</h3><p class="mt-1 text-xs text-slate-500">${busy ? `ยืม ${fmtDate(asset.borrowed_at)}` : 'ไม่มีรายการยืมค้าง'}</p></div><span class="rounded-full px-2.5 py-1 text-xs font-bold ${badge}">${status}</span></div>${asset.return_photo_path ? `<div class="rounded-xl bg-slate-50 p-3"><p class="mb-2 text-xs font-bold text-slate-600">รูปหลักฐานคืน · ลบ ${fmtDate(asset.proof_delete_after)}</p>${photoCard(asset.proof_url, 'หลักฐานคืนอุปกรณ์', 'h-36 w-full')}<button data-proof-view="${asset.loan_id}" class="mt-2 text-xs font-semibold text-indigo-700">เปิดรูปหลักฐาน</button></div>` : ''}<div class="flex flex-wrap gap-2"><button data-edit-asset="${asset.id}" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">แก้ชื่อ/รูป</button><button data-print-qr="${asset.id}" class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white">พิมพ์ QR</button>${asset.loan_status === 'return_pending' ? `<button data-confirm-return="${asset.loan_id}" class="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white">ยืนยันรับคืน</button>` : ''}</div></div></article>`
         }).join('')}</div>
         <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-4"><div><h3 class="font-bold text-slate-900">ประวัติการยืมคืน</h3><p class="mt-1 text-xs text-slate-500">แสดงรายการล่าสุด ${historyWithUrls.length} รายการ</p></div><input id="pe-history-date" type="date" class="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"></div>
-          ${historyWithUrls.length ? `<div class="divide-y divide-slate-100">${historyWithUrls.map(row => `<article data-history-date="${new Date(row.borrowed_at).toISOString().slice(0,10)}" class="grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-center"><div class="flex min-w-0 items-center gap-3">${row.student_image_url ? `<img src="${esc(row.student_image_url)}" alt="" class="h-10 w-10 rounded-full object-cover">` : '<span class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100">👤</span>'}<div class="min-w-0"><p class="truncate text-sm font-bold text-slate-900">${esc(row.label)} · ${esc(row.student_name)}</p><p class="mt-0.5 text-xs text-slate-500">${esc(row.student_code)} · ${esc(row.student_room)} · ยืม ${fmtDate(row.borrowed_at)}${row.return_submitted_at ? ` · ส่งคืน ${fmtDate(row.return_submitted_at)}` : ''}${row.returned_at ? ` · รับคืน ${fmtDate(row.returned_at)}` : ''}</p>${row.return_photo_path ? `<button data-history-proof="${row.loan_id}" class="mt-1 text-xs font-semibold text-indigo-700">เปิดรูปหลักฐาน · ลบ ${fmtDate(row.proof_delete_after)}</button>` : row.status !== 'borrowed' ? '<p class="mt-1 text-xs text-slate-400">รูปหลักฐานถูกลบหรือไม่มีไฟล์แล้ว</p>' : ''}</div></div><span class="w-fit rounded-full px-2.5 py-1 text-xs font-bold ${row.status==='returned'?'bg-emerald-100 text-emerald-800':row.status==='return_pending'?'bg-amber-100 text-amber-800':'bg-indigo-100 text-indigo-800'}">${row.status==='returned'?'คืนแล้ว':row.status==='return_pending'?'รอตรวจรับ':'กำลังยืม'}</span></article>`).join('')}</div>` : '<p class="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการยืม</p>'}
+          ${historyWithUrls.length ? `<div class="divide-y divide-slate-100">${historyWithUrls.map(row => `<article data-history-date="${new Date(row.borrowed_at).toISOString().slice(0,10)}" class="grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-center"><div class="flex min-w-0 items-center gap-3">${row.student_image_url ? `<img src="${esc(row.student_image_url)}" alt="" class="h-10 w-10 rounded-full object-cover">` : '<span class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100">👤</span>'}<div class="min-w-0"><p class="truncate text-sm font-bold text-slate-900">${esc(row.label)} · ${esc(row.student_name)}</p><p class="mt-0.5 text-xs text-slate-500">${esc(row.student_code)} · ${esc(row.student_room)} · ยืม ${fmtDate(row.borrowed_at)}${row.return_submitted_at ? ` · ส่งคืน ${fmtDate(row.return_submitted_at)}` : ''}${row.returned_at ? ` · รับคืน ${fmtDate(row.returned_at)}` : ''}</p>${row.handoff_history?.length ? `<p class="mt-1 text-xs font-semibold text-emerald-700">ส่งต่อ: ${row.handoff_history.map(h => `${esc(h.from_student_name)} → ${esc(h.to_student_name)} (${fmtDate(h.accepted_at)})`).join(' · ')}</p>` : ''}${row.return_photo_path ? `<button data-history-proof="${row.loan_id}" class="mt-1 text-xs font-semibold text-indigo-700">เปิดรูปหลักฐาน · ลบ ${fmtDate(row.proof_delete_after)}</button>` : row.status !== 'borrowed' ? '<p class="mt-1 text-xs text-slate-400">รูปหลักฐานถูกลบหรือไม่มีไฟล์แล้ว</p>' : ''}</div></div><span class="w-fit rounded-full px-2.5 py-1 text-xs font-bold ${row.status==='returned'?'bg-emerald-100 text-emerald-800':row.status==='return_pending'?'bg-amber-100 text-amber-800':'bg-indigo-100 text-indigo-800'}">${row.status==='returned'?'คืนแล้ว':row.status==='return_pending'?'รอตรวจรับ':'กำลังยืม'}</span></article>`).join('')}</div>` : '<p class="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการยืม</p>'}
         </section>
         ${assetsWithUrls.length ? '' : '<div class="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500">ยังไม่มีชุดอุปกรณ์ เพิ่มเครื่องแรกได้จากแบบฟอร์มด้านบน</div>'}
       </div>`
@@ -303,7 +366,7 @@ export async function initializePrayerEquipmentNotifications() {
       .on('postgres_changes', { event:'*', schema:'public', table:'prayer_scanner_equipment_loans' }, async event => {
         const row = event.new || {}
         if (!row.id || !['borrowed','return_pending'].includes(row.status)) return
-        const seenKey = `${row.id}:${row.status}`
+        const seenKey = `${row.id}:${row.student_id}:${row.status}`
         window._prayerEquipmentSeen ||= new Set()
         if (window._prayerEquipmentSeen.has(seenKey)) return
         window._prayerEquipmentSeen.add(seenKey)
@@ -311,7 +374,7 @@ export async function initializePrayerEquipmentNotifications() {
           const overview = await call('prayer_equipment_staff_overview')
           const asset = (overview || []).find(item => Number(item.loan_id) === Number(row.id))
           if (!asset) return
-          const label = row.status === 'borrowed' ? 'มีการยืมเครื่องสแกน' : 'มีรายการคืนรอตรวจรับ'
+          const label = row.status === 'return_pending' ? 'มีรายการคืนรอตรวจรับ' : event.eventType === 'UPDATE' ? 'มีการรับช่วงต่อเครื่องสแกน' : 'มีการยืมเครื่องสแกน'
           const overlay = document.createElement('div')
           overlay.className='fixed inset-0 z-[380] flex items-center justify-center bg-slate-950/60 p-4'
           overlay.innerHTML=`<section class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"><p class="text-xs font-bold uppercase tracking-wide text-emerald-700">แจ้งเตือนอุปกรณ์</p><h2 class="mt-1 text-xl font-extrabold text-slate-900">${label}</h2><div class="mt-4 flex items-center gap-3"><img src="${esc(asset.student_image_url || '')}" alt="" class="h-14 w-14 rounded-full border border-slate-200 bg-slate-100 object-cover"><div><p class="font-bold text-slate-900">${esc(asset.student_name)}</p><p class="text-sm text-slate-500">${esc(asset.label)} · ${fmtDate(row.borrowed_at || row.return_submitted_at)}</p></div></div><button class="mt-5 w-full rounded-xl bg-emerald-700 px-4 py-3 font-bold text-white">รับทราบ</button></section>`

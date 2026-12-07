@@ -280,8 +280,8 @@ async function init() {
   await _loadHeader()
   _bindNav()
   initInstallPrompt()
-  const equipmentQr = new URLSearchParams(location.search).get('prayer_equipment')
-  navigate(equipmentQr ? 'prayer_equipment' : 'overview')
+  const equipmentParams = new URLSearchParams(location.search)
+  navigate(equipmentParams.has('prayer_equipment') || equipmentParams.has('prayer_handoff') ? 'prayer_equipment' : 'overview')
   _checkQrPickupNotice()
 
   _startStudentPolling()   // polling 30 วิ
@@ -398,7 +398,7 @@ const ROUTES = {
   prayer_scanner: () => renderStudentPrayerScanner(_student),
   asr_prayer: () => renderStudentPrayerScanner(_student, { prayerType: 'asr' }),
   prayer_scan_history: () => renderStudentPrayerScanHistory(_student),
-  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1220').then(m => m.renderStudentPrayerEquipment(_student)),
+  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1221').then(m => m.renderStudentPrayerEquipment(_student)),
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
@@ -484,9 +484,10 @@ async function navigate(view) {
     if (navigationToken !== _studentNavigationToken) return
   }
   window._cleanupPrayerEquipmentQr?.()
-  if (view !== 'prayer_equipment' && new URLSearchParams(location.search).has('prayer_equipment')) {
+  if (view !== 'prayer_equipment' && (new URLSearchParams(location.search).has('prayer_equipment') || new URLSearchParams(location.search).has('prayer_handoff'))) {
     const params = new URLSearchParams(location.search)
     params.delete('prayer_equipment')
+    params.delete('prayer_handoff')
     const query = params.toString()
     history.replaceState({}, '', location.pathname + (query ? `?${query}` : '') + location.hash)
   }
