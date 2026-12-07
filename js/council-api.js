@@ -254,7 +254,7 @@ export async function removeEndorsementPhrase(id) {
 // ─── รายชื่อสภาปัจจุบัน (public roster) ───────────────────────────────────────
 export async function getCouncilMembers(academicYear, termId) {
   let q = supabase.from('council_members')
-    .select('id, term_id, position_id, student_id, academic_year, status, source, position_role, appointment_method, appointment_order_ref, appointment_reason, appointment_evidence_url, term_start_date, term_end_date, can_create_activities, council_positions(gender, position_name, sort_order, is_elected), students(id, full_name, student_code, main_room, gender, image_url, photo_url)')
+    .select('id, term_id, position_id, student_id, academic_year, status, source, position_role, appointment_method, appointment_order_ref, appointment_reason, appointment_evidence_url, term_start_date, term_end_date, can_create_activities, can_manage_attendance, council_positions(gender, position_name, sort_order, is_elected), students(id, full_name, student_code, main_room, gender, image_url, photo_url)')
     .in('status', ['active', 'designate', 'ended'])
   if (termId) q = q.eq('term_id', termId)
   if (academicYear) q = q.eq('academic_year', academicYear)
@@ -294,7 +294,7 @@ export async function getMyCouncilApplications(studentId, termId) {
 
 export async function getMyCouncilMembership(studentId, termId) {
   let q = supabase.from('council_members')
-    .select('id, term_id, position_id, status, source, position_role, term_start_date, term_end_date, can_create_activities, council_positions(position_name, gender, is_elected)')
+    .select('id, term_id, position_id, status, source, position_role, term_start_date, term_end_date, can_create_activities, can_manage_attendance, council_positions(position_name, gender, is_elected)')
     .eq('student_id', studentId).in('status', ['active', 'designate'])
   if (termId) q = q.eq('term_id', termId)
   const { data, error } = await q
@@ -305,6 +305,14 @@ export async function getMyCouncilMembership(studentId, termId) {
 // มอบ/ถอนสิทธิ์ "สร้างกิจกรรมเอง" — RPC เช็คสิทธิ์ผู้เรียกฝั่ง DB เอง (แอดมิน หรือประธานสภาเพศเดียวกับเป้าหมาย)
 export async function setMemberCanCreateActivities(memberId, value) {
   const { error } = await supabase.rpc('set_council_member_can_create', { p_member_id: memberId, p_value: !!value })
+  if (error) throw error
+}
+
+// มอบ/ถอนสิทธิ์จัดการเช็คชื่อรายวัน — RPC จำกัดการมอบสิทธิ์ตามเพศของประธานฝั่งเซิร์ฟเวอร์
+export async function setMemberCanManageAttendance(memberId, value) {
+  const { error } = await supabase.rpc('set_council_member_attendance_manager', {
+    p_member_id: Number(memberId), p_value: !!value,
+  })
   if (error) throw error
 }
 
@@ -1140,10 +1148,11 @@ export async function saveCouncilDailyDutyAttendance({ termId, dutyDate, dutyTyp
   return Number(data) || 0
 }
 
-export async function createCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds }) {
-  const { data, error } = await supabase.rpc('create_council_daily_duty_qr', {
+export async function createCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds, durationSeconds = 90, previousToken = null }) {
+  const { data, error } = await supabase.rpc('create_council_daily_duty_qr_with_duration', {
     p_term_id: Number(termId), p_duty_date: dutyDate, p_duty_type: dutyType,
-    p_membership_ids: membershipIds.map(Number),
+    p_membership_ids: membershipIds.map(Number), p_duration_seconds: Number(durationSeconds),
+    p_previous_token: previousToken,
   })
   if (error) throw error
   return Array.isArray(data) ? data[0] : data
@@ -1155,9 +1164,10 @@ export async function getCouncilDailyDutyQrScans(token) {
   return data ?? []
 }
 
-export async function createCouncilActivityQr({ activityId, membershipIds }) {
-  const { data, error } = await supabase.rpc('create_council_activity_qr', {
+export async function createCouncilActivityQr({ activityId, membershipIds, durationSeconds = 90, previousToken = null }) {
+  const { data, error } = await supabase.rpc('create_council_activity_qr_with_duration', {
     p_activity_id: Number(activityId), p_membership_ids: membershipIds.map(Number),
+    p_duration_seconds: Number(durationSeconds), p_previous_token: previousToken,
   })
   if (error) throw error
   return Array.isArray(data) ? data[0] : data

@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
-import { getFriendlyErrorMessage } from './ui.js?v=10.22.1222'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1222'
+import { getFriendlyErrorMessage } from './ui.js?v=10.22.1223'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1223'
 
 export async function openStudentAttendanceQrScanner(student) {
   document.getElementById('student-attendance-checkin-modal')?.remove()

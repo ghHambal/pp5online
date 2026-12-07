@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1222'
+import { APP_VERSION } from './version.js?v=10.22.1223'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1223': [
+    'ให้ประธานสภามอบหมายสมาชิกฝ่ายเดียวกันดูแลเช็คชื่อ พร้อมตั้งเวลา QR และออก QR ใหม่โดยคงผลสแกนเดิม',
+  ],
   '10.22.1222': [
     'เพิ่มปุ่มสแกน QR เช็คอินเวรและเข้าร่วมกิจกรรมให้สมาชิกสภาในแถบด้านบนของหน้าระบบสภา',
   ],

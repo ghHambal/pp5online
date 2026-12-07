@@ -6,7 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1222'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1223'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -25,6 +25,7 @@ import {
   createCouncilActivityQr, getCouncilActivityQrScans,
   getCouncilSavingsOverview, recordCouncilSavingsDeposit, reverseCouncilSavingsDeposit,
   getCouncilPositions, getCouncilMembers, getCouncilOfficerAssignments, assignCouncilOfficer,
+  setMemberCanManageAttendance,
   createCouncilPosition, updateCouncilPosition, deleteCouncilPosition,
   getCouncilElectionConfigs, getMyCouncilApplications, getMyCouncilMembership,
   submitCouncilApplication, getPendingEndorsements, getEndorsementPhrases,
@@ -381,6 +382,8 @@ async function init() {
   // ประธานสภา (chair) — นักเรียนที่ล็อกอินอยู่และมีสมาชิกภาพ active ในตำแหน่งที่ is_elected=true
   // ได้สิทธิ์จัดการกิจกรรม/ประกาศเท่าแอดมิน (RLS คุมไว้แล้ว ดู patch_council_phase3_activities_news.sql)
   const isChair = role === 'student' && membership.some(m => m.status === 'active' && m.council_positions?.is_elected)
+  const attendanceManagerMembership = membership.find(m => m.status === 'active' && m.can_manage_attendance)
+  const isAttendanceDelegate = role === 'student' && !!attendanceManagerMembership
   const isSavingsTreasurer = role === 'student' && membership.some(m =>
     m.status === 'active' && m.council_positions?.position_name === 'เหรัญญิก')
   // สิทธิ์สร้างกิจกรรม/การประชุมเองได้ทันที (ไม่ใช่แค่จัดการกิจกรรมที่มีอยู่แล้วผ่าน owner_member_id)
@@ -415,7 +418,8 @@ async function init() {
 
   ctx = {
     role, isAdmin, isChair, isCouncilAdvisor, isSavingsTreasurer, isStudentAffairsHead, isSchoolDirector, isExecutive,
-    canCreateActivities, chairGender, canScanIbadatPrayer,
+    canCreateActivities, chairGender, canScanIbadatPrayer, isAttendanceDelegate,
+    attendanceManagerGender: chairGender ?? attendanceManagerMembership?.council_positions?.gender ?? null,
     student, applications, membership, positions, members, elections, officers, cfg,
     teacher, homeroomMainRooms, pendingEndorsements, endorsementPhrases, advisorPositionIds,
   }
@@ -467,8 +471,11 @@ async function switchCouncilTerm(termId) {
     ctx.applications = applications; ctx.membership = membership
     ctx.isSavingsTreasurer = membership.some(m => m.status === 'active' && m.council_positions?.position_name === 'เหรัญญิก')
     ctx.isChair = membership.some(m => m.status === 'active' && m.council_positions?.is_elected)
+    const attendanceManagerMembership = membership.find(m => m.status === 'active' && m.can_manage_attendance)
+    ctx.isAttendanceDelegate = ctx.role === 'student' && !!attendanceManagerMembership
     ctx.canCreateActivities = ctx.isChair || membership.some(m => m.status === 'active' && m.can_create_activities)
     ctx.chairGender = membership.find(m => m.status === 'active' && m.council_positions?.is_elected)?.council_positions?.gender ?? null
+    ctx.attendanceManagerGender = ctx.chairGender ?? attendanceManagerMembership?.council_positions?.gender ?? null
     ctx.canScanIbadatPrayer = hasIbadatPrayerScannerAccess({
       role: ctx.role, isAdmin: ctx.isAdmin, isCouncilAdvisor: ctx.isCouncilAdvisor,
       advisorPositionIds: ctx.advisorPositionIds, membership, positions: ctx.positions,
@@ -561,7 +568,7 @@ function getNavItems() {
   items.push({ id: 'roster', icon: '🏛️', label: 'สภาของเรา', group: 'council' })
   if (ctx.canScanIbadatPrayer) items.push({ id: 'ibadatScanner', icon: '🕌', label: 'ผู้สแกนละหมาด', group: 'council' })
   if (ctx.isChair && ctx.chairGender === 'W') items.push({ id: 'prayerDuty', icon: '🗓️', label: 'เวรสแกนละหมาด', group: 'council' })
-  if (ctx.isAdmin || ctx.isChair || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)) items.push({ id: 'dutyTracker', icon: '🗓️', label: 'บันทึกเวรรายวัน', group: 'council' })
+  if (ctx.isAdmin || ctx.isChair || ctx.isAttendanceDelegate || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)) items.push({ id: 'dutyTracker', icon: '🗓️', label: 'บันทึกเวรรายวัน', group: 'council' })
   items.push({ id: 'activities', icon: '📅', label: 'กิจกรรม/การเข้าร่วม', group: 'council' })
   if (ctx.isAdmin || ctx.isCouncilAdvisor || ctx.isSavingsTreasurer || ctx.membership.some(m => m.status === 'active')) {
     items.push({ id: 'savings', icon: '💰', label: 'เงินออมสภา', group: 'council' })
@@ -3317,6 +3324,8 @@ function renderRosterView() {
       ${m.status !== 'active' ? `<span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[0.625rem] font-bold ${m.status === 'designate' ? 'bg-[var(--gold-soft)] text-[var(--gold-ink)]' : 'bg-[var(--surface-2)] text-[var(--muted)]'}">${m.status === 'designate' ? 'ว่าที่สมาชิก' : 'หมดวาระ'}</span>` : ''}
       ${(ctx.isAdmin || (ctx.isChair && ctx.chairGender === m.council_positions?.gender)) ? `
         <button type="button" class="btn-toggle-can-create w-full mt-2 text-[0.625rem] font-bold py-1 rounded-[8px] border ${m.can_create_activities ? 'border-[var(--ok-soft-line)] bg-[var(--ok-soft)] text-[#106143]' : 'border-[var(--line)] text-[var(--muted)]'}" data-id="${m.id}" data-value="${m.can_create_activities ? '' : '1'}">${m.can_create_activities ? '✅ สร้างกิจกรรมได้' : '➕ ให้สิทธิ์สร้างกิจกรรม'}</button>` : ''}
+      ${(m.status === 'active' && (ctx.isAdmin || (ctx.isChair && ctx.chairGender === m.council_positions?.gender))) ? `
+        <button type="button" class="btn-toggle-attendance-manager w-full mt-1 text-[0.625rem] font-bold py-1 rounded-[8px] border ${m.can_manage_attendance ? 'border-[var(--ok-soft-line)] bg-[var(--ok-soft)] text-[#106143]' : 'border-[var(--line)] text-[var(--muted)]'}" data-id="${m.id}" data-value="${m.can_manage_attendance ? '' : '1'}">${m.can_manage_attendance ? '✅ รับผิดชอบเช็คชื่อ' : '➕ มอบสิทธิ์เช็คชื่อ'}</button>` : ''}
       ${(ctx.isAdmin || ctx.isCouncilAdvisor) && termIsEditable() ? `
         <div class="flex gap-1.5 mt-2 pt-2 border-t border-[var(--line-soft)]">
           <button type="button" class="btn-edit-council-member flex-1 text-[0.6875rem] font-bold py-1 rounded-[8px] border border-[var(--line)] text-[var(--ink-2)] hover:bg-[var(--surface-2)]" data-id="${m.id}">✏️ แก้ไข</button>
@@ -4165,7 +4174,7 @@ function renderDailyDutyTracker() {
 
 function councilDutyVisibleMembers() {
   const isStaff = ctx.isAdmin || ctx.isCouncilAdvisor
-  const managerGender = ctx.isChair && !isStaff ? ctx.chairGender : null
+  const managerGender = !isStaff && (ctx.isChair || ctx.isAttendanceDelegate) ? ctx.attendanceManagerGender : null
   return membersVisibleToCouncilAdvisor(ctx.members).filter(member => member.status === 'active')
     .filter(member => !managerGender || normalizeGender(member.council_positions?.gender) === normalizeGender(managerGender))
 }
@@ -4222,12 +4231,13 @@ function renderCouncilAttendanceDayModal() {
       && (!requiredStudentIds || requiredStudentIds.has(Number(member.student_id))))
     const checked = dutyCalendarActivityAttendance[selectedActivity.id] || new Set()
     const manageable = canManageActivity(selectedActivity)
+    const canShowQr = manageable || (ctx.isAttendanceDelegate && (!selectedActivity.gender || normalizeGender(selectedActivity.gender) === normalizeGender(ctx.attendanceManagerGender)))
     const checkedCount = eventMembers.filter(member => checked.has(member.student_id)).length
     const activityRows = eventMembers.map((member, index) => {
       const done = checked.has(member.student_id)
       return `<div class="flex items-center gap-2 border-t border-[var(--line-soft)] py-2"><span class="w-5 text-right text-[10px] text-[var(--muted)]">${index + 1}</span>${studentPhoto(member.students, 'w-10 h-10')}<span class="min-w-0 flex-1"><b class="block truncate text-xs">${esc(member.students?.full_name || '—')}</b><small class="text-[10px] text-[var(--muted)]">${esc(member.students?.student_code || '')} · ${esc(member.council_positions?.position_name || '')}</small></span>${manageable ? `<button type="button" class="council-day-activity-toggle rounded-lg border px-3 py-2 text-[10px] font-bold ${done ? 'border-transparent bg-emerald-500 text-white' : 'border-[var(--line)] bg-[var(--surface)] text-[var(--muted)]'}" data-activity-id="${selectedActivity.id}" data-student-id="${member.student_id}" data-checked="${done ? '1' : '0'}">${done ? '✓ เช็คแล้ว · ยกเลิก' : '＋ เช็คชื่อ'}</button>` : `<span class="text-[10px] ${done ? 'text-emerald-700' : 'text-[var(--muted)]'}">${done ? '✓ เช็คแล้ว' : 'ยังไม่เช็ค'}</span>`}</div>`
     }).join('')
-    return `<section class="rounded-xl border border-[var(--line-soft)] p-3"><div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold text-sm">🎯 ${esc(selectedActivity.title)}</h3><p class="text-[10px] text-[var(--muted)]">${esc(selectedActivity.location || '')}${selectedActivity.owner_text ? ` · ${esc(selectedActivity.owner_text)}` : ''} · เช็คแล้ว ${checkedCount}/${eventMembers.length}</p></div>${manageable ? `<div class="flex flex-wrap gap-1.5"><button type="button" id="council-duty-activity-show-qr" ${eventMembers.length ? '' : 'disabled'} class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">▦ แสดง QR ให้นักเรียนเช็คชื่อ</button><button type="button" id="council-duty-activity-scan" class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white">📷 สแกน QR</button></div>` : ''}</div><div class="mt-3">${activityRows || '<p class="py-6 text-center text-xs text-[var(--muted)]">ไม่มีสมาชิกตามตัวกรองนี้</p>'}</div></section>`
+    return `<section class="rounded-xl border border-[var(--line-soft)] p-3"><div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold text-sm">🎯 ${esc(selectedActivity.title)}</h3><p class="text-[10px] text-[var(--muted)]">${esc(selectedActivity.location || '')}${selectedActivity.owner_text ? ` · ${esc(selectedActivity.owner_text)}` : ''} · เช็คแล้ว ${checkedCount}/${eventMembers.length}</p></div>${canShowQr ? `<div class="flex flex-wrap gap-1.5"><button type="button" id="council-duty-activity-show-qr" ${eventMembers.length ? '' : 'disabled'} class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">▦ แสดง QR ให้นักเรียนเช็คชื่อ</button>${manageable ? '<button type="button" id="council-duty-activity-scan" class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white">📷 สแกน QR</button>' : ''}</div>` : ''}</div><div class="mt-3">${activityRows || '<p class="py-6 text-center text-xs text-[var(--muted)]">ไม่มีสมาชิกตามตัวกรองนี้</p>'}</div></section>`
   })() : ''
   const statusButtons = member => {
     const selectedStatus = statuses[member.id] ?? byId.get(Number(member.id))?.status ?? null
@@ -4267,7 +4277,7 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
   const subtitle = isActivity
     ? `${activityTitle} · ${dutyDate ? dateFromKey(dutyDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}`
     : `${({ assembly: 'กิจกรรมเข้าแถว', dhuhr: 'เวรช่วงละหมาดดุฮรี', asr: 'เวรช่วงละหมาดอัศรี' })[dutyType]} · ${dateFromKey(dutyDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}`
-  modal.innerHTML = `<section class="relative flex max-h-full w-full max-w-3xl flex-col items-center overflow-y-auto rounded-3xl bg-white p-4 text-center shadow-2xl sm:p-7" role="dialog" aria-modal="true" aria-label="QR เช็คอิน${isActivity ? 'กิจกรรม' : 'เวรรายวัน'}"><button type="button" data-qr-close class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-3xl leading-none text-slate-500 shadow" aria-label="ปิด">×</button><div class="w-full shrink-0 pr-12 text-left"><h2 class="text-lg font-extrabold text-slate-900 sm:text-xl">QR เช็คอิน${isActivity ? 'กิจกรรม' : 'เวรรายวัน'}</h2><p class="mt-1 text-sm text-slate-600">${esc(subtitle)}</p><p class="mt-1 text-xs text-slate-500">สมาชิกสภาที่อยู่ในรายการที่คุณมีสิทธิ์ดูแลสามารถสแกนได้</p></div><div class="my-4 flex min-h-0 w-full flex-1 items-center justify-center"><div class="relative flex aspect-square w-[min(72vw,62vh,560px)] max-w-full items-center justify-center rounded-2xl bg-white p-2 shadow-[0_0_0_1px_rgba(15,23,42,.08)]"><canvas data-qr-canvas class="block h-full w-full max-h-full max-w-full object-contain"></canvas><div data-qr-overlay class="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-white/95 p-5"><p data-qr-status class="text-sm font-bold text-slate-600">กำลังสร้าง QR Code...</p><button type="button" data-qr-renew class="mt-3 hidden min-h-11 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-extrabold text-white shadow">ออก QR Code ใหม่</button></div></div></div><p data-qr-countdown class="shrink-0 text-sm font-extrabold text-amber-700">เตรียม QR Code</p><div class="mt-2 h-2 w-full max-w-xl shrink-0 overflow-hidden rounded-full bg-slate-100"><div data-qr-progress class="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-1000"></div></div><p class="mt-2 shrink-0 text-xs text-slate-500">ให้นักเรียนเปิดกล้องเช็กชื่อ / เช็กอินในหน้าโปรไฟล์</p></section><div data-qr-notifications class="pointer-events-none fixed right-3 top-3 z-[280] flex max-w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 sm:right-6 sm:top-6"></div>`
+  modal.innerHTML = `<section class="relative flex max-h-full w-full max-w-3xl flex-col items-center overflow-y-auto rounded-3xl bg-white p-4 text-center shadow-2xl sm:p-7" role="dialog" aria-modal="true" aria-label="QR เช็คอิน${isActivity ? 'กิจกรรม' : 'เวรรายวัน'}"><button type="button" data-qr-close class="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-3xl leading-none text-slate-500 shadow" aria-label="ปิด">×</button><div class="w-full shrink-0 pr-12 text-left"><h2 class="text-lg font-extrabold text-slate-900 sm:text-xl">QR เช็คอิน${isActivity ? 'กิจกรรม' : 'เวรรายวัน'}</h2><p class="mt-1 text-sm text-slate-600">${esc(subtitle)}</p><p class="mt-1 text-xs text-slate-500">สมาชิกสภาที่อยู่ในรายการที่คุณมีสิทธิ์ดูแลสามารถสแกนได้</p></div><label class="mt-3 flex w-full shrink-0 items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2 text-left text-xs font-bold text-slate-700">เวลานับถอยหลังต่อ QR (วินาที)<input data-qr-duration type="number" inputmode="numeric" min="10" max="600" step="10" value="90" class="w-24 rounded-lg border border-slate-200 bg-white px-2 py-2 text-center text-sm font-extrabold text-slate-900" aria-label="เวลานับถอยหลัง QR เป็นวินาที"><span class="text-[10px] font-medium text-slate-500">10–600</span></label><div class="my-4 flex min-h-0 w-full flex-1 items-center justify-center"><div class="relative flex aspect-square w-[min(72vw,62vh,560px)] max-w-full items-center justify-center rounded-2xl bg-white p-2 shadow-[0_0_0_1px_rgba(15,23,42,.08)]"><canvas data-qr-canvas class="block h-full w-full max-h-full max-w-full object-contain"></canvas><div data-qr-overlay class="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-white/95 p-5"><p data-qr-status class="text-sm font-bold text-slate-600">กำหนดเวลาแล้วกดสร้าง QR Code</p><button type="button" data-qr-renew class="mt-3 min-h-11 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-extrabold text-white shadow">สร้าง QR Code</button></div></div></div><p data-qr-countdown class="shrink-0 text-sm font-extrabold text-amber-700">ตั้งเวลาที่ต้องการก่อนเริ่ม</p><div class="mt-2 h-2 w-full max-w-xl shrink-0 overflow-hidden rounded-full bg-slate-100"><div data-qr-progress class="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-1000"></div></div><p class="mt-2 shrink-0 text-xs text-slate-500">ให้นักเรียนเปิดกล้องเช็กชื่อ / เช็กอินในหน้าโปรไฟล์</p></section><div data-qr-notifications class="pointer-events-none fixed right-3 top-3 z-[280] flex max-w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-2 sm:right-6 sm:top-6"></div>`
   document.body.appendChild(modal)
   const notifications = modal.querySelector('[data-qr-notifications]')
   const closeButton = modal.querySelector('[data-qr-close]')
@@ -4277,10 +4287,12 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
   const canvas = modal.querySelector('[data-qr-canvas]')
   const countdown = modal.querySelector('[data-qr-countdown]')
   const progress = modal.querySelector('[data-qr-progress]')
+  const durationInput = modal.querySelector('[data-qr-duration]')
   const scansByMember = new Map()
   const sessionTokens = []
   let activeToken = null
   let expiresAt = 0
+  let activeDurationSeconds = 90
   let closed = false
   let generating = false
   let timerId = null
@@ -4301,43 +4313,58 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
   }
   const createQr = async () => {
     if (closed || generating) return
+    const durationSeconds = Number(durationInput.value)
+    if (!Number.isInteger(durationSeconds) || durationSeconds < 10 || durationSeconds > 600) {
+      status.textContent = 'กรุณากำหนดเวลาระหว่าง 10–600 วินาที'
+      overlay.classList.remove('hidden')
+      renewButton.classList.remove('hidden')
+      renewButton.disabled = true
+      return
+    }
     generating = true
+    renewButton.disabled = true
     renewButton.classList.add('hidden')
     overlay.classList.remove('hidden')
     status.textContent = 'กำลังสร้าง QR Code...'
     try {
+      const previousToken = activeToken
+      if (previousToken) await pollScans(previousToken)
       const session = isActivity
-        ? await createCouncilActivityQr({ activityId, membershipIds })
-        : await createCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds })
+        ? await createCouncilActivityQr({ activityId, membershipIds, durationSeconds, previousToken })
+        : await createCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipIds, durationSeconds, previousToken })
       if (closed) return
       if (!session?.token || !session?.expires_at) throw new Error('ระบบไม่ได้รับ QR session ที่ถูกต้อง')
+      activeDurationSeconds = durationSeconds
       activeToken = session.token
       sessionTokens.push(activeToken)
       expiresAt = new Date(session.expires_at).getTime()
+      if (previousToken) await pollScans(previousToken)
       await QRCode.toCanvas(canvas, `${isActivity ? 'PP5CACT' : 'PP5CDUTY'}:${activeToken}`, {
         width: 700, margin: 4, errorCorrectionLevel: 'M',
         color: { dark: '#0f172a', light: '#ffffff' },
       })
       if (closed) return
       overlay.classList.add('hidden')
-      countdown.textContent = 'QR พร้อมสแกน · หมดอายุใน 90 วินาที'
+      countdown.textContent = `QR พร้อมสแกน · หมดอายุใน ${activeDurationSeconds} วินาที`
+      renewButton.disabled = false
       await pollScans()
     } catch (error) {
       if (!closed) {
         status.textContent = getFriendlyErrorMessage(error)
         overlay.classList.remove('hidden')
         renewButton.classList.remove('hidden')
+        renewButton.disabled = false
       }
     } finally {
       generating = false
     }
   }
-  const pollScans = async () => {
-    if (closed || !activeToken) return
+  const pollScans = async (token = activeToken) => {
+    if (closed || !token) return
     try {
       const scans = isActivity
-        ? await getCouncilActivityQrScans(activeToken)
-        : await getCouncilDailyDutyQrScans(activeToken)
+        ? await getCouncilActivityQrScans(token)
+        : await getCouncilDailyDutyQrScans(token)
       for (const scan of scans) {
         const key = Number(scan.membership_id)
         const known = scansByMember.has(key)
@@ -4366,24 +4393,38 @@ async function openCouncilDailyDutyQr({ termId, dutyDate, dutyType, membershipId
   const onKeydown = event => { if (event.key === 'Escape') close() }
   closeButton.addEventListener('click', close)
   renewButton.addEventListener('click', createQr)
+  durationInput.addEventListener('input', () => {
+    const seconds = Number(durationInput.value)
+    const valid = Number.isInteger(seconds) && seconds >= 10 && seconds <= 600
+    renewButton.disabled = !valid
+    renewButton.textContent = activeToken
+      ? (expiresAt && Date.now() < expiresAt ? 'ใช้เวลานี้และออก QR ใหม่' : 'ออก QR Code ใหม่')
+      : 'สร้าง QR Code'
+    overlay.classList.remove('hidden')
+    renewButton.classList.remove('hidden')
+    status.textContent = valid
+      ? (activeToken ? 'ใช้เวลาที่เลือกเพื่อออก QR รอบใหม่' : 'กำหนดเวลาแล้วกดสร้าง QR Code')
+      : 'กรุณากำหนดเวลาระหว่าง 10–600 วินาที'
+  })
   modal.addEventListener('click', event => { if (event.target === modal) close() })
   document.addEventListener('keydown', onKeydown)
   timerId = window.setInterval(() => {
     const seconds = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000))
     if (seconds > 0) {
       countdown.textContent = `QR หมดอายุใน ${seconds} วินาที`
-      progress.style.transform = `scaleX(${Math.min(1, seconds / 90)})`
+      progress.style.transform = `scaleX(${Math.min(1, seconds / activeDurationSeconds)})`
     } else if (expiresAt) {
       countdown.textContent = 'QR หมดอายุแล้ว'
       progress.style.transform = 'scaleX(0)'
       overlay.classList.remove('hidden')
       status.textContent = 'หมดเวลาแล้ว ออก QR Code ใหม่เพื่อเช็คอินต่อ'
       renewButton.classList.remove('hidden')
+      renewButton.disabled = false
+      renewButton.textContent = 'ออก QR Code ใหม่'
       expiresAt = 0
     }
   }, 500)
   pollId = window.setInterval(pollScans, 2200)
-  await createQr()
 }
 
 function wireCouncilAttendanceDayModal() {
@@ -4567,7 +4608,7 @@ function wireCouncilAttendanceDayModal() {
 
 function printCouncilMonthlyDutyRoster() {
   const isStaff = ctx.isAdmin || ctx.isCouncilAdvisor
-  const managerGender = ctx.isChair && !isStaff ? ctx.chairGender : null
+  const managerGender = !isStaff && (ctx.isChair || ctx.isAttendanceDelegate) ? ctx.attendanceManagerGender : null
   let members = membersVisibleToCouncilAdvisor(ctx.members).filter(member => member.status === 'active')
   if (managerGender) members = members.filter(member => normalizeGender(member.council_positions?.gender) === normalizeGender(managerGender))
   members = [...members].sort((a, b) => String(a.students?.student_code || '').localeCompare(String(b.students?.student_code || ''), 'th'))
@@ -7130,6 +7171,24 @@ function wireContentEvents() {
         render()
       } catch (err) {
         showToast('บันทึกไม่สำเร็จ: ' + (getFriendlyErrorMessage(err)), 'error')
+        btn.disabled = false
+      }
+    })
+  })
+  document.querySelectorAll('.btn-toggle-attendance-manager').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.id), value = btn.dataset.value === '1'
+      btn.disabled = true
+      try {
+        await setMemberCanManageAttendance(id, value)
+        const member = ctx.members.find(item => Number(item.id) === id)
+        if (member) member.can_manage_attendance = value
+        const mine = ctx.membership.find(item => Number(item.id) === id)
+        if (mine) mine.can_manage_attendance = value
+        showToast(value ? 'มอบสิทธิ์รับผิดชอบเช็คชื่อแล้ว ✅' : 'ถอนสิทธิ์รับผิดชอบเช็คชื่อแล้ว ✅', 'success')
+        render()
+      } catch (error) {
+        showToast('บันทึกสิทธิ์ไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error')
         btn.disabled = false
       }
     })
