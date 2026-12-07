@@ -6,6 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1222'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -418,6 +419,10 @@ async function init() {
     student, applications, membership, positions, members, elections, officers, cfg,
     teacher, homeroomMainRooms, pendingEndorsements, endorsementPhrases, advisorPositionIds,
   }
+  const memberCheckinButton = document.getElementById('council-member-checkin')
+  const canMemberCheckIn = role === 'student' && !!student && membership.some(m => m.status === 'active')
+  memberCheckinButton?.classList.toggle('hidden', !canMemberCheckIn)
+  if (canMemberCheckIn) memberCheckinButton?.addEventListener('click', () => openStudentAttendanceQrScanner(student))
   electionYear = electionYearForTerm
   if (role === 'teacher' && pendingEndorsements.length && !hasExplicitViewRoute) setActiveView('endorse')
   render()

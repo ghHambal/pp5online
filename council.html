@@ -52,6 +52,10 @@
         </div>
         <p id="council-view-title" class="hidden md:block text-lg font-bold text-[var(--ink)]">หน้าหลัก</p>
         <div class="flex items-center gap-1.5 flex-shrink-0">
+          <button id="council-member-checkin" type="button" title="สแกน QR เพื่อเช็คอินปฏิบัติงานหรือเข้าร่วมกิจกรรม" aria-label="สแกน QR เพื่อเช็คอินปฏิบัติงานหรือเข้าร่วมกิจกรรม"
+            class="hidden min-h-11 flex items-center gap-1.5 rounded-full border border-[var(--primary-soft-line)] bg-[var(--primary-soft)] px-3 text-xs font-bold text-[var(--primary)] transition hover:bg-[var(--primary)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
+            <span aria-hidden="true">📷</span><span class="hidden sm:inline">สแกนเช็คอิน</span>
+          </button>
           <button id="council-theme-toggle" type="button" title="สลับธีมสว่าง/มืด"
             class="flex items-center gap-1.5 h-8 px-3 rounded-full border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] hover:bg-[var(--primary-soft)] transition text-xs font-semibold">
             <span id="council-theme-icon">🌓</span><span id="council-theme-label" class="hidden sm:inline">ตามระบบ</span>
@@ -80,6 +84,6 @@
     <div id="council-mobile-sheet" class="md:hidden"></div>
   </div>
 
-  <script type="module" src="/js/council.js?v=10.22.1221"></script>
+  <script type="module" src="/js/council.js?v=10.22.1222"></script>
 </body>
 </html>
