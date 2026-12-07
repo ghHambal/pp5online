@@ -1,6 +1,6 @@
 // js/teacher-views-quiz-analytics.js
 import { getClassStudents } from './api.js'
-import { getQuizAnalytics, getQuizQuestions } from './quiz-api.js'
+import { getQuizAnalytics, getQuizQuestionSources, getQuizQuestionPool, getQuizQuestions } from './quiz-api.js'
 import { _htmlEsc } from './teacher-views-utils.js'
 
 const HIST_BANDS = [
@@ -31,11 +31,15 @@ export async function openQuizAnalytics(quiz) {
   document.body.appendChild(m)
   m.querySelector('#qa-close').addEventListener('click', () => m.remove())
 
-  const [{ attempts, violations }, questions, students] = await Promise.all([
+  const [{ attempts, violations }, sources, students] = await Promise.all([
     getQuizAnalytics(quiz.id),
-    getQuizQuestions(quiz.bank_id),
+    getQuizQuestionSources(quiz.id).catch(() => ({ bankIds: [], questionIds: [] })),
     getClassStudents(quiz.class_id).catch(() => []),
   ])
+  const sourceBankIds = sources.bankIds.length ? sources.bankIds : [quiz.bank_id]
+  const questions = sourceBankIds.length
+    ? await getQuizQuestionPool(sourceBankIds, 1000).catch(() => getQuizQuestions(quiz.bank_id))
+    : []
 
   const studentById = Object.fromEntries(students.map(s => [s.id, s]))
   const questionById = Object.fromEntries(questions.map(q => [q.id, q]))

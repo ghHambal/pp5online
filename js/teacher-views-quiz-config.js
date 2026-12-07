@@ -2,7 +2,7 @@
 import '../css/quiz-makeup-modal.css'
 import '../css/quiz-config-wizard.css'
 import { getMyClasses, getClassStudents, getScoreColumns, getSystemConfig } from './api.js'
-import { getQuizzesForBank, getQuizQuestions, createQuiz, updateQuiz, startQuizLive, closeQuiz, openQuizMakeup, getQuizAttemptStudentIds, applyQuizScores, deleteQuiz, getTeacherStartedQuizCount } from './quiz-api.js'
+import { getQuizBanks, getQuizzesForBank, getQuizzesForClasses, getQuizQuestions, getQuizQuestionCount, getQuizQuestionPool, searchQuizQuestions, replaceQuizQuestionSources, createQuiz, updateQuiz, startQuizLive, closeQuiz, openQuizMakeup, getQuizAttemptStudentIds, applyQuizScores, deleteQuiz, getTeacherStartedQuizCount } from './quiz-api.js'
 import { showToast, showDangerConfirm, showQuizCloseChoice, getFriendlyErrorMessage } from './ui.js'
 import { setContent, setTitle, _htmlEsc } from './teacher-views-utils.js'
 import { loadKaTeX, renderMathIn } from './katex-loader.js'
@@ -20,6 +20,339 @@ const WRITE_MODE_LABEL = {
   highest: { label: 'เทียบเอาคะแนนสูงกว่า', hint: 'ถ้าคอลัมน์นี้มีคะแนนอยู่แล้ว (กรอกมือ/กิจกรรมอื่น) จะเก็บค่าที่สูงกว่าไว้ (ค่าเริ่มต้น)' },
   overwrite: { label: 'ทับคะแนนเก่า', hint: 'เขียนทับคะแนนเดิมในคอลัมน์นี้เสมอ ไม่ว่าเดิมจะมีค่าเท่าไหร่' },
   add: { label: 'บวกเพิ่มจากคะแนนเดิม', hint: 'บวกคะแนนที่ได้จากควิซนี้เข้ากับคะแนนที่มีอยู่แล้วในคอลัมน์ เหมาะกับคอลัมน์สะสมคะแนนจากหลายควิซ' },
+}
+
+export async function openClassFirstQuizCreator(teacher, availableBanks = []) {
+  if (!teacher) return
+  const returnFocusTo = document.activeElement
+  const classes = await getMyClasses(teacher.id).catch(() => [])
+  if (!classes.length) {
+    showToast('ยังไม่มีห้องเรียนที่สร้างแบบทดสอบได้', 'warning')
+    return
+  }
+  if (!availableBanks.length) {
+    showToast('สร้างคลังข้อสอบก่อน แล้วจึงนำข้อสอบมาใช้กับห้องเรียนได้', 'warning')
+    return
+  }
+
+  document.getElementById('quiz-class-source-picker')?.remove()
+  const modal = document.createElement('div')
+  modal.id = 'quiz-class-source-picker'
+  modal.className = 'fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/50 p-2 sm:p-5'
+  modal.setAttribute('role', 'dialog')
+  modal.setAttribute('aria-modal', 'true')
+  modal.setAttribute('aria-labelledby', 'qcs-title')
+
+  const subjects = [...new Map(availableBanks.filter(b => b.subject_id).map(b => [String(b.subject_id), {
+    id: String(b.subject_id), name: b.master_subjects?.subject_name || 'รายวิชาไม่ระบุชื่อ',
+  }])).values()].sort((a, b) => a.name.localeCompare(b.name, 'th'))
+  const grades = [...new Set(availableBanks.map(b => b.master_subjects?.grade_level).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'th'))
+  const selectedBanks = new Set()
+  const pinnedQuestions = new Map()
+  let searchTimer = null
+  let searchSequence = 0
+
+  modal.innerHTML = `
+    <section class="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <header class="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-6">
+        <div><h2 id="qcs-title" class="text-lg font-bold text-slate-900">สร้างแบบทดสอบให้ห้องเรียน</h2>
+          <p class="mt-1 text-sm text-slate-600">เลือกห้องก่อน แล้วค้นคลังและปักข้อสอบที่ต้องการใช้</p></div>
+        <button type="button" data-qcs-close class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">ปิด</button>
+      </header>
+      <div class="grid gap-3 border-b border-slate-200 bg-slate-50 px-4 py-4 sm:grid-cols-3 sm:px-6">
+        <label class="text-xs font-semibold text-slate-700">ห้องเรียน
+          <select id="qcs-room" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">เลือกห้องเรียน</option>
+            ${classes.map(c => `<option value="${c.id}">${_htmlEsc(c.master_subjects?.subject_name ?? 'รายวิชา')} · ${_htmlEsc(c.master_subjects?.grade_level ?? 'ไม่ระบุระดับ')} · ${_htmlEsc(c.class_name)} · ปี ${_htmlEsc(c.academic_year ?? '—')}/${_htmlEsc(c.semester ?? '—')}</option>`).join('')}
+          </select>
+        </label>
+        <label class="text-xs font-semibold text-slate-700">กรองคลังตามรายวิชา
+          <select id="qcs-subject" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">ทุกรายวิชา</option>${subjects.map(s => `<option value="${s.id}">${_htmlEsc(s.name)}</option>`).join('')}
+          </select>
+        </label>
+        <label class="text-xs font-semibold text-slate-700">กรองคลังตามระดับชั้น
+          <select id="qcs-grade" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${_htmlEsc(g)}">${_htmlEsc(g)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6 lg:flex-row">
+        <div class="min-w-0 flex-1 space-y-3">
+          <div>
+            <label for="qcs-search" class="text-sm font-bold text-slate-800">ค้นหาคลังหรือข้อความในโจทย์</label>
+            <input id="qcs-search" type="search" autocomplete="off" placeholder="พิมพ์ชื่อคลัง หัวข้อ หรือข้อความในคำถาม…" class="mt-1 w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+          </div>
+          <section aria-labelledby="qcs-banks-heading">
+            <div class="mb-2 flex items-center justify-between gap-2"><h3 id="qcs-banks-heading" class="text-sm font-bold text-slate-800">คลังที่ใช้สุ่ม</h3><span id="qcs-bank-count" class="text-xs text-slate-500">ยังไม่เลือก</span></div>
+            <div id="qcs-bank-list" class="divide-y divide-slate-100 rounded-xl border border-slate-200"></div>
+          </section>
+          <section aria-labelledby="qcs-questions-heading">
+            <div class="mb-2 flex items-center justify-between gap-2"><h3 id="qcs-questions-heading" class="text-sm font-bold text-slate-800">ข้อสอบที่เลือกเจาะจง</h3><span id="qcs-pin-count" class="text-xs text-slate-500">0 ข้อ</span></div>
+            <div id="qcs-question-list" class="space-y-2"></div>
+          </section>
+        </div>
+        <aside class="h-fit w-full shrink-0 rounded-xl border border-indigo-100 bg-indigo-50 p-4 lg:w-64">
+          <h3 class="text-sm font-bold text-indigo-950">แหล่งข้อสอบในชุดนี้</h3>
+          <p class="mt-1 text-xs leading-5 text-indigo-800">ระบบจะนำข้อที่ปักไว้เข้าชุดก่อน แล้วสุ่มเติมจากคลังที่เลือกโดยไม่ซ้ำ</p>
+          <div id="qcs-selected-summary" class="mt-3 space-y-2 text-xs text-indigo-950"></div>
+          <div id="qcs-source-error" class="mt-3 hidden rounded-lg border border-rose-200 bg-white p-2 text-xs text-rose-700" role="alert"></div>
+        </aside>
+      </div>
+      <footer class="flex flex-col-reverse gap-2 border-t border-slate-200 px-4 py-3 sm:flex-row sm:justify-end sm:px-6">
+        <button type="button" data-qcs-close class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">ยกเลิก</button>
+        <button type="button" id="qcs-continue" class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300" disabled>ตั้งค่าเวลาและคะแนน</button>
+      </footer>
+    </section>`
+  document.body.appendChild(modal)
+
+  const $ = selector => modal.querySelector(selector)
+  const close = () => {
+    modal.remove()
+    if (returnFocusTo?.isConnected) returnFocusTo.focus()
+  }
+  modal.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); close(); return }
+    if (event.key !== 'Tab') return
+    const focusable = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+    if (!focusable.length) return
+    const first = focusable[0]
+    const last = focusable.at(-1)
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  })
+  modal.querySelectorAll('[data-qcs-close]').forEach(button => button.addEventListener('click', close))
+  const filteredBanks = ({ includeTerm = true } = {}) => {
+    const term = includeTerm ? $('#qcs-search').value.trim().toLocaleLowerCase() : ''
+    const subjectId = $('#qcs-subject').value
+    const grade = $('#qcs-grade').value
+    return availableBanks.filter(bank => {
+      if (subjectId && String(bank.subject_id) !== subjectId) return false
+      if (grade && String(bank.master_subjects?.grade_level ?? '') !== grade) return false
+      if (!term) return true
+      return `${bank.name} ${bank.description ?? ''} ${bank.master_subjects?.subject_name ?? ''}`.toLocaleLowerCase().includes(term)
+    })
+  }
+  const renderBanks = () => {
+    const rows = filteredBanks()
+    $('#qcs-bank-list').innerHTML = rows.length ? rows.map(bank => `
+      <label class="flex cursor-pointer items-center gap-3 p-3 hover:bg-slate-50">
+        <input type="checkbox" class="qcs-bank-check h-4 w-4 accent-indigo-600" data-bank-id="${bank.id}" ${selectedBanks.has(bank.id) ? 'checked' : ''} />
+        <span class="min-w-0 flex-1"><span class="block truncate text-sm font-semibold text-slate-800">${_htmlEsc(bank.name)}</span>
+          <span class="block truncate text-xs text-slate-500">${_htmlEsc(bank.master_subjects?.subject_name ?? 'ไม่ระบุรายวิชา')} · ${_htmlEsc(bank.master_subjects?.grade_level ?? 'ไม่ระบุระดับชั้น')}</span></span>
+      </label>`).join('') : '<p class="p-4 text-sm text-slate-500">ไม่พบคลังที่ตรงกับตัวกรอง</p>'
+    $('#qcs-bank-count').textContent = `${selectedBanks.size} คลัง`
+    modal.querySelectorAll('.qcs-bank-check').forEach(input => input.addEventListener('change', () => {
+      if (input.checked) selectedBanks.add(input.dataset.bankId)
+      else {
+        selectedBanks.delete(input.dataset.bankId)
+        for (const [id, question] of pinnedQuestions) if (question.bank_id === input.dataset.bankId) pinnedQuestions.delete(id)
+      }
+      renderSummary()
+      renderPinned()
+      queueQuestionSearch()
+    }))
+  }
+  const renderSummary = () => {
+    const names = availableBanks.filter(bank => selectedBanks.has(bank.id))
+    $('#qcs-selected-summary').innerHTML = `${names.map(bank => `<p class="rounded-lg bg-white px-2.5 py-2"><strong>${_htmlEsc(bank.name)}</strong><span class="block text-indigo-700">${_htmlEsc(bank.master_subjects?.subject_name ?? 'ไม่ระบุรายวิชา')}</span></p>`).join('')}${!names.length ? '<p class="text-indigo-800">ยังไม่ได้เลือกคลัง</p>' : ''}`
+    $('#qcs-bank-count').textContent = `${selectedBanks.size} คลัง`
+    $('#qcs-continue').disabled = !$('#qcs-room').value || !selectedBanks.size
+    $('#qcs-source-error').classList.add('hidden')
+  }
+  const renderPinned = () => {
+    const rows = [...pinnedQuestions.values()]
+    $('#qcs-pin-count').textContent = `${rows.length} ข้อ`
+    $('#qcs-question-list').innerHTML = rows.length ? rows.map(question => `
+      <div class="flex items-start gap-3 rounded-xl border border-indigo-100 bg-white p-3">
+        <span class="mt-0.5 font-bold text-indigo-600">✓</span><div class="min-w-0 flex-1"><p class="line-clamp-2 text-sm text-slate-800">${_htmlEsc(question.question_text)}</p>
+          <p class="mt-1 text-xs text-slate-500">${_htmlEsc(question.quiz_banks?.name ?? availableBanks.find(b => b.id === question.bank_id)?.name ?? 'คลังข้อสอบ')}</p></div>
+        <button type="button" class="qcs-unpin rounded px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100" data-question-id="${question.id}" aria-label="นำข้อสอบออก">นำออก</button>
+      </div>`).join('') : '<p class="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">ค้นหาข้อสอบแล้วกด “เลือกข้อนี้” เพื่อปักข้อที่ต้องการ</p>'
+    modal.querySelectorAll('.qcs-unpin').forEach(button => button.addEventListener('click', () => {
+      pinnedQuestions.delete(button.dataset.questionId)
+      renderPinned()
+      renderSummary()
+    }))
+  }
+  let currentQuestionResults = []
+  const queueQuestionSearch = () => {
+    clearTimeout(searchTimer)
+    searchTimer = setTimeout(loadQuestionResults, 250)
+  }
+  const loadQuestionResults = async () => {
+    const seq = ++searchSequence
+    const subjectId = $('#qcs-subject').value
+    const grade = $('#qcs-grade').value
+    const searchableBankIds = filteredBanks({ includeTerm: false }).filter(bank => !subjectId || String(bank.subject_id) === subjectId)
+      .filter(bank => !grade || String(bank.master_subjects?.grade_level ?? '') === grade)
+      .map(bank => bank.id)
+    const list = $('#qcs-question-list')
+    const existingPinned = [...pinnedQuestions.values()].map(question => `
+      <div class="flex items-start gap-3 rounded-xl border border-indigo-100 bg-white p-3"><span class="mt-0.5 font-bold text-indigo-600">✓</span><div class="min-w-0 flex-1"><p class="line-clamp-2 text-sm text-slate-800">${_htmlEsc(question.question_text)}</p><p class="mt-1 text-xs text-slate-500">${_htmlEsc(question.quiz_banks?.name ?? availableBanks.find(b => b.id === question.bank_id)?.name ?? 'คลังข้อสอบ')}</p></div><button type="button" class="qcs-unpin rounded px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100" data-question-id="${question.id}">นำออก</button></div>`).join('')
+    list.innerHTML = `${existingPinned}${$('#qcs-search').value.trim() ? '<p class="text-xs text-slate-500">กำลังค้นหาข้อสอบ…</p>' : '<p class="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500">พิมพ์คำค้นเพื่อค้นโจทย์จากคลังที่เข้าถึงได้</p>'}`
+    attachUnpin()
+    if (!$('#qcs-search').value.trim() || !searchableBankIds.length) return
+    try {
+      const questions = await searchQuizQuestions(searchableBankIds, $('#qcs-search').value, 30)
+      if (seq !== searchSequence || !modal.isConnected) return
+      currentQuestionResults = questions
+      const resultHtml = questions.map(question => {
+        const pinned = pinnedQuestions.has(question.id)
+        const bankName = question.quiz_banks?.name ?? availableBanks.find(b => b.id === question.bank_id)?.name ?? 'คลังข้อสอบ'
+        const pinButtonClass = pinned
+          ? 'bg-slate-100 text-slate-600'
+          : 'bg-indigo-600 text-white hover:bg-indigo-700'
+        return `<article class="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+          <div class="min-w-0 flex-1"><p class="line-clamp-2 text-sm font-medium text-slate-800">${_htmlEsc(question.question_text)}</p><p class="mt-1 text-xs text-slate-500">${_htmlEsc(bankName)}${question.difficulty ? ` · ${_htmlEsc(question.difficulty)}` : ''}</p></div>
+          <button type="button" class="qcs-pin shrink-0 rounded-lg px-3 py-2 text-xs font-bold ${pinButtonClass}" data-question-id="${question.id}" ${pinned ? 'disabled' : ''}>${pinned ? 'เลือกแล้ว' : 'เลือกข้อนี้'}</button>
+        </article>`
+      }).join('')
+      list.innerHTML = `${existingPinned}${resultHtml || '<p class="p-3 text-sm text-slate-500">ไม่พบข้อสอบที่ตรงกับคำค้น</p>'}`
+      attachUnpin()
+      modal.querySelectorAll('.qcs-pin').forEach(button => button.addEventListener('click', () => {
+        const question = currentQuestionResults.find(row => row.id === button.dataset.questionId)
+        if (!question) return
+        if (pinnedQuestions.size >= 500) {
+          showToast('เลือกข้อสอบเจาะจงได้ไม่เกิน 500 ข้อ', 'warning')
+          return
+        }
+        selectedBanks.add(question.bank_id)
+        pinnedQuestions.set(question.id, question)
+        renderBanks()
+        renderPinned()
+        renderSummary()
+        queueQuestionSearch()
+      }))
+    } catch (error) {
+      if (seq !== searchSequence) return
+      list.innerHTML = `${existingPinned}<p class="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">ค้นหาไม่สำเร็จ: ${_htmlEsc(getFriendlyErrorMessage(error))}</p>`
+      attachUnpin()
+    }
+  }
+  function attachUnpin() {
+    modal.querySelectorAll('.qcs-unpin').forEach(button => button.addEventListener('click', () => {
+      pinnedQuestions.delete(button.dataset.questionId)
+      renderPinned()
+      renderSummary()
+      queueQuestionSearch()
+    }))
+  }
+
+  $('#qcs-search').addEventListener('input', () => { renderBanks(); queueQuestionSearch() })
+  $('#qcs-subject').addEventListener('change', () => { renderBanks(); queueQuestionSearch() })
+  $('#qcs-grade').addEventListener('change', () => { renderBanks(); queueQuestionSearch() })
+  $('#qcs-room').addEventListener('change', () => {
+    const selectedClass = classes.find(row => String(row.id) === $('#qcs-room').value)
+    const subjectId = selectedClass?.course_id == null ? '' : String(selectedClass.course_id)
+    if (subjects.some(subject => subject.id === subjectId)) $('#qcs-subject').value = subjectId
+    const grade = selectedClass?.master_subjects?.grade_level
+    if (grade != null && grades.some(value => String(value) === String(grade))) $('#qcs-grade').value = String(grade)
+    renderBanks()
+    renderSummary()
+    queueQuestionSearch()
+  })
+  $('#qcs-continue').addEventListener('click', async buttonEvent => {
+    const roomId = $('#qcs-room').value
+    const sourceBanks = availableBanks.filter(bank => selectedBanks.has(bank.id))
+    if (!roomId || !sourceBanks.length) return
+    const continueButton = buttonEvent.currentTarget
+    continueButton.disabled = true
+    continueButton.textContent = 'กำลังเตรียมคลัง…'
+    try {
+      const [counts, questions] = await Promise.all([
+        Promise.all(sourceBanks.map(bank => getQuizQuestionCount(bank.id))),
+        getQuizQuestionPool([...selectedBanks], 1000),
+      ])
+      const total = counts.reduce((sum, count) => sum + count, 0)
+      if (!total) throw new Error('คลังที่เลือกยังไม่มีข้อสอบ')
+      const firstBank = sourceBanks[0]
+      const sourceSelection = {
+        bankIds: [...selectedBanks],
+        questionIds: [...pinnedQuestions.keys()],
+        questions,
+        classFirst: true,
+      }
+      close()
+      _renderQuizForm(teacher, firstBank, classes, total, null, Number(roomId), null, null, sourceSelection)
+    } catch (error) {
+      $('#qcs-source-error').textContent = getFriendlyErrorMessage(error)
+      $('#qcs-source-error').classList.remove('hidden')
+      continueButton.disabled = false
+      continueButton.textContent = 'ตั้งค่าเวลาและคะแนน'
+    }
+  })
+  renderBanks()
+  renderPinned()
+  renderSummary()
+  queueQuestionSearch()
+  $('#qcs-room').focus()
+}
+
+export async function renderClassQuizList(teacher, availableBanks = null) {
+  setTitle('แบบทดสอบแยกตามห้องเรียน')
+  setContent('<div class="flex justify-center py-12 text-slate-500">กำลังโหลดแบบทดสอบ…</div>')
+  const [classes, banks] = await Promise.all([
+    getMyClasses(teacher.id),
+    availableBanks ? Promise.resolve(availableBanks) : getQuizBanks(teacher.id),
+  ])
+  const quizzes = await getQuizzesForClasses(classes.map(row => row.id))
+  setTitle('แบบทดสอบแยกตามห้องเรียน')
+  if (!classes.length) {
+    setContent('<div class="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center"><h2 class="font-bold text-slate-800">ยังไม่มีห้องเรียน</h2><p class="mt-2 text-sm text-slate-600">สร้างหรือเชื่อมรายวิชากับห้องเรียนก่อนสร้างแบบทดสอบ</p></div>')
+    return
+  }
+
+  const courseOptions = [...new Map(classes.map(row => [String(row.course_id), {
+    id: String(row.course_id), name: row.master_subjects?.subject_name ?? 'รายวิชาไม่ระบุชื่อ',
+  }])).values()].sort((a, b) => a.name.localeCompare(b.name, 'th'))
+  const gradeOptions = [...new Set(classes.map(row => row.master_subjects?.grade_level).filter(Boolean))]
+    .sort((a, b) => String(a).localeCompare(String(b), 'th'))
+  const statusLabel = { draft: 'ร่าง', announced: 'รอเริ่มสอบ', started: 'กำลังสอบ', closed: 'ปิดสอบแล้ว' }
+
+  setContent(`
+    <main class="mx-auto max-w-5xl space-y-5 px-1 pb-8">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 class="text-lg font-bold text-slate-900">แบบทดสอบแยกตามห้องเรียน</h2><p class="mt-1 text-sm text-slate-600">แต่ละแบบทดสอบผูกกับห้องเรียนหนึ่งห้อง เลือกคลังข้อสอบได้หลายคลัง</p></div>
+        <div class="flex gap-2"><button id="cql-back" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">กลับไปคลังข้อสอบ</button><button id="cql-create" class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-bold text-white hover:bg-indigo-700">＋ สร้างแบบทดสอบให้ห้อง</button></div>
+      </div>
+      <div class="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
+        <label class="text-xs font-semibold text-slate-700">รายวิชา<select id="cql-course" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">ทุกรายวิชา</option>${courseOptions.map(row => `<option value="${row.id}">${_htmlEsc(row.name)}</option>`).join('')}</select></label>
+        <label class="text-xs font-semibold text-slate-700">ระดับชั้น<select id="cql-grade" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">ทุกระดับชั้น</option>${gradeOptions.map(value => `<option value="${_htmlEsc(value)}">${_htmlEsc(value)}</option>`).join('')}</select></label>
+        <label class="text-xs font-semibold text-slate-700">ห้องเรียน<select id="cql-room" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">ทุกห้อง</option>${classes.map(row => `<option value="${row.id}" data-course="${row.course_id}" data-grade="${_htmlEsc(row.master_subjects?.grade_level ?? '')}">${_htmlEsc(row.class_name)} · ${_htmlEsc(row.master_subjects?.subject_name ?? 'รายวิชา')} · ปี ${_htmlEsc(row.academic_year ?? '—')}/${_htmlEsc(row.semester ?? '—')}</option>`).join('')}</select></label>
+      </div>
+      <div id="cql-results" class="space-y-3"></div>
+    </main>`)
+
+  const courseSelect = document.getElementById('cql-course')
+  const gradeSelect = document.getElementById('cql-grade')
+  const roomSelect = document.getElementById('cql-room')
+  const results = document.getElementById('cql-results')
+  const renderRows = () => {
+    const filteredClasses = classes.filter(row =>
+      (!courseSelect.value || String(row.course_id) === courseSelect.value)
+      && (!gradeSelect.value || String(row.master_subjects?.grade_level ?? '') === gradeSelect.value)
+      && (!roomSelect.value || String(row.id) === roomSelect.value))
+    const classIds = new Set(filteredClasses.map(row => row.id))
+    const filteredQuizzes = quizzes.filter(row => classIds.has(row.class_id))
+    results.innerHTML = filteredClasses.map(room => {
+      const rows = filteredQuizzes.filter(quiz => quiz.class_id === room.id)
+      return `<section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <header class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3"><div><h3 class="font-bold text-slate-900">${_htmlEsc(room.class_name)}</h3><p class="text-xs text-slate-600">${_htmlEsc(room.master_subjects?.subject_name ?? 'รายวิชา')} · ${_htmlEsc(room.master_subjects?.grade_level ?? 'ไม่ระบุระดับชั้น')}</p></div><span class="text-xs text-slate-500">${rows.length} แบบทดสอบ</span></header>
+        <div class="divide-y divide-slate-100">${rows.length ? rows.map(quiz => `<article class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div class="min-w-0"><p class="truncate text-sm font-semibold text-slate-800">${_htmlEsc(quiz.title)}</p><p class="mt-0.5 text-xs text-slate-500">${quiz.num_questions} ข้อ · ${quiz.time_limit_minutes ?? 'ไม่จำกัดเวลา'} นาที · ${statusLabel[quiz.status] ?? quiz.status}</p></div>${['started', 'closed'].includes(quiz.status) ? `<button type="button" class="cql-analytics rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50" data-id="${quiz.id}">ดูผลวิเคราะห์</button>` : '<span class="text-xs text-slate-400">ยังไม่มีผลสอบ</span>'}</article>`).join('') : '<p class="px-4 py-4 text-sm text-slate-500">ยังไม่มีแบบทดสอบในห้องนี้</p>'}</div>
+      </section>`
+    }).join('') || '<p class="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">ไม่พบห้องที่ตรงกับตัวกรอง</p>'
+    results.querySelectorAll('.cql-analytics').forEach(button => button.addEventListener('click', async () => {
+      const quiz = quizzes.find(row => row.id === button.dataset.id)
+      if (quiz) (await import('./teacher-views-quiz-analytics.js')).openQuizAnalytics(quiz)
+    }))
+  }
+  courseSelect.addEventListener('change', renderRows)
+  gradeSelect.addEventListener('change', renderRows)
+  roomSelect.addEventListener('change', renderRows)
+  document.getElementById('cql-back').addEventListener('click', async () => (await import('./teacher-views-quiz-banks.js')).renderQuizBanks(teacher))
+  document.getElementById('cql-create').addEventListener('click', () => openClassFirstQuizCreator(teacher, banks))
+  renderRows()
 }
 
 export async function renderBankQuizzes(teacher, bank, preferredClassId = null) {
@@ -118,7 +451,15 @@ export async function renderBankQuizzes(teacher, bank, preferredClassId = null) 
     btn.addEventListener('click', () => _renderQuizForm(teacher, bank, classes, questions.length, quizzes.find(q => q.id === btn.dataset.id))))
 
   document.querySelectorAll('.btn-preview-quiz').forEach(btn =>
-    btn.addEventListener('click', () => _renderQuizPreview(quizzes.find(q => q.id === btn.dataset.id), questions)))
+    btn.addEventListener('click', async () => {
+      const quiz = quizzes.find(q => q.id === btn.dataset.id)
+      if (!quiz) return
+      const { getQuizQuestionSources } = await import('./quiz-api.js')
+      const sources = await getQuizQuestionSources(quiz.id).catch(() => ({ bankIds: [] }))
+      const bankIds = sources.bankIds.length ? sources.bankIds : [quiz.bank_id]
+      const pool = await getQuizQuestionPool(bankIds, 1000).catch(() => questions)
+      _renderQuizPreview(quiz, pool)
+    }))
 
   document.querySelectorAll('.btn-start-quiz').forEach(btn =>
     btn.addEventListener('click', async () => {
@@ -426,7 +767,7 @@ async function _openQuizMakeupModal(teacher, bank, quiz, className, classes, ban
   closesAt.addEventListener('input', () => closesAt.removeAttribute('aria-invalid'))
 }
 
-async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, preferredClassId = null, onSaved = null, onClosed = null) {
+async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, preferredClassId = null, onSaved = null, onClosed = null, sourceSelection = null) {
   let promptDefaults = {}
   try { promptDefaults = JSON.parse(localStorage.getItem(`quiz-prompt-settings:${bank.id}`) ?? '{}') } catch { /* ignore invalid local preference */ }
 
@@ -454,7 +795,7 @@ async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, 
     <header class="qzw-topbar">
       <div class="qzw-title-wrap">
         <h2 id="qz-wizard-title" class="qzw-title">${quiz ? 'แก้ไขแบบทดสอบ' : 'สร้างแบบทดสอบ'}</h2>
-        <p class="qzw-bank-name">คลังข้อสอบ: ${_htmlEsc(bank.name)}</p>
+        <p class="qzw-bank-name">${sourceSelection ? `แหล่งข้อสอบ ${sourceSelection.bankIds.length} คลัง · ปักไว้ ${sourceSelection.questionIds.length} ข้อ` : `คลังข้อสอบ: ${_htmlEsc(bank.name)}`}</p>
       </div>
       <div class="qzw-topbar-end">
         <span class="qzw-bank-count">มีคำถามในคลัง ${bankQuestionCount} ข้อ</span>
@@ -469,7 +810,7 @@ async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, 
           <ol class="qzw-step-list">
             ${steps.map((step, index) => `<li class="qzw-step-item" data-step-item="${index}"><span class="qzw-step-number" data-step-dot="${index}">${index + 1}</span><span class="qzw-step-label" data-step-label="${index}">${step.short}</span></li>`).join('')}
           </ol>
-          <p class="qzw-rail-note"><strong>คลังข้อสอบ</strong>${bankQuestionCount} คำถาม</p>
+          <p class="qzw-rail-note"><strong>${sourceSelection ? 'ข้อที่ใช้ได้' : 'คลังข้อสอบ'}</strong>${bankQuestionCount} คำถาม${sourceSelection?.questionIds?.length ? ` · ปัก ${sourceSelection.questionIds.length}` : ''}</p>
         </aside>
 
         <div class="qzw-content">
@@ -488,21 +829,21 @@ async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, 
               </div>
               <div class="qzw-field-group">
                 <label for="qz-class" class="qzw-label">ห้องเรียนที่จะให้สอบ <span class="qzw-required">จำเป็น</span></label>
-                <select id="qz-class" class="qzw-field qzw-select" aria-required="true">
+                <select id="qz-class" class="qzw-field qzw-select" aria-required="true" ${sourceSelection?.classFirst ? 'disabled aria-disabled="true"' : ''}>
                   <option value="">เลือกห้องเรียน</option>
                   ${classes.map(c => `<option value="${c.id}" ${(quiz ? quiz.class_id === c.id : c.id === preferredClassId) ? 'selected' : ''}>${_htmlEsc(c.master_subjects?.subject_name ?? '')} (${_htmlEsc(c.class_name ?? '—')})</option>`).join('')}
                 </select>
-                <p class="qzw-help">ช่องคะแนนในขั้นต่อไปจะมาจากห้องเรียนนี้</p>
+                <p class="qzw-help">${sourceSelection?.classFirst ? 'เลือกห้องเรียนไว้ก่อนเลือกคลังแล้ว หากต้องการเปลี่ยนห้อง ให้ย้อนกลับไปเริ่มเลือกห้องใหม่' : 'ช่องคะแนนในขั้นต่อไปจะมาจากห้องเรียนนี้'}</p>
               </div>
             </div>
           </section>
 
           <section data-step-panel="1" class="qzw-panel hidden">
             <h3>กำหนดจำนวนข้อและเวลาสอบ</h3>
-            <p class="qzw-panel-intro">ระบบจะสุ่มคำถามจากคลังนี้ตามจำนวนที่กำหนด</p>
+            <p class="qzw-panel-intro">${sourceSelection ? `ระบบจะนำข้อที่ปักไว้ ${sourceSelection.questionIds.length} ข้อเข้าชุดก่อน แล้วสุ่มเติมจาก ${sourceSelection.bankIds.length} คลังโดยไม่ซ้ำ` : 'ระบบจะสุ่มคำถามจากคลังนี้ตามจำนวนที่กำหนด'}</p>
             <div class="qzw-fields">
               <div class="qzw-field-row">
-                <div class="qzw-field-group"><label for="qz-num" class="qzw-label">จำนวนข้อที่สุ่ม <span class="qzw-required">จำเป็น</span></label><input id="qz-num" type="number" min="1" max="${Math.max(1, bankQuestionCount)}" class="qzw-field" value="${quiz?.num_questions ?? Math.min(10, bankQuestionCount || 10)}" aria-required="true" /><p class="qzw-help">คลังนี้มี ${bankQuestionCount} ข้อ</p></div>
+                <div class="qzw-field-group"><label for="qz-num" class="qzw-label">จำนวนข้อสอบต่อครั้ง <span class="qzw-required">จำเป็น</span></label><input id="qz-num" type="number" min="${Math.max(1, sourceSelection?.questionIds?.length ?? 1)}" max="${Math.max(1, bankQuestionCount)}" class="qzw-field" value="${quiz?.num_questions ?? Math.max(sourceSelection?.questionIds?.length ?? 0, Math.min(10, bankQuestionCount || 10))}" aria-required="true" /><p class="qzw-help">มีข้อให้ใช้ ${bankQuestionCount} ข้อ${sourceSelection?.questionIds?.length ? ` · ปักเจาะจง ${sourceSelection.questionIds.length} ข้อ` : ''}</p></div>
                 <div class="qzw-field-group"><label for="qz-time" class="qzw-label">เวลาสอบ (นาที) <span class="qzw-required">จำเป็น</span></label><input id="qz-time" type="number" min="1" class="qzw-field" value="${quiz?.time_limit_minutes ?? 30}" aria-required="true" /></div>
               </div>
               <fieldset class="qzw-choice-list">
@@ -677,6 +1018,7 @@ async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, 
       const minutes = Number($('#qz-time').value)
       if (!Number.isInteger(count) || count < 1) errors.push(setFieldError('qz-num', 'จำนวนข้อสอบต้องเป็นจำนวนเต็มตั้งแต่ 1 ข้อขึ้นไป'))
       else if (count > bankQuestionCount) errors.push(setFieldError('qz-num', `คลังมี ${bankQuestionCount} ข้อ จึงสุ่มเกินจำนวนนี้ไม่ได้`))
+      else if (count < (sourceSelection?.questionIds?.length ?? 0)) errors.push(setFieldError('qz-num', `จำนวนข้อสอบต้องไม่น้อยกว่าข้อที่ปักไว้ ${sourceSelection.questionIds.length} ข้อ`))
       if (!Number.isInteger(minutes) || minutes < 1) errors.push(setFieldError('qz-time', 'เวลาสอบต้องเป็นจำนวนเต็มตั้งแต่ 1 นาทีขึ้นไป'))
     }
     if (step === 2) {
@@ -851,12 +1193,22 @@ async function _renderQuizForm(teacher, bank, classes, bankQuestionCount, quiz, 
     saveButton.setAttribute('aria-busy', 'true')
     saveButton.innerHTML = 'กำลังบันทึก <span class="qzw-spinner" aria-hidden="true"></span>'
     try {
+      let savedQuiz = quiz
       if (quiz) await updateQuiz(quiz.id, payload)
-      else await createQuiz({ ...payload, status: 'announced' })
+      else savedQuiz = await createQuiz({ ...payload, status: 'announced' })
+      if (sourceSelection && savedQuiz?.id) {
+        try {
+          await replaceQuizQuestionSources(savedQuiz.id, sourceSelection.bankIds, sourceSelection.questionIds)
+        } catch (sourceError) {
+          if (!quiz) await deleteQuiz(savedQuiz.id).catch(() => {})
+          throw sourceError
+        }
+      }
       showToast('บันทึกแล้ว', 'success')
       closeModal()
       if (typeof onSaved === 'function') await onSaved(payload)
-      renderBankQuizzes(teacher, bank)
+      if (sourceSelection?.classFirst) renderClassQuizList(teacher)
+      else renderBankQuizzes(teacher, bank)
     } catch (err) {
       showToast('บันทึกไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
       saveButton.removeAttribute('aria-busy')

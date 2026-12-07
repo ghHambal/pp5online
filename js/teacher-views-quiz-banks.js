@@ -32,7 +32,11 @@ export async function renderQuizBanks(teacher) {
 
       <div class="flex items-center justify-between">
         <h3 class="font-bold text-gray-700 text-sm">คลังข้อสอบของคุณ</h3>
-        <button id="btn-create-bank" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition">＋ สร้างคลังใหม่</button>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button id="btn-view-class-quizzes" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition">ดูแบบทดสอบตามห้อง</button>
+          <button id="btn-create-class-quiz" class="px-4 py-2.5 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 font-bold text-xs transition">＋ สร้างแบบทดสอบให้ห้อง</button>
+          <button id="btn-create-bank" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition">＋ สร้างคลังใหม่</button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4" id="bank-grid">
@@ -63,6 +67,14 @@ export async function renderQuizBanks(teacher) {
   const openForm = () => _renderBankForm(teacher, null)
   document.getElementById('btn-create-bank')?.addEventListener('click', openForm)
   document.getElementById('btn-create-bank-empty')?.addEventListener('click', openForm)
+  document.getElementById('btn-create-class-quiz')?.addEventListener('click', async () => {
+    const { openClassFirstQuizCreator } = await import('./teacher-views-quiz-config.js')
+    openClassFirstQuizCreator(teacher, banks)
+  })
+  document.getElementById('btn-view-class-quizzes')?.addEventListener('click', async () => {
+    const { renderClassQuizList } = await import('./teacher-views-quiz-config.js')
+    renderClassQuizList(teacher, banks)
+  })
 
   document.querySelectorAll('.btn-open-bank').forEach(btn =>
     btn.addEventListener('click', () => _renderBankQuestions(teacher, banks.find(b => b.id === btn.dataset.id))))

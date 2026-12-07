@@ -1,6 +1,6 @@
 // js/teacher-views-quiz-monitor.js
 import { getClassStudents } from './api.js'
-import { getQuizAttemptsForMonitor, rpcUnlockAttempt, getQuizQuestions } from './quiz-api.js'
+import { getQuizAttemptsForMonitor, rpcUnlockAttempt, getQuizQuestionSources, getQuizQuestionPool, getQuizQuestions } from './quiz-api.js'
 import { supabase } from './supabase.js'
 import { showToast, showDangerConfirm, getFriendlyErrorMessage } from './ui.js'
 import { _htmlEsc } from './teacher-views-utils.js'
@@ -52,9 +52,13 @@ export async function openQuizMonitor(quiz) {
   // one-at-a-time (answer_correctness is only ever populated by
   // submit_quiz_answer(), which quizzes only call in lock_on_answer /
   // instant_feedback_bonus mode) — skip the extra fetch otherwise.
-  const questionsById = (quiz.lock_on_answer || quiz.instant_feedback_bonus)
-    ? Object.fromEntries((await getQuizQuestions(quiz.bank_id).catch(() => [])).map(q => [q.id, q]))
-    : {}
+  let monitorQuestions = []
+  if (quiz.lock_on_answer || quiz.instant_feedback_bonus) {
+    const sources = await getQuizQuestionSources(quiz.id).catch(() => ({ bankIds: [] }))
+    const bankIds = sources.bankIds.length ? sources.bankIds : [quiz.bank_id]
+    monitorQuestions = await getQuizQuestionPool(bankIds, 1000).catch(() => getQuizQuestions(quiz.bank_id).catch(() => []))
+  }
+  const questionsById = Object.fromEntries(monitorQuestions.map(q => [q.id, q]))
   await _refresh(quiz, students, questionsById)
 
   const debouncedRefresh = () => {

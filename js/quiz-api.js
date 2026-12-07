@@ -4,11 +4,64 @@ import { supabase } from './supabase.js'
 export async function getQuizBanks(teacherId) {
   const { data, error } = await supabase
     .from('quiz_banks')
-    .select('id, subject_id, name, description, created_at')
+    .select('id, subject_id, name, description, created_at, master_subjects!quiz_banks_subject_id_fkey(subject_name, subject_code, grade_level)')
     .eq('teacher_id', teacherId)
     .order('created_at', { ascending: false })
   if (error) throw error
   return data ?? []
+}
+
+// Question source lookup for the class-first quiz creator. RLS on both tables
+// limits results to banks the signed-in teacher is allowed to use.
+export async function searchQuizQuestions(bankIds, search = '', limit = 30) {
+  const ids = [...new Set((bankIds ?? []).filter(Boolean).map(String))]
+  if (!ids.length) return []
+  let query = supabase
+    .from('quiz_questions')
+    .select('id, bank_id, question_text, choices, difficulty, category, sort_order, quiz_banks!inner(name, subject_id)')
+    .in('bank_id', ids)
+    .order('sort_order', { ascending: true })
+    .limit(Math.min(100, Math.max(1, Number(limit) || 30)))
+  const term = String(search ?? '').trim().replace(/[\\%_]/g, '\\$&')
+  if (term) query = query.ilike('question_text', `%${term}%`)
+  const { data, error } = await query
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getQuizQuestionPool(bankIds, limit = 500) {
+  const ids = [...new Set((bankIds ?? []).filter(Boolean).map(String))]
+  if (!ids.length) return []
+  const { data, error } = await supabase
+    .from('quiz_questions')
+    .select('id, bank_id, question_text, choices, correct_choice_index, explanation, hint, difficulty, category, sort_order')
+    .in('bank_id', ids)
+    .order('sort_order', { ascending: true })
+    .limit(Math.min(1000, Math.max(1, Number(limit) || 500)))
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getQuizQuestionSources(quizId) {
+  const [{ data: sources, error: sourceError }, { data: pinned, error: pinnedError }] = await Promise.all([
+    supabase.from('quiz_source_banks').select('bank_id').eq('quiz_id', quizId),
+    supabase.from('quiz_pinned_questions').select('question_id, sort_order').eq('quiz_id', quizId).order('sort_order'),
+  ])
+  if (sourceError) throw sourceError
+  if (pinnedError) throw pinnedError
+  return {
+    bankIds: (sources ?? []).map(row => row.bank_id),
+    questionIds: (pinned ?? []).map(row => row.question_id),
+  }
+}
+
+export async function replaceQuizQuestionSources(quizId, bankIds, questionIds) {
+  const { error } = await supabase.rpc('teacher_replace_quiz_question_sources', {
+    p_quiz_id: quizId,
+    p_bank_ids: [...new Set((bankIds ?? []).filter(Boolean))],
+    p_question_ids: [...new Set((questionIds ?? []).filter(Boolean))],
+  })
+  if (error) throw error
 }
 
 export async function createQuizBank(payload) {
@@ -94,6 +147,18 @@ export async function getQuizzesForClass(classId) {
     .from('quizzes')
     .select('*')
     .eq('class_id', classId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getQuizzesForClasses(classIds) {
+  const ids = [...new Set((classIds ?? []).filter(value => value != null).map(Number).filter(Number.isFinite))]
+  if (!ids.length) return []
+  const { data, error } = await supabase
+    .from('quizzes')
+    .select('*')
+    .in('class_id', ids)
     .order('created_at', { ascending: false })
   if (error) throw error
   return data ?? []
