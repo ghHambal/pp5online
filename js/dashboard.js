@@ -23,7 +23,7 @@ import { getTeachers, getTeacherById, createTeacher, updateTeacher, deleteTeache
 import { renderCourseForm } from './teacher-views.js'
 import { uploadTeacherPhoto, uploadDeptAsset } from './storage.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1223'
+import { APP_VERSION } from './version.js?v=10.22.1224'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openAzizGamesModal } from './azizgames-modal.js'
 import { openAzfutsalModal } from './azfutsal-modal.js'
@@ -907,7 +907,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   _loadSubjectGroupBadge()
   setInterval(_loadSubjectGroupBadge, 60000) // refresh ทุก 1 นาที
 
-  import('./prayer-equipment.js?v=10.22.1223').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
+  import('./prayer-equipment.js?v=10.22.1224').then(m => m.initializePrayerEquipmentNotifications()).catch(() => {})
   showPageLoader(false)
   window._adminNav = (view) => {
     window._activeAsrPrayerCleanup?.()

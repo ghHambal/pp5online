@@ -6,7 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1223'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1224'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -3647,6 +3647,22 @@ function canManageActivity(a) {
   return !!(a.owner_member_id && ctx.membership.some(m => m.id === a.owner_member_id))
 }
 
+function canCreateActivityCheckinQr(activity) {
+  if (!activity || activity.status === 'cancelled') return false
+  if (ctx.isAdmin || ctx.isCouncilAdvisor) return true
+  return (ctx.isChair || ctx.isAttendanceDelegate) &&
+    (!activity.gender || normalizeGender(activity.gender) === normalizeGender(ctx.attendanceManagerGender))
+}
+
+function activityQrMembers(activity) {
+  const requiredIds = Array.isArray(activity?.required_student_ids) && activity.required_student_ids.length
+    ? new Set(activity.required_student_ids.map(Number)) : null
+  return councilDutyVisibleMembers().filter(member =>
+    (!activity?.gender || normalizeGender(activity.gender) === normalizeGender(member.council_positions?.gender)) &&
+    (!requiredIds || requiredIds.has(Number(member.student_id))) &&
+    member.students?.is_active !== false)
+}
+
 async function loadCertTemplates() {
   certTemplates = await getCertificateTemplates().catch(() => [])
   render()
@@ -3753,6 +3769,8 @@ function renderActivitiesView() {
     const members = ctx.members.filter(m => !a.gender || m.council_positions?.gender === a.gender)
     const attendance = attendanceByActivity[a.id]
     const manageable = canManageActivity(a)
+    const canShowQr = canCreateActivityCheckinQr(a)
+    const qrMembers = canShowQr ? activityQrMembers(a) : []
     const ownerName = a.council_members?.students?.full_name
     return `
       <div class="rounded-xl border border-[var(--line-soft)] p-3 space-y-2 bg-[var(--surface)]" data-activity-card="${a.id}">
@@ -3800,6 +3818,7 @@ function renderActivitiesView() {
               </div>` : ''}
           </div>
           ${certManageActivityId === a.id ? renderCertManagePanel(a) : ''}` : ''}
+        ${canShowQr ? `<button type="button" class="btn-activity-show-qr w-full rounded-[10px] bg-emerald-600 px-3 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50" data-id="${a.id}" ${qrMembers.length ? '' : 'disabled'}>▦ แสดง QR เช็คอินสมาชิก · ${qrMembers.length} คน</button>` : ''}
       </div>`
   }
 
@@ -8358,6 +8377,29 @@ function wireActivitiesEvents() {
         showToast('บันทึกไม่สำเร็จ: ' + (getFriendlyErrorMessage(err)), 'error')
         btn.disabled = false
       }
+    })
+  })
+
+  document.querySelectorAll('.btn-activity-show-qr').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const activityId = Number(btn.dataset.id)
+      const activity = activities?.find(item => Number(item.id) === activityId)
+      if (!canCreateActivityCheckinQr(activity)) return
+      const members = activityQrMembers(activity)
+      if (!members.length) {
+        showToast('ไม่พบสมาชิกที่มีสิทธิ์เช็คอินกิจกรรมนี้', 'warning')
+        return
+      }
+      openCouncilDailyDutyQr({
+        mode: 'activity', activityId, activityTitle: activity.title,
+        dutyDate: activity.activity_date,
+        membershipIds: members.map(member => Number(member.id)),
+        onClose: scans => {
+          const checked = attendanceByActivity[activityId] ||= new Set()
+          for (const scan of scans) if (scan.student_id) checked.add(Number(scan.student_id))
+          render()
+        },
+      }).catch(error => showToast(getFriendlyErrorMessage(error), 'error'))
     })
   })
 

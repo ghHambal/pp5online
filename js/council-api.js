@@ -254,7 +254,7 @@ export async function removeEndorsementPhrase(id) {
 // ─── รายชื่อสภาปัจจุบัน (public roster) ───────────────────────────────────────
 export async function getCouncilMembers(academicYear, termId) {
   let q = supabase.from('council_members')
-    .select('id, term_id, position_id, student_id, academic_year, status, source, position_role, appointment_method, appointment_order_ref, appointment_reason, appointment_evidence_url, term_start_date, term_end_date, can_create_activities, can_manage_attendance, council_positions(gender, position_name, sort_order, is_elected), students(id, full_name, student_code, main_room, gender, image_url, photo_url)')
+    .select('id, term_id, position_id, student_id, academic_year, status, source, position_role, appointment_method, appointment_order_ref, appointment_reason, appointment_evidence_url, term_start_date, term_end_date, can_create_activities, can_manage_attendance, council_positions(gender, position_name, sort_order, is_elected), students(id, full_name, student_code, main_room, gender, is_active, image_url, photo_url)')
     .in('status', ['active', 'designate', 'ended'])
   if (termId) q = q.eq('term_id', termId)
   if (academicYear) q = q.eq('academic_year', academicYear)
