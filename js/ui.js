@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1228'
+import { APP_VERSION } from './version.js?v=10.22.1229'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1229': [
+    'เพิ่มการแจ้งตำแหน่ง JSON ผิดและตรวจ ID/โจทย์/ตัวเลือกซ้ำกับระดับความยากก่อนนำเข้าทั้งหน้าครูและเซิร์ฟเวอร์',
+  ],
   '10.22.1228': [
     'ให้นักเรียนที่ตกรอบกลับเข้า Practice Zone ได้หลังการแข่งขันจบ ภายในช่วงอายุข้อมูลชั่วคราวของห้อง',
   ],

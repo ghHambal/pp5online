@@ -8,10 +8,12 @@ Apply these migrations through the repository's normal Supabase migration workfl
 | `20261208101048_active_battle_live_refresh_and_practice_fix.sql` | Adds private Realtime refresh, teacher controls, and the corrected Practice Zone answer handling. |
 | `20261208104712_active_battle_jsonb_object_count_fix.sql` | Adds a private JSONB object-key counter and replaces state/progress RPC bodies that called a nonexistent PostgreSQL function. No rows are rewritten by the migration. |
 | `20261208105529_active_battle_completed_practice_access.sql` | Lets an eliminated student rediscover a completed session only while its separate practice pool exists and the session has not expired. No rows are rewritten. |
+| `20261208110114_active_battle_question_import_validation.sql` | Rejects duplicate question IDs/text, duplicate option IDs, invalid difficulty values, and incomplete numeric answers before the existing atomic import writes rows. |
+| `20261208110114_active_battle_question_import_validation.sql` | Rejects duplicate question IDs/text, duplicate option IDs, invalid difficulty values, and incomplete numeric answers before the existing atomic import writes rows. |
 
 ## Rollback guidance
 
-- The last two migrations only replace RPC definitions; they do not change stored session data or scores. Reverting the completed-session listing restores the previous behavior where practice can only be rediscovered while the battle is active. Existing session rows remain subject to expiry.
+- The last three migrations only replace or add RPC definitions; they do not change stored session data or scores. Reverting the completed-session listing restores the previous behavior where practice can only be rediscovered while the battle is active. Reverting import validation restores the previous validation behavior; existing question rows remain unchanged.
 - Do not roll back the JSONB counter fix to the original `active_battle_progress` and `active_battle_get_state` definitions: those definitions call `jsonb_object_length`, which PostgreSQL does not provide, and state polling will fail. If a defect is found, use a forward-fix migration.
 - The base migration adds separate tables and leaves `quiz_attempts` and course scores untouched. A full schema rollback would drop ephemeral sessions and monthly usage counters; do not do that while teachers may be running games or if monthly quota enforcement must retain its counts. No destructive down migration is included.
 

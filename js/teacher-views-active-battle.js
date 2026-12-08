@@ -596,24 +596,75 @@ function openBattleJsonImport(teacher, bankId, onImported) {
   })
 }
 
+function activeBattleJsonErrorLocation(source) {
+  const stack = []
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]
+    if (inString) {
+      if (escaped) {
+        if (char === 'u' && !/^[0-9a-f]{4}$/i.test(source.slice(index + 1, index + 5))) return index - 1
+        if (!'"\\/bfnrtu'.includes(char)) return index
+        if (char === 'u') index += 4
+        escaped = false
+      } else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      else if (char.charCodeAt(0) < 0x20) return index
+      continue
+    }
+    if (char === '"') { inString = true; continue }
+    if (char === '{' || char === '[') stack.push({ char, index })
+    else if (char === '}' || char === ']') {
+      const opening = stack.pop()
+      if (!opening || (opening.char === '{' && char !== '}') || (opening.char === '[' && char !== ']')) return index
+    } else if (char === ',') {
+      let next = index + 1
+      while (/\s/.test(source[next] ?? '')) next++
+      if (source[next] === '}' || source[next] === ']') return next
+    }
+  }
+  if (inString || stack.length || escaped) return source.length
+  return source.length
+}
+
+function activeBattleJsonParseError(error, source) {
+  const message = error?.message || 'ตรวจสอบโครงสร้าง JSON'
+  if (/\bposition\s+\d+|\bline\s+\d+.*\bcolumn\s+\d+/i.test(message)) return message
+  const index = activeBattleJsonErrorLocation(source)
+  const before = source.slice(0, index)
+  const line = before.split('\n').length
+  const column = index - before.lastIndexOf('\n')
+  return `บรรทัด ${line} คอลัมน์ ${column} (ตำแหน่ง ${index + 1} โดยประมาณ): ${message}`
+}
+
 function normalizeBattleQuestionJson(raw) {
   let source = String(raw ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   let parsed
-  try { parsed = JSON.parse(source) } catch {
+  try { parsed = JSON.parse(source) } catch (parseError) {
     const match = source.match(/\{[\s\S]*\}|\[[\s\S]*\]/)
-    if (!match) throw new Error('ไม่พบ JSON ที่ถูกต้อง')
-    try { parsed = JSON.parse(match[0]) } catch { throw new Error('JSON ไม่สมบูรณ์หรือถูกตัดกลางคัน') }
+    if (!match) throw new Error(`JSON ไม่ถูกต้อง: ${activeBattleJsonParseError(parseError, source)}`)
+    try { parsed = JSON.parse(match[0]) } catch (nestedError) { throw new Error(`JSON ไม่สมบูรณ์: ${activeBattleJsonParseError(nestedError, match[0])}`) }
   }
   const rows = Array.isArray(parsed) ? parsed : parsed?.questions
   if (!Array.isArray(rows) || rows.length < 1 || rows.length > 500) throw new Error('ต้องมีคำถามตั้งแต่ 1 ถึง 500 ข้อ')
+  const seenIds = new Set()
+  const seenQuestions = new Set()
   return rows.map((item,index) => {
     const number = index + 1
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`ข้อ ${number}: ต้องเป็น object`)
+    const id = String(item.id ?? item.question_id ?? '').trim()
+    if (id && seenIds.has(id)) throw new Error(`ข้อ ${number}: ID คำถาม "${id}" ซ้ำกับข้อก่อนหน้า`)
+    if (id) seenIds.add(id)
     const question_text = String(item.question ?? item.question_text ?? '').trim()
     if (!question_text || question_text.length > 10000) throw new Error(`ข้อ ${number}: ไม่มีข้อความโจทย์หรือยาวเกินกำหนด`)
+    const normalizedQuestion = question_text.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase()
+    if (seenQuestions.has(normalizedQuestion)) throw new Error(`ข้อ ${number}: ข้อความโจทย์ซ้ำกับข้อก่อนหน้า`)
+    seenQuestions.add(normalizedQuestion)
     const type = String(item.type ?? 'single_choice').toLowerCase()
     if (!['true_false','single_choice','numeric'].includes(type)) throw new Error(`ข้อ ${number}: รองรับ true_false, single_choice และ numeric ในรุ่นนี้`)
-    const difficulty = String(item.difficulty ?? 'ปานกลาง')
+    const difficulty = String(item.difficulty ?? 'ปานกลาง').trim()
+    if (!['easy','normal','hard','expert','legendary','ง่าย','ปานกลาง','ยาก'].includes(difficulty)) throw new Error(`ข้อ ${number}: ระดับความยากไม่ถูกต้อง`)
     const category = String(item.category ?? item.topic ?? '')
     const explanation = String(item.explanation ?? '')
     const time_limit = item.time_limit ?? item.time_limit_seconds
@@ -633,10 +684,11 @@ function normalizeBattleQuestionJson(raw) {
       if (!text) throw new Error(`ข้อ ${number}: ตัวเลือก ${optionIndex+1} ว่าง`)
       return { id: typeof option === 'object' && option?.id != null ? String(option.id) : String(optionIndex), text }
     })
+    if (new Set(options.map(option => option.id)).size !== options.length) throw new Error(`ข้อ ${number}: ID ตัวเลือกซ้ำกัน`)
     const rawAnswer = item.correct_answer ?? item.answer ?? item.correct_choice_index
     let correct_answer
     if (type === 'true_false' && typeof rawAnswer === 'boolean') correct_answer = rawAnswer ? 0 : 1
-    else if (Number.isInteger(Number(rawAnswer)) && String(rawAnswer).trim() !== '') correct_answer = Number(rawAnswer)
+    else if ((typeof rawAnswer === 'number' || typeof rawAnswer === 'string') && /^\d+$/.test(String(rawAnswer).trim())) correct_answer = Number(rawAnswer)
     else correct_answer = options.findIndex(option => option.id === String(rawAnswer) || option.text === String(rawAnswer))
     if (!Number.isInteger(correct_answer) || correct_answer < 0 || correct_answer >= options.length) throw new Error(`ข้อ ${number}: เฉลยไม่ตรงกับตัวเลือกใด`)
     return { question_text, type, options, correct_answer, explanation, difficulty, category, time_limit }
