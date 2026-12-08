@@ -1,0 +1,388 @@
+import {
+  getMyClasses, getClassStudents, getActiveBattleUsage,
+  getClassRandomizerState, createActiveBattleSession, startActiveBattleSession,
+  getActiveBattleState, submitActiveBattleTabletAnswer,
+  getActiveBattleBankQuestions, importActiveBattleQuestionsJson,
+} from './api.js'
+import { getQuizBanks } from './quiz-api.js'
+import { setContent, setTitle, setActiveNav, _htmlEsc } from './teacher-views-utils.js'
+import { showToast, getFriendlyErrorMessage } from './ui.js'
+
+const byId = id => document.getElementById(id)
+let liveMonitorTimer = null
+
+export function cleanupActiveBattleTeacherMonitor() {
+  clearInterval(liveMonitorTimer)
+  liveMonitorTimer = null
+}
+
+export async function renderActiveBattle(teacher) {
+  cleanupActiveBattleTeacherMonitor()
+  if (!teacher?.id) return
+  setActiveNav('active-battle')
+  setTitle('ACTIVE BATTLE')
+  setContent('<div class="flex justify-center py-12 text-gray-400">กำลังเตรียม ACTIVE BATTLE...</div>')
+  try {
+    const [classes, banks, usage] = await Promise.all([
+      getMyClasses(teacher.id), getQuizBanks(teacher.id), getActiveBattleUsage(),
+    ])
+    const currentClasses = (classes ?? []).filter(c => c.course_id)
+    const supporterLabel = Number(usage.tier) >= 2
+      ? `ผู้สนับสนุนระดับ ${Number(usage.tier)}`
+      : Number(usage.tier) === 1 ? 'ผู้สนับสนุนระดับ 1' : 'ครูทั่วไป'
+    const monthlyAllowance = usage.unlimited ? 'เริ่มได้ไม่จำกัดครั้งต่อเดือน' : `เริ่มได้ ${usage.limit} ครั้งต่อเดือน`
+    setContent(`
+      <div class="max-w-5xl mx-auto space-y-5">
+        <header class="rounded-3xl bg-gradient-to-r from-indigo-700 to-violet-600 p-6 text-white shadow-lg">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div><p class="text-xs uppercase tracking-widest text-indigo-100">PROMAX · LIVE CLASSROOM GAME</p>
+              <h2 class="mt-1 text-2xl font-extrabold">⚔️ ACTIVE BATTLE</h2>
+              <p class="mt-2 max-w-xl text-sm text-indigo-100">สร้างการแข่งขันสำหรับห้องเรียนเดียว ใช้บัญชีและคลังคำถามเดิม แยกจากคะแนนรายวิชา</p></div>
+            <div class="min-w-44 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-sm">
+              <p class="text-indigo-100">สิทธิ์ ACTIVE BATTLE เดือนนี้</p>
+              <p class="mt-1 text-lg font-bold">${usage.unlimited ? `${usage.used} ครั้ง · ไม่จำกัด` : `${usage.used}/${usage.limit} ครั้ง`}</p>
+              <p class="text-[11px] text-indigo-100">${_htmlEsc(supporterLabel)} · ${_htmlEsc(monthlyAllowance)}</p>
+            </div>
+          </div>
+        </header>
+
+        <section class="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 class="font-bold text-slate-800">ตั้งค่าการแข่งขัน</h3>
+          <p class="mt-1 text-xs text-slate-500">เลือกห้องและคลังคำถามที่ต้องการ ระบบจะนับสิทธิ์เมื่อกดเริ่มการแข่งขัน</p>
+          <div class="mt-4 grid gap-4 sm:grid-cols-2">
+            <label class="text-xs font-semibold text-slate-600">ห้องเรียน
+              <select id="ab-class" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                <option value="">เลือกห้องเรียน</option>
+                ${currentClasses.map(c => `<option value="${c.id}">${_htmlEsc(c.class_name)} · ${_htmlEsc(c.master_subjects?.subject_name ?? 'รายวิชา')}</option>`).join('')}
+              </select>
+            </label>
+            <label class="text-xs font-semibold text-slate-600">คลังคำถาม Quiz
+              <select id="ab-bank" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                <option value="">เลือกคลังคำถาม</option>
+                ${banks.map(b => `<option value="${_htmlEsc(b.id)}">${_htmlEsc(b.name)}</option>`).join('')}
+              </select>
+            </label>
+            <label class="text-xs font-semibold text-slate-600">คลังฝึกหลังตกรอบ (ไม่บังคับ)
+              <select id="ab-practice-bank" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                <option value="">ไม่เปิด Practice Zone</option>
+                ${banks.map(b => `<option value="${_htmlEsc(b.id)}">${_htmlEsc(b.name)}</option>`).join('')}
+              </select>
+            </label>
+            <label class="text-xs font-semibold text-slate-600">รูปแบบการแข่งขัน
+              <select id="ab-mode" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                <option value="individual">เดี่ยว</option><option value="team">ทีม</option>
+              </select>
+            </label>
+            <label class="text-xs font-semibold text-slate-600">อุปกรณ์ตอบคำถาม
+              <select id="ab-input" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                <option value="student_devices">มือถือของนักเรียน</option><option value="teacher_tablet">iPad ของครู</option>
+              </select>
+            </label>
+            <label id="ab-team-size-wrap" class="hidden text-xs font-semibold text-slate-600">จำนวนนักเรียนต่อทีม
+              <input id="ab-team-size" type="number" min="2" max="10" value="2" class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm" />
+            </label>
+            <label class="text-xs font-semibold text-slate-600">เวลาคัดเลือก (วินาที)
+              <input id="ab-qual-seconds" type="number" min="60" max="1800" value="300" class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm" />
+            </label>
+            <label class="text-xs font-semibold text-slate-600">เวลาต่อข้อในรอบ Battle (วินาที)
+              <input id="ab-question-seconds" type="number" min="5" max="120" value="15" class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm" />
+            </label>
+            <label class="text-xs font-semibold text-slate-600">คะแนนที่ต้องได้เพื่อชนะคู่
+              <input id="ab-points-to-win" type="number" min="1" max="9" value="3" class="mt-1 w-full rounded-xl border border-slate-200 px-3 py-3 text-sm" />
+            </label>
+            <label class="text-xs font-semibold text-slate-600">การจัดสายเมื่อมีผลคัดเลือก
+              <select id="ab-seeding" class="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                <option value="mixed">คละอันดับ · เก่งเจออ่อน</option>
+                <option value="strong_vs_strong">เรียงอันดับ · เก่งเจอเก่ง</option>
+              </select>
+            </label>
+          </div>
+          <div id="ab-question-list" class="mt-4 rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">เลือกคลังเพื่อโหลดคำถาม</div>
+          <div class="mt-3 flex justify-end"><button id="ab-json-import" class="rounded-xl border border-violet-200 bg-violet-50 px-4 py-2 text-xs font-bold text-violet-700 disabled:opacity-40" disabled>นำเข้า/ตรวจ JSON สำหรับทุกกลุ่มสาระ</button></div>
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p id="ab-selected-count" class="text-xs text-slate-500">เลือกอย่างน้อย 2 ข้อ</p>
+            <button id="ab-create" class="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">สร้างห้องรอแข่ง</button>
+          </div>
+          <div id="ab-session-result" class="mt-4"></div>
+        </section>
+      </div>`)
+
+    let questions = []
+    const selected = new Set()
+    const refreshSelected = () => {
+      const n = selected.size
+      byId('ab-selected-count').textContent = `เลือก ${n} ข้อ · อย่างน้อย 2 ข้อ`
+      byId('ab-create').disabled = n < 2
+    }
+    byId('ab-mode').addEventListener('change', () => byId('ab-team-size-wrap').classList.toggle('hidden', byId('ab-mode').value !== 'team'))
+    byId('ab-bank').addEventListener('change', async () => {
+      byId('ab-json-import').disabled = !byId('ab-bank').value
+      selected.clear()
+      const box = byId('ab-question-list')
+      box.textContent = 'กำลังโหลดคำถาม...'
+      try {
+        questions = await getActiveBattleBankQuestions(byId('ab-bank').value)
+        box.innerHTML = questions.length ? `<div class="mb-2 flex justify-between text-xs font-bold text-slate-600"><span>คำถาม ${questions.length} ข้อ</span><button id="ab-select-all" class="text-indigo-600">เลือกทั้งหมด</button></div><div class="max-h-80 space-y-2 overflow-y-auto">${questions.map((q,i)=>`<label class="flex cursor-pointer items-start gap-2 rounded-xl bg-white p-3"><input class="ab-q mt-1" type="checkbox" value="${_htmlEsc(q.id)}"><span><span class="text-[10px] text-slate-400">ข้อ ${i+1} · ${_htmlEsc(q.type ?? 'single_choice')}${q.difficulty ? ` · ${_htmlEsc(q.difficulty)}` : ''}</span><br><span class="text-xs text-slate-700">${_htmlEsc(q.question_text)}</span></span></label>`).join('')}</div>` : 'คลังนี้ยังไม่มีคำถาม'
+        box.querySelectorAll('.ab-q').forEach(input => input.addEventListener('change', () => {
+          if (input.checked) selected.add(input.value); else selected.delete(input.value)
+          refreshSelected()
+        }))
+        box.querySelector('#ab-select-all')?.addEventListener('click', () => {
+          const allSelected = selected.size === questions.length
+          selected.clear()
+          box.querySelectorAll('.ab-q').forEach(input => { input.checked = !allSelected; if (!allSelected) selected.add(input.value) })
+          refreshSelected()
+        })
+      } catch (error) { box.textContent = `โหลดคำถามไม่สำเร็จ: ${getFriendlyErrorMessage(error)}` }
+      refreshSelected()
+    })
+    byId('ab-json-import').addEventListener('click', () => openBattleJsonImport(teacher, byId('ab-bank').value, async () => {
+      byId('ab-bank').dispatchEvent(new Event('change'))
+    }))
+    byId('ab-create').addEventListener('click', async event => {
+      const button = event.currentTarget
+      const classId = byId('ab-class').value
+      if (!classId || !byId('ab-bank').value || selected.size < 2) {
+        showToast('เลือกห้อง คลังคำถาม และคำถามอย่างน้อย 2 ข้อก่อนครับ', 'warning')
+        return
+      }
+      button.disabled = true
+      button.textContent = 'กำลังสร้าง...'
+      try {
+        let teamGroups = null
+        const practiceBankId = byId('ab-practice-bank').value
+        const practicePool = practiceBankId ? await getActiveBattleBankQuestions(practiceBankId) : []
+        const battleQuestionSet = new Set(selected)
+        const practiceQuestionIds = practicePool.map(q => String(q.id)).filter(id => !battleQuestionSet.has(id))
+        const mode = byId('ab-mode').value
+        if (mode === 'team') {
+          const roster = await getClassStudents(classId)
+          const teamSize = Math.max(2, Math.min(10, Number(byId('ab-team-size').value) || 2))
+          const rosterIds = new Set(roster.map(student => Number(student.id)))
+          const saved = await getClassRandomizerState(classId).catch(() => null)
+          const savedGroups = Array.isArray(saved?.groups) ? saved.groups
+            .map(group => ({ student_ids: (group.student_ids ?? []).map(Number).filter(id => rosterIds.has(id)) }))
+            .filter(group => group.student_ids.length) : []
+          const savedIds = savedGroups.flatMap(group => group.student_ids)
+          const useSaved = savedGroups.length >= 2 && savedIds.length === rosterIds.size
+            && new Set(savedIds).size === rosterIds.size
+            && savedIds.every(id => rosterIds.has(id))
+          if (useSaved) {
+            teamGroups = savedGroups.map((group, index) => ({ team_name: `ทีม ${index + 1}`, student_ids: group.student_ids }))
+          } else {
+            const students = [...roster]
+            for (let i = students.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1))
+              ;[students[i], students[j]] = [students[j], students[i]]
+            }
+            teamGroups = []
+            for (let i = 0; i < students.length; i += teamSize) {
+              const group = students.slice(i, i + teamSize)
+              if (group.length) teamGroups.push({ team_name: `ทีม ${teamGroups.length + 1}`, student_ids: group.map(s => s.id) })
+            }
+          }
+        }
+        const sessionId = await createActiveBattleSession({
+          classId, questionIds: [...selected], mode,
+          inputMode: byId('ab-input').value, teamGroups,
+          settings: {
+            qualification_seconds: Number(byId('ab-qual-seconds').value) || 300,
+            question_seconds: Number(byId('ab-question-seconds').value) || 15,
+            points_to_win: Number(byId('ab-points-to-win').value) || 3,
+            seeding: byId('ab-seeding').value,
+          },
+          practiceQuestionIds,
+        })
+        byId('ab-session-result').innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><p class="font-bold text-emerald-800">สร้างห้องรอแข่งแล้ว</p><p class="mt-1 break-all font-mono text-xs text-emerald-700">${_htmlEsc(sessionId)}</p><button id="ab-start" class="mt-3 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white">เริ่มการแข่งขัน · ใช้สิทธิ์ 1 ครั้ง</button></div>`
+        byId('ab-start').addEventListener('click', async startEvent => {
+          const startButton = startEvent.currentTarget
+          startButton.disabled = true
+          startButton.textContent = 'กำลังเริ่ม...'
+          try {
+            const result = await startActiveBattleSession(sessionId)
+            startButton.textContent = result.status === 'qualifying' ? 'เริ่มรอบคัดเลือกแล้ว' : 'เริ่มการแข่งขันแล้ว'
+            showToast('เริ่มการแข่งขันแล้ว', 'success')
+            byId('ab-session-result').insertAdjacentHTML('beforeend', '<div id="ab-live-monitor" class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"><p class="text-sm text-slate-500">กำลังเชื่อมจอการแข่งขัน...</p></div>')
+            watchSession(sessionId, byId('ab-input').value, teacher.id)
+            const fresh = await getActiveBattleUsage()
+            const count = document.querySelector('header .min-w-44 p.text-lg')
+            if (count) count.textContent = fresh.unlimited ? `${fresh.used} ครั้ง · ไม่จำกัด` : `${fresh.used}/${fresh.limit} ครั้ง`
+          } catch (error) {
+            startButton.disabled = false
+            startButton.textContent = 'เริ่มการแข่งขัน · ใช้สิทธิ์ 1 ครั้ง'
+            showToast(getFriendlyErrorMessage(error), 'error')
+          }
+        })
+      } catch (error) {
+        showToast(getFriendlyErrorMessage(error), 'error')
+      } finally {
+        button.disabled = selected.size < 2
+        button.textContent = 'สร้างห้องรอแข่ง'
+      }
+    })
+  } catch (error) {
+    setContent(`<div class="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">เปิด ACTIVE BATTLE ไม่สำเร็จ: ${_htmlEsc(getFriendlyErrorMessage(error))}<p class="mt-2 text-xs">ตรวจว่า migration ของ ACTIVE BATTLE ถูก apply แล้วหรือยัง</p></div>`)
+  }
+}
+
+function watchSession(sessionId, inputMode, teacherId) {
+  cleanupActiveBattleTeacherMonitor()
+  const tabletToken = getTeacherTabletToken(teacherId, sessionId)
+  let renderedVersion = null
+  const render = async () => {
+    const container = byId('ab-live-monitor')
+    if (!container) { cleanupActiveBattleTeacherMonitor(); return }
+    try {
+      const state = await getActiveBattleState(sessionId)
+      if (!state) { container.innerHTML = '<p class="text-sm text-slate-500">ไม่พบสถานะการแข่งขัน</p>'; return }
+      if (renderedVersion === state.state_version) return
+      renderedVersion = state.state_version
+      const participants = new Map((state.participants ?? []).map(p => [String(p.id), p]))
+      const display = p => `<span class="inline-flex items-center gap-2"><img class="h-8 w-8 rounded-full object-cover" src="${_htmlEsc(p?.image_url ?? '')}" alt=""><span>${_htmlEsc(p?.team_name ?? p?.display_name ?? 'ผู้เข้าแข่งขัน')}</span></span>`
+      const answerButtons = (participantId, question, disabled) => question?.choices?.length
+        ? `<div class="mt-2 grid gap-1 sm:grid-cols-2">${question.choices.map((choice,index)=>`<button class="ab-tablet-answer rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs disabled:opacity-40" data-participant="${_htmlEsc(participantId)}" data-answer="${index}" ${disabled ? 'disabled' : ''}>${_htmlEsc(choice)}</button>`).join('')}</div>`
+        : question?.type === 'numeric' ? `<div class="mt-2 flex gap-2"><input class="ab-tablet-number min-w-0 flex-1 rounded-lg border border-indigo-200 px-3 py-2 text-sm" type="number" inputmode="decimal" data-participant="${_htmlEsc(participantId)}" placeholder="คำตอบตัวเลข" ${disabled ? 'disabled' : ''}><button class="ab-tablet-submit-number rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40" data-participant="${_htmlEsc(participantId)}" ${disabled ? 'disabled' : ''}>ส่งคำตอบ</button></div>`
+        : '<p class="mt-2 text-[11px] text-slate-500">ชนิดคำถามนี้ยังไม่รองรับการตอบจากจอครู</p>'
+      let body = ''
+      if (state.phase === 'qualifying') {
+        const q = state.current_question
+        const submitted = new Set(state.qualification?.submitted_participant_ids ?? [])
+        const candidates = state.qualification?.candidate_ids ?? []
+        body = `<div class="rounded-xl bg-white p-3"><p class="text-[10px] font-bold text-amber-700">รอบคัดเลือก · ผ่าน ${state.qualification?.qualified_ids?.length ?? 0}/${state.qualification?.target ?? 0}</p><p class="mt-1 text-sm font-bold">${_htmlEsc(q?.question_text)}</p>${candidates.map(id=>`<div class="mt-3 border-t border-slate-100 pt-2"><div class="flex items-center justify-between gap-2 text-xs">${display(participants.get(String(id)))}<span>${submitted.has(String(id)) ? 'ส่งแล้ว' : 'รอคำตอบ'}</span></div>${inputMode === 'teacher_tablet' ? answerButtons(id,q,submitted.has(String(id))) : ''}</div>`).join('')}</div>`
+      } else if (state.phase === 'battle') {
+        body = (state.matches ?? []).map(match => {
+          const ids = match.participant_ids ?? []
+          const submitted = new Set(match.submitted_participant_ids ?? [])
+          return `<article class="mt-3 rounded-xl bg-white p-3"><div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">${display(participants.get(String(ids[0])))} <span>${match.scores?.[ids[0]] ?? 0} : ${match.scores?.[ids[1]] ?? 0}</span> ${display(participants.get(String(ids[1])))}</div>${match.status === 'complete' ? `<p class="mt-2 text-xs font-semibold text-emerald-700">คู่จบแล้ว · ผู้ชนะ ${_htmlEsc(participants.get(String(match.winner_id))?.display_name ?? participants.get(String(match.winner_id))?.team_name ?? '')}</p>` : `<p class="mt-2 text-xs text-slate-500">${_htmlEsc(match.question?.question_text ?? '')} · ส่งแล้ว ${match.submission_count ?? 0}/2</p>${inputMode === 'teacher_tablet' ? ids.map(id=>`<div class="mt-2 border-t border-slate-100 pt-2"><div class="text-xs">ตัวแทน ${display(participants.get(String(id)))}</div>${answerButtons(id,match.question,submitted.has(String(id)))}</div>`).join('') : ''}`}</article>`
+        }).join('')
+      } else if (state.status === 'completed') {
+        body = `<div class="rounded-xl bg-emerald-50 p-4 text-center"><p class="text-2xl">🏆</p><p class="font-bold text-emerald-800">การแข่งขันจบแล้ว</p><p class="text-sm text-emerald-700">${_htmlEsc(participants.get(String(state.winner_id))?.display_name ?? participants.get(String(state.winner_id))?.team_name ?? '')}</p></div>`
+      } else if (state.status === 'paused') {
+        body = `<div class="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">พักการแข่งขัน: ${_htmlEsc(state.pause_reason ?? 'รอครูดำเนินการ')}</div>`
+      }
+      container.innerHTML = `<div class="flex items-center justify-between"><h3 class="font-bold text-slate-800">สถานะถ่ายทอดสด · ${_htmlEsc(state.status)}</h3><span class="text-[10px] text-slate-500">รอบ ${state.round_no ?? 0}</span></div>${body || '<p class="mt-3 text-xs text-slate-500">กำลังรอผู้เข้าแข่งขัน</p>'}`
+      const submitTablet = async (participantId, answer, button) => {
+        button.disabled = true
+        try {
+          await submitActiveBattleTabletAnswer(sessionId, participantId, answer, tabletToken)
+          showToast('รับคำตอบจาก iPad แล้ว', 'success')
+          await render()
+        } catch(error) { showToast(getFriendlyErrorMessage(error), 'error'); button.disabled = false }
+      }
+      container.querySelectorAll('.ab-tablet-answer').forEach(button => button.addEventListener('click', () => submitTablet(button.dataset.participant, Number(button.dataset.answer), button)))
+      container.querySelectorAll('.ab-tablet-submit-number').forEach(button => button.addEventListener('click', () => {
+        const input = container.querySelector(`.ab-tablet-number[data-participant="${button.dataset.participant}"]`)
+        if (!input?.value.trim()) { showToast('กรุณาพิมพ์คำตอบก่อนส่ง', 'warning'); return }
+        submitTablet(button.dataset.participant, Number(input.value), button)
+      }))
+    } catch(error) {
+      if (container.isConnected) container.innerHTML = `<p class="text-xs text-red-700">${_htmlEsc(getFriendlyErrorMessage(error))}</p>`
+    }
+  }
+  render()
+  liveMonitorTimer = setInterval(render, 1800)
+  window._cleanupActiveBattleTeacherMonitor = cleanupActiveBattleTeacherMonitor
+}
+
+function getTeacherTabletToken(teacherId, sessionId) {
+  const key = `pp5_active_battle_teacher_device_${teacherId}_${sessionId}`
+  try {
+    let token = localStorage.getItem(key)
+    if (!token) { token = crypto.randomUUID(); localStorage.setItem(key, token) }
+    return token
+  } catch { return crypto.randomUUID() }
+}
+
+function openBattleJsonImport(teacher, bankId, onImported) {
+  if (!bankId) { showToast('เลือกคลังคำถามก่อนนำเข้า JSON', 'warning'); return }
+  document.getElementById('ab-json-modal')?.remove()
+  const modal = document.createElement('div')
+  modal.id = 'ab-json-modal'
+  modal.className = 'fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-3 sm:p-6'
+  modal.innerHTML = `<section class="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"><header class="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 class="font-extrabold text-slate-800">นำเข้าคำถาม ACTIVE BATTLE</h2><p class="mt-1 text-xs text-slate-500">รองรับ true_false, single_choice และ numeric · ตรวจและ Preview ก่อนบันทึก</p></div><button data-close class="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-100">✕</button></header><div class="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5"><textarea data-json rows="10" class="w-full rounded-2xl border border-slate-200 p-3 font-mono text-xs leading-relaxed" placeholder='วาง JSON array หรือ object ที่มี "questions": [...]'></textarea><div class="flex flex-wrap gap-2"><button data-preview class="rounded-xl bg-violet-700 px-4 py-2.5 text-xs font-bold text-white">ตรวจ JSON และ Preview</button><button data-save disabled class="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">บันทึกคำถาม</button></div><div data-message class="hidden rounded-xl p-3 text-xs"></div><div data-preview-list class="space-y-2"></div></div></section>`
+  document.body.appendChild(modal)
+  const close = () => modal.remove()
+  modal.querySelector('[data-close]').addEventListener('click', close)
+  modal.addEventListener('click', event => { if (event.target === modal) close() })
+  let normalized = null
+  const message = (text, type = 'error') => {
+    const node = modal.querySelector('[data-message]')
+    node.className = `rounded-xl p-3 text-xs ${type === 'success' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`
+    node.textContent = text
+  }
+  modal.querySelector('[data-preview]').addEventListener('click', () => {
+    try {
+      normalized = normalizeBattleQuestionJson(modal.querySelector('[data-json]').value)
+      const preview = modal.querySelector('[data-preview-list]')
+      preview.innerHTML = `<p class="text-xs font-bold text-slate-700">ตรวจผ่าน ${normalized.length} ข้อ</p>${normalized.map((q,index)=>`<article class="rounded-xl border border-slate-100 p-3"><p class="text-[10px] font-semibold uppercase text-violet-600">ข้อ ${index+1} · ${_htmlEsc(q.type)}${q.difficulty ? ` · ${_htmlEsc(q.difficulty)}` : ''}</p><p class="mt-1 text-sm font-semibold text-slate-800">${_htmlEsc(q.question_text)}</p>${q.options ? `<p class="mt-1 text-xs text-slate-500">${q.options.map(o=>_htmlEsc(o.text)).join(' · ')}</p><p class="mt-1 text-[10px] text-emerald-700">เฉลย: ${_htmlEsc(q.options[q.correct_answer]?.text ?? q.correct_answer)}</p>` : `<p class="mt-1 text-xs text-slate-500">คำตอบ: ${_htmlEsc(typeof q.correct_answer === 'object' ? JSON.stringify(q.correct_answer) : q.correct_answer)}</p>`}</article>`).join('')}`
+      modal.querySelector('[data-save]').disabled = false
+      message('ข้อมูลผ่านการตรวจรูปแบบแล้ว กรุณาทบทวนโจทย์และเฉลยก่อนบันทึก', 'success')
+    } catch(error) {
+      normalized = null
+      modal.querySelector('[data-save]').disabled = true
+      modal.querySelector('[data-preview-list]').innerHTML = ''
+      message(error.message || 'ตรวจ JSON ไม่ผ่าน')
+    }
+  })
+  modal.querySelector('[data-save]').addEventListener('click', async event => {
+    const button = event.currentTarget
+    if (!normalized) return
+    button.disabled = true; button.textContent = 'กำลังบันทึก...'
+    try {
+      const result = await importActiveBattleQuestionsJson(bankId, normalized)
+      showToast(`บันทึกแล้ว ${result.imported} ข้อ`, 'success')
+      close()
+      await onImported?.()
+    } catch(error) {
+      button.disabled = false; button.textContent = 'บันทึกคำถาม'
+      message(getFriendlyErrorMessage(error))
+    }
+  })
+}
+
+function normalizeBattleQuestionJson(raw) {
+  let source = String(raw ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  let parsed
+  try { parsed = JSON.parse(source) } catch {
+    const match = source.match(/\{[\s\S]*\}|\[[\s\S]*\]/)
+    if (!match) throw new Error('ไม่พบ JSON ที่ถูกต้อง')
+    try { parsed = JSON.parse(match[0]) } catch { throw new Error('JSON ไม่สมบูรณ์หรือถูกตัดกลางคัน') }
+  }
+  const rows = Array.isArray(parsed) ? parsed : parsed?.questions
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 500) throw new Error('ต้องมีคำถามตั้งแต่ 1 ถึง 500 ข้อ')
+  return rows.map((item,index) => {
+    const number = index + 1
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`ข้อ ${number}: ต้องเป็น object`)
+    const question_text = String(item.question ?? item.question_text ?? '').trim()
+    if (!question_text || question_text.length > 10000) throw new Error(`ข้อ ${number}: ไม่มีข้อความโจทย์หรือยาวเกินกำหนด`)
+    const type = String(item.type ?? 'single_choice').toLowerCase()
+    if (!['true_false','single_choice','numeric'].includes(type)) throw new Error(`ข้อ ${number}: รองรับ true_false, single_choice และ numeric ในรุ่นนี้`)
+    const difficulty = String(item.difficulty ?? 'ปานกลาง')
+    const category = String(item.category ?? item.topic ?? '')
+    const explanation = String(item.explanation ?? '')
+    const time_limit = item.time_limit ?? item.time_limit_seconds
+    if (time_limit != null && (!Number.isInteger(Number(time_limit)) || Number(time_limit) < 3 || Number(time_limit) > 180)) throw new Error(`ข้อ ${number}: เวลาอยู่ในช่วง 3 ถึง 180 วินาที`)
+    if (type === 'numeric') {
+      const value = item.correct_answer ?? item.answer
+      const correct_answer = typeof value === 'object' && value !== null
+        ? { value: Number(value.value), tolerance: Number(value.tolerance ?? 0) }
+        : { value: Number(value), tolerance: 0 }
+      if (!Number.isFinite(correct_answer.value) || !Number.isFinite(correct_answer.tolerance) || correct_answer.tolerance < 0) throw new Error(`ข้อ ${number}: เฉลย numeric ต้องเป็นตัวเลขหรือ {value,tolerance}`)
+      return { question_text, question_latex: String(item.question_latex ?? ''), type, correct_answer, explanation, difficulty, category, time_limit }
+    }
+    const rawOptions = item.options ?? item.choices ?? (type === 'true_false' ? [{id:'true',text:'จริง'},{id:'false',text:'เท็จ'}] : null)
+    if (!Array.isArray(rawOptions) || rawOptions.length < 2 || rawOptions.length > 6) throw new Error(`ข้อ ${number}: ต้องมีตัวเลือก 2 ถึง 6 ข้อ`)
+    const options = rawOptions.map((option, optionIndex) => {
+      const text = typeof option === 'string' ? option.trim() : String(option?.text ?? option?.label ?? '').trim()
+      if (!text) throw new Error(`ข้อ ${number}: ตัวเลือก ${optionIndex+1} ว่าง`)
+      return { id: typeof option === 'object' && option?.id != null ? String(option.id) : String(optionIndex), text }
+    })
+    const rawAnswer = item.correct_answer ?? item.answer ?? item.correct_choice_index
+    let correct_answer
+    if (type === 'true_false' && typeof rawAnswer === 'boolean') correct_answer = rawAnswer ? 0 : 1
+    else if (Number.isInteger(Number(rawAnswer)) && String(rawAnswer).trim() !== '') correct_answer = Number(rawAnswer)
+    else correct_answer = options.findIndex(option => option.id === String(rawAnswer) || option.text === String(rawAnswer))
+    if (!Number.isInteger(correct_answer) || correct_answer < 0 || correct_answer >= options.length) throw new Error(`ข้อ ${number}: เฉลยไม่ตรงกับตัวเลือกใด`)
+    return { question_text, type, options, correct_answer, explanation, difficulty, category, time_limit }
+  })
+}

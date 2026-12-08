@@ -545,6 +545,116 @@ export async function getClassStudentCount(classId) {
   return count ?? 0
 }
 
+// ACTIVE BATTLE: the database enforces the monthly limit at session start.
+// This read is only for the teacher-facing quota indicator.
+export async function getActiveBattleUsage() {
+  const { data, error } = await supabase.rpc('active_battle_get_usage')
+  if (error) throw error
+  return data ?? { tier: 0, used: 0, limit: 3, unlimited: false }
+}
+
+export async function createActiveBattleSession({ classId, questionIds, mode, inputMode, teamGroups = null, settings = {}, practiceQuestionIds = null }) {
+  const { data, error } = await supabase.rpc('active_battle_create_session', {
+    p_class_id: Number(classId),
+    p_question_ids: questionIds,
+    p_mode: mode,
+    p_input_mode: inputMode,
+    p_team_groups: teamGroups,
+    p_settings: settings,
+    p_practice_question_ids: practiceQuestionIds,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function startActiveBattleSession(sessionId) {
+  const { data, error } = await supabase.rpc('active_battle_start', { p_session_id: sessionId })
+  if (error) throw error
+  return data
+}
+
+export async function getActiveBattleState(sessionId) {
+  const { data, error } = await supabase.rpc('active_battle_get_state', { p_session_id: sessionId })
+  if (error) throw error
+  return data
+}
+
+export async function listActiveBattlesForStudent() {
+  const { data, error } = await supabase.rpc('active_battle_list_for_student')
+  if (error) throw error
+  return data ?? []
+}
+
+export async function setActiveBattleReady(sessionId, participantId, ready, deviceToken) {
+  const { error } = await supabase.rpc('active_battle_set_ready', {
+    p_session_id: sessionId, p_participant_id: participantId,
+    p_ready: Boolean(ready), p_device_token: deviceToken ?? null,
+  })
+  if (error) throw error
+}
+
+export async function setActiveBattleDisplayName(sessionId, participantId, displayName) {
+  const { error } = await supabase.rpc('active_battle_set_display_name', {
+    p_session_id: sessionId, p_participant_id: participantId, p_display_name: displayName,
+  })
+  if (error) throw error
+}
+
+export async function renameActiveBattleTeam(sessionId, participantId, teamName) {
+  const { error } = await supabase.rpc('active_battle_rename_team', {
+    p_session_id: sessionId, p_participant_id: participantId, p_team_name: teamName,
+  })
+  if (error) throw error
+}
+
+export async function getActiveBattlePracticeQuestion(sessionId) {
+  const { data, error } = await supabase.rpc('active_battle_get_practice_question', { p_session_id: sessionId })
+  if (error) throw error
+  return data
+}
+
+export async function submitActiveBattlePracticeAnswer(sessionId, answer) {
+  const { data, error } = await supabase.rpc('active_battle_submit_practice_answer', {
+    p_session_id: sessionId, p_answer: answer,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function submitActiveBattleAnswer(sessionId, participantId, answer, deviceToken) {
+  const { data, error } = await supabase.rpc('active_battle_submit_answer', {
+    p_session_id: sessionId,
+    p_participant_id: participantId,
+    p_answer: answer,
+    p_device_token: deviceToken,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function submitActiveBattleTabletAnswer(sessionId, participantId, answer, deviceToken) {
+  const { data, error } = await supabase.rpc('active_battle_submit_teacher_tablet_answer', {
+    p_session_id: sessionId, p_participant_id: participantId,
+    p_answer: answer, p_device_token: deviceToken,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function getActiveBattleBankQuestions(bankId) {
+  const { data, error } = await supabase.rpc('active_battle_get_bank_questions', { p_bank_id: bankId })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function importActiveBattleQuestionsJson(bankId, questions) {
+  const { data, error } = await supabase.rpc('active_battle_import_questions_json', {
+    p_bank_id: bankId, p_questions: questions,
+  })
+  if (error) throw error
+  return data
+}
+
 export function getMySubjects(teacherId) {
   return readInFlight(['teacher-subjects', teacherId, 'current-term'], () => _getMySubjects(teacherId))
 }

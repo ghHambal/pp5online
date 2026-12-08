@@ -402,6 +402,7 @@ const ROUTES = {
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
+  'active-battle': () => import('./student-active-battle.js?v=active-battle-1').then(m => m.renderStudentActiveBattle(_student)),
 }
 
 function _navButtonHTML(view, icon, label, mode = 'main') {
@@ -418,6 +419,7 @@ function _renderMainNav(activeView = 'overview') {
     _navButtonHTML('overview', '🏠', 'ภาพรวม'),
     _navButtonHTML('subjects', '📚', 'รายวิชา'),
     _navButtonHTML('scores', '📊', 'คะแนน'),
+    _navButtonHTML('active-battle', '⚔️', 'Battle'),
   ]
   items.push(_navButtonHTML('profile', '👤', 'โปรไฟล์'))
   nav.innerHTML = items.join('')
@@ -475,6 +477,8 @@ function _setBottomNavActive(activeView) {
 
 async function navigate(view) {
   const navigationToken = ++_studentNavigationToken
+  window._cleanupStudentActiveBattle?.()
+  window._cleanupStudentActiveBattle = null
   window._pp5StudentNavigationToken = navigationToken
   setInstallShortcutVisible(view === 'overview')
   // กันคลิกช่วงที่ _student ยังโหลดไม่เสร็จ/หลุดชั่วคราว (บั๊กคลาสเดียวกับหน้าครู — การ์ด/ปุ่มลัดที่
