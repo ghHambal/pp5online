@@ -553,6 +553,12 @@ export async function getActiveBattleUsage() {
   return data ?? { tier: 0, used: 0, limit: 3, unlimited: false }
 }
 
+export async function getActiveBattleSessionsForTeacher() {
+  const { data, error } = await supabase.rpc('active_battle_list_for_teacher')
+  if (error) throw error
+  return data ?? []
+}
+
 export async function createActiveBattleSession({ classId, questionIds, mode, inputMode, teamGroups = null, settings = {}, practiceQuestionIds = null }) {
   const { data, error } = await supabase.rpc('active_battle_create_session', {
     p_class_id: Number(classId),
@@ -565,6 +571,14 @@ export async function createActiveBattleSession({ classId, questionIds, mode, in
   })
   if (error) throw error
   return data
+}
+
+export async function setActiveBattleRoundDifficulties(sessionId, difficulties) {
+  const { error } = await supabase.rpc('active_battle_set_round_difficulties', {
+    p_session_id: sessionId,
+    p_difficulties: difficulties,
+  })
+  if (error) throw error
 }
 
 export async function startActiveBattleSession(sessionId) {
@@ -641,10 +655,11 @@ export async function submitActiveBattlePracticeAnswer(sessionId, answer) {
   return data
 }
 
-export async function submitActiveBattleAnswer(sessionId, participantId, answer, deviceToken) {
+export async function submitActiveBattleAnswer(sessionId, participantId, questionId, answer, deviceToken) {
   const { data, error } = await supabase.rpc('active_battle_submit_answer', {
     p_session_id: sessionId,
     p_participant_id: participantId,
+    p_question_id: questionId,
     p_answer: answer,
     p_device_token: deviceToken,
   })
@@ -652,9 +667,10 @@ export async function submitActiveBattleAnswer(sessionId, participantId, answer,
   return data
 }
 
-export async function submitActiveBattleTabletAnswer(sessionId, participantId, answer, deviceToken) {
+export async function submitActiveBattleTabletAnswer(sessionId, participantId, questionId, answer, deviceToken) {
   const { data, error } = await supabase.rpc('active_battle_submit_teacher_tablet_answer', {
     p_session_id: sessionId, p_participant_id: participantId,
+    p_question_id: questionId,
     p_answer: answer, p_device_token: deviceToken,
   })
   if (error) throw error

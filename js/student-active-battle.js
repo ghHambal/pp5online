@@ -59,7 +59,10 @@ export async function renderStudentActiveBattle(student) {
           if (practiceBusy.has(s.session_id)) continue
           if (renderedVersions.get(s.session_id) === state.state_version) continue
           renderedVersions.set(s.session_id, state.state_version)
-          const members = (me.members ?? []).map(m => `<span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1"><img class="h-5 w-5 rounded-full object-cover" src="${esc(m.image_url || '')}" alt="">${esc(m.display_name || m.full_name)} · ${esc(m.seat_no)}</span>`).join(' ')
+          const members = (me.members ?? []).map(m => {
+            const name = me.kind === 'individual' ? me.display_name || m.full_name : m.display_name || m.full_name
+            return `<span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1"><img class="h-5 w-5 rounded-full object-cover" src="${esc(m.image_url || '')}" alt="">${esc(name)} · ${esc(m.seat_no)}</span>`
+          }).join(' ')
           const rep = me.representative_student_id ? `ตัวแทน: ${me.representative_student_id === student.id ? 'คุณ' : (me.members?.find(m=>m.id===me.representative_student_id)?.display_name ?? 'สมาชิกในทีม')}` : 'ยังไม่ได้เลือกตัวแทน'
           const question = state.current_question
           const isRepresentative = s.participant_kind !== 'team' || Number(me.representative_student_id) === Number(student.id)
@@ -80,7 +83,7 @@ export async function renderStudentActiveBattle(student) {
           const sendLiveAnswer = async (answer, button) => {
             button.disabled = true
             try {
-              await submitActiveBattleAnswer(s.session_id, s.participant_id, answer, deviceToken)
+              await submitActiveBattleAnswer(s.session_id, s.participant_id, question?.id, answer, deviceToken)
               showToast('รับคำตอบแล้ว · ล็อกคำตอบไว้เรียบร้อย', 'success')
               await refresh()
             } catch(error) {
@@ -212,7 +215,7 @@ function getDeviceToken(studentId) {
 }
 
 function statusLabel(status) {
-  return ({ lobby: 'รอเริ่ม', qualifying: 'รอบคัดเลือก', battle: 'กำลังแข่ง', paused: 'พักการแข่งขัน', completed: 'จบแล้ว · ฝึกต่อได้' })[status] ?? status
+  return ({ lobby: 'รอเริ่ม', qualifying: 'รอบคัดเลือก', battle: 'กำลังแข่ง', paused: 'พักการแข่งขัน', completed: 'จบการแข่งขัน' })[status] ?? status
 }
 
 async function claimTeamRepresentative(sessionId, participantId, deviceToken) {
