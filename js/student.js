@@ -398,7 +398,7 @@ const ROUTES = {
   prayer_scanner: () => renderStudentPrayerScanner(_student),
   asr_prayer: () => renderStudentPrayerScanner(_student, { prayerType: 'asr' }),
   prayer_scan_history: () => renderStudentPrayerScanHistory(_student),
-  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1227').then(m => m.renderStudentPrayerEquipment(_student)),
+  prayer_equipment: () => import('./prayer-equipment.js?v=10.22.1228').then(m => m.renderStudentPrayerEquipment(_student)),
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),

@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1227'
+import { APP_VERSION } from './version.js?v=10.22.1228'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1228': [
+    'ให้นักเรียนที่ตกรอบกลับเข้า Practice Zone ได้หลังการแข่งขันจบ ภายในช่วงอายุข้อมูลชั่วคราวของห้อง',
+  ],
   '10.22.1227': [
     'แก้การนับคำตอบ JSONB ในการติดตามสถานะ ACTIVE BATTLE ให้ทำงานได้กับ PostgreSQL และรักษาการซ่อนเฉลยระหว่างแข่งขัน',
   ],

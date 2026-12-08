@@ -212,7 +212,7 @@ function getDeviceToken(studentId) {
 }
 
 function statusLabel(status) {
-  return ({ lobby: 'รอเริ่ม', qualifying: 'รอบคัดเลือก', battle: 'กำลังแข่ง', paused: 'พักการแข่งขัน' })[status] ?? status
+  return ({ lobby: 'รอเริ่ม', qualifying: 'รอบคัดเลือก', battle: 'กำลังแข่ง', paused: 'พักการแข่งขัน', completed: 'จบแล้ว · ฝึกต่อได้' })[status] ?? status
 }
 
 async function claimTeamRepresentative(sessionId, participantId, deviceToken) {
