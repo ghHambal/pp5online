@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1238'
+import { APP_VERSION } from './version.js?v=10.22.1239'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1239': [
+    'ACTIVE BATTLE: บันทึกความยาก 5 ระดับได้โดยไม่เปลี่ยนข้อจำกัดคลัง Quiz เดิม และจำกัดตัวเลือกปรนัยให้ตรงกับฐานข้อมูล (สูงสุด 5 ตัวเลือก)',
+  ],
   '10.22.1238': [
     'ACTIVE BATTLE: โหมดทีมบน iPad ให้ครูเลือกหรือสุ่มทีมเข้ารอบและแข่งขันทีละคู่ พร้อมตั้งชื่อทีม และจำกัด JSON นำเข้าไม่เกิน 1 MB ทั้งหน้าวางและ RPC',
   ],
