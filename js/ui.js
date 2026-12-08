@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1225'
+import { APP_VERSION } from './version.js?v=10.22.1226'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1226': [
+    'เพิ่มจอถ่ายทอดการแข่งขัน รองรับการแสดง LaTeX ทุกหน้าคำถาม เตือนจำนวนข้อไม่พอต่อคะแนนชนะ และเพิ่มคู่มือครู ACTIVE BATTLE',
+  ],
   '10.22.1225': [
     'ปรับ ACTIVE BATTLE ให้มี AI Prompt Generator ที่เห็นชัด สร้างคำถามเองได้ ติดตามสถานะ Lobby และควบคุมการแข่งขัน พร้อมจำกัดสิทธิ์รายเดือนตามระดับการสนับสนุน',
   ],

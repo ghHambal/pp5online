@@ -9,12 +9,15 @@ import { getQuizBanks } from './quiz-api.js'
 import { setContent, setTitle, setActiveNav, _htmlEsc } from './teacher-views-utils.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { createAIPromptCopyGate } from './ai-prompt-gate.js'
+import { loadKaTeX, renderMathIn } from './katex-loader.js'
 
 const byId = id => document.getElementById(id)
 let liveMonitorTimer = null
 let liveMonitorChannel = null
+let activeBattleProjectorCleanup = null
 
 export function cleanupActiveBattleTeacherMonitor() {
+  activeBattleProjectorCleanup?.()
   clearInterval(liveMonitorTimer)
   liveMonitorTimer = null
   if (liveMonitorChannel) unsubscribeActiveBattleSession(liveMonitorChannel).catch(() => {})
@@ -106,7 +109,7 @@ export async function renderActiveBattle(teacher) {
           <div id="ab-question-list" class="mt-4 rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">เลือกคลังเพื่อโหลดคำถาม</div>
           <div class="mt-3 flex flex-wrap justify-end gap-2"><button id="ab-manual-builder" class="rounded-xl border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700 disabled:opacity-40" disabled>✏️ สร้างคำถามเอง</button><button id="ab-json-import" class="rounded-xl border border-violet-200 bg-white px-4 py-2 text-xs font-bold text-violet-700 disabled:opacity-40" disabled>นำเข้า JSON จาก AI/ไฟล์</button></div>
           <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p id="ab-selected-count" class="text-xs text-slate-500">เลือกอย่างน้อย 2 ข้อ</p>
+            <div><p id="ab-selected-count" class="text-xs text-slate-500">เลือกคำถามก่อนเริ่ม</p><p id="ab-pool-warning" class="mt-1 text-xs text-amber-700"></p></div>
             <button id="ab-create" class="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white shadow hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">สร้างห้องรอแข่ง</button>
           </div>
           <div id="ab-session-result" class="mt-4"></div>
@@ -115,10 +118,16 @@ export async function renderActiveBattle(teacher) {
 
     let questions = []
     const selected = new Set()
+    const minimumBattleQuestions = () => Math.max(2, Number(byId('ab-points-to-win').value) || 3)
     const refreshSelected = () => {
       const n = selected.size
-      byId('ab-selected-count').textContent = `เลือก ${n} ข้อ · อย่างน้อย 2 ข้อ`
-      byId('ab-create').disabled = n < 2
+      const minimum = minimumBattleQuestions()
+      byId('ab-selected-count').textContent = `เลือก ${n} ข้อ · ต้องมีอย่างน้อย ${minimum} ข้อตามคะแนนชนะ`
+      byId('ab-create').disabled = n < minimum
+      const warning = byId('ab-pool-warning')
+      warning.textContent = n < minimum
+        ? `ยังขาด ${minimum - n} ข้อ · คู่แข่งขันห้ามใช้ข้อซ้ำ และต้องมีข้อพอให้ทำคะแนนถึง ${Number(byId('ab-points-to-win').value) || 3} คะแนน`
+        : n === minimum ? 'จำนวนข้อพอดีกับคะแนนชนะ · หากมีข้อเสมอหรือไม่มีคะแนน ระบบอาจพักเพื่อรอครูจัดการ' : `มีข้อสำรอง ${n - minimum} ข้อสำหรับกรณีเสมอหรือต้องเล่นต่อ`
     }
     byId('ab-mode').addEventListener('change', () => {
       const isTeam = byId('ab-mode').value === 'team'
@@ -126,6 +135,7 @@ export async function renderActiveBattle(teacher) {
       byId('ab-tablet-option').disabled = !isTeam
       if (!isTeam && byId('ab-input').value === 'teacher_tablet') byId('ab-input').value = 'student_devices'
     })
+    byId('ab-points-to-win').addEventListener('input', refreshSelected)
     byId('ab-bank').addEventListener('change', async () => {
       byId('ab-json-import').disabled = !byId('ab-bank').value
       byId('ab-manual-builder').disabled = !byId('ab-bank').value
@@ -168,8 +178,8 @@ export async function renderActiveBattle(teacher) {
     byId('ab-create').addEventListener('click', async event => {
       const button = event.currentTarget
       const classId = byId('ab-class').value
-      if (!classId || !byId('ab-bank').value || selected.size < 2) {
-        showToast('เลือกห้อง คลังคำถาม และคำถามอย่างน้อย 2 ข้อก่อนครับ', 'warning')
+      if (!classId || !byId('ab-bank').value || selected.size < minimumBattleQuestions()) {
+        showToast(`เลือกห้อง คลังคำถาม และคำถามอย่างน้อย ${minimumBattleQuestions()} ข้อตามคะแนนชนะก่อนครับ`, 'warning')
         return
       }
       button.disabled = true
@@ -219,7 +229,8 @@ export async function renderActiveBattle(teacher) {
           },
           practiceQuestionIds,
         })
-        byId('ab-session-result').innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><p class="font-bold text-emerald-800">สร้างห้องรอแข่งแล้ว</p><p class="mt-1 break-all font-mono text-xs text-emerald-700">${_htmlEsc(sessionId)}</p><button id="ab-start" class="mt-3 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40" disabled>เริ่มการแข่งขัน · ใช้สิทธิ์ 1 ครั้ง</button><p id="ab-lobby-hint" class="mt-2 text-xs text-emerald-800">รอผู้เข้าแข่งขันยืนยันความพร้อม</p><div id="ab-live-monitor" class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"><p class="text-sm text-slate-500">กำลังโหลดรายชื่อและสถานะ...</p></div></div>`
+        byId('ab-session-result').innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4"><p class="font-bold text-emerald-800">สร้างห้องรอแข่งแล้ว</p><p class="mt-1 break-all font-mono text-xs text-emerald-700">${_htmlEsc(sessionId)}</p><div class="mt-3 flex flex-wrap gap-2"><button id="ab-start" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40" disabled>เริ่มการแข่งขัน · ใช้สิทธิ์ 1 ครั้ง</button><button id="ab-projector" class="rounded-xl border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-indigo-700">เปิดจอถ่ายทอด</button></div><p id="ab-lobby-hint" class="mt-2 text-xs text-emerald-800">รอผู้เข้าแข่งขันยืนยันความพร้อม</p><div id="ab-live-monitor" class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"><p class="text-sm text-slate-500">กำลังโหลดรายชื่อและสถานะ...</p></div></div>`
+        byId('ab-projector').addEventListener('click', () => openActiveBattleProjector(sessionId))
         watchSession(sessionId, byId('ab-input').value, teacher.id)
         byId('ab-start').addEventListener('click', async startEvent => {
           const startButton = startEvent.currentTarget
@@ -242,7 +253,7 @@ export async function renderActiveBattle(teacher) {
       } catch (error) {
         showToast(getFriendlyErrorMessage(error), 'error')
       } finally {
-        button.disabled = selected.size < 2
+        button.disabled = selected.size < minimumBattleQuestions()
         button.textContent = 'สร้างห้องรอแข่ง'
       }
     })
@@ -276,17 +287,18 @@ function watchSession(sessionId, inputMode, teacherId) {
         ? `<div class="mt-2 grid gap-1 sm:grid-cols-2">${question.choices.map((choice,index)=>`<button class="ab-tablet-answer rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs disabled:opacity-40" data-participant="${_htmlEsc(participantId)}" data-answer="${index}" ${disabled ? 'disabled' : ''}>${_htmlEsc(choice)}</button>`).join('')}</div>`
         : question?.type === 'numeric' ? `<div class="mt-2 flex gap-2"><input class="ab-tablet-number min-w-0 flex-1 rounded-lg border border-indigo-200 px-3 py-2 text-sm" type="number" inputmode="decimal" data-participant="${_htmlEsc(participantId)}" placeholder="คำตอบตัวเลข" ${disabled ? 'disabled' : ''}><button class="ab-tablet-submit-number rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-40" data-participant="${_htmlEsc(participantId)}" ${disabled ? 'disabled' : ''}>ส่งคำตอบ</button></div>`
         : '<p class="mt-2 text-[11px] text-slate-500">ชนิดคำถามนี้ยังไม่รองรับการตอบจากจอครู</p>'
+      const questionPrompt = question => `<p class="mt-1 text-sm font-bold">${_htmlEsc(question?.question_text ?? '')}</p>${question?.question_latex ? `<p class="ab-battle-math mt-1 overflow-x-auto text-center" dir="ltr">\(${_htmlEsc(question.question_latex)}\)</p>` : ''}`
       let body = ''
       if (state.phase === 'qualifying') {
         const q = state.current_question
         const submitted = new Set(state.qualification?.submitted_participant_ids ?? [])
         const candidates = state.qualification?.candidate_ids ?? []
-        body = `<div class="rounded-xl bg-white p-3"><p class="text-[10px] font-bold text-amber-700">รอบคัดเลือก · ผ่าน ${state.qualification?.qualified_ids?.length ?? 0}/${state.qualification?.target ?? 0}</p><p class="mt-1 text-sm font-bold">${_htmlEsc(q?.question_text)}</p>${candidates.map(id=>`<div class="mt-3 border-t border-slate-100 pt-2"><div class="flex items-center justify-between gap-2 text-xs">${display(participants.get(String(id)))}<span>${submitted.has(String(id)) ? 'ส่งแล้ว' : 'รอคำตอบ'}</span></div>${inputMode === 'teacher_tablet' ? answerButtons(id,q,submitted.has(String(id))) : ''}</div>`).join('')}</div>`
+        body = `<div class="rounded-xl bg-white p-3"><p class="text-[10px] font-bold text-amber-700">รอบคัดเลือก · ผ่าน ${state.qualification?.qualified_ids?.length ?? 0}/${state.qualification?.target ?? 0}</p>${questionPrompt(q)}${candidates.map(id=>`<div class="mt-3 border-t border-slate-100 pt-2"><div class="flex items-center justify-between gap-2 text-xs">${display(participants.get(String(id)))}<span>${submitted.has(String(id)) ? 'ส่งแล้ว' : 'รอคำตอบ'}</span></div>${inputMode === 'teacher_tablet' ? answerButtons(id,q,submitted.has(String(id))) : ''}</div>`).join('')}</div>`
       } else if (state.phase === 'battle') {
         body = (state.matches ?? []).map(match => {
           const ids = match.participant_ids ?? []
           const submitted = new Set(match.submitted_participant_ids ?? [])
-          return `<article class="mt-3 rounded-xl bg-white p-3"><div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">${display(participants.get(String(ids[0])))} <span>${match.scores?.[ids[0]] ?? 0} : ${match.scores?.[ids[1]] ?? 0}</span> ${display(participants.get(String(ids[1])))}</div>${match.status === 'complete' ? `<p class="mt-2 text-xs font-semibold text-emerald-700">คู่จบแล้ว · ผู้ชนะ ${_htmlEsc(participants.get(String(match.winner_id))?.display_name ?? participants.get(String(match.winner_id))?.team_name ?? '')}</p>` : `<p class="mt-2 text-xs text-slate-500">${_htmlEsc(match.question?.question_text ?? '')} · ส่งแล้ว ${match.submission_count ?? 0}/2</p><div class="mt-2 flex flex-wrap gap-2"><button data-ab-action="extend" data-match-id="${_htmlEsc(match.id)}" data-seconds="15" class="rounded-lg border border-indigo-200 px-2 py-1 text-[10px] font-bold text-indigo-700">เพิ่มเวลาคู่นี้ 15 วินาที</button><button data-ab-action="cancel_question" data-match-id="${_htmlEsc(match.id)}" class="rounded-lg border border-red-200 px-2 py-1 text-[10px] font-bold text-red-700">ยกเลิกข้อคู่นี้</button></div>${inputMode === 'teacher_tablet' ? ids.map(id=>`<div class="mt-2 border-t border-slate-100 pt-2"><div class="text-xs">ตัวแทน ${display(participants.get(String(id)))}</div>${answerButtons(id,match.question,submitted.has(String(id)))}</div>`).join('') : ''}`}</article>`
+          return `<article class="mt-3 rounded-xl bg-white p-3"><div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">${display(participants.get(String(ids[0])))} <span>${match.scores?.[ids[0]] ?? 0} : ${match.scores?.[ids[1]] ?? 0}</span> ${display(participants.get(String(ids[1])))}</div>${match.status === 'complete' ? `<p class="mt-2 text-xs font-semibold text-emerald-700">คู่จบแล้ว · ผู้ชนะ ${_htmlEsc(participants.get(String(match.winner_id))?.display_name ?? participants.get(String(match.winner_id))?.team_name ?? '')}</p>` : `${questionPrompt(match.question)}<p class="mt-1 text-xs text-slate-500">ส่งแล้ว ${match.submission_count ?? 0}/2</p><div class="mt-2 flex flex-wrap gap-2"><button data-ab-action="extend" data-match-id="${_htmlEsc(match.id)}" data-seconds="15" class="rounded-lg border border-indigo-200 px-2 py-1 text-[10px] font-bold text-indigo-700">เพิ่มเวลาคู่นี้ 15 วินาที</button><button data-ab-action="cancel_question" data-match-id="${_htmlEsc(match.id)}" class="rounded-lg border border-red-200 px-2 py-1 text-[10px] font-bold text-red-700">ยกเลิกข้อคู่นี้</button></div>${inputMode === 'teacher_tablet' ? ids.map(id=>`<div class="mt-2 border-t border-slate-100 pt-2"><div class="text-xs">ตัวแทน ${display(participants.get(String(id)))}</div>${answerButtons(id,match.question,submitted.has(String(id)))}</div>`).join('') : ''}`}</article>`
         }).join('')
       } else if (state.status === 'lobby') {
         const entrants = state.participants ?? []
@@ -318,6 +330,7 @@ function watchSession(sessionId, inputMode, teacherId) {
           : ''
       const audit = (state.events ?? []).slice(-5).reverse().map(item => `<p>${_htmlEsc(({ pause:'ครูพักการแข่งขัน',resume:'ครูดำเนินการแข่งขันต่อ',extend:'ครูเพิ่มเวลา',cancel_question:'ครูยกเลิกข้อ' })[item.action] ?? item.action)} · ${_htmlEsc(new Date(item.at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'}))}${item.seconds ? ` · +${_htmlEsc(item.seconds)} วินาที` : ''}${item.reason ? ` · ${_htmlEsc(item.reason)}` : ''}</p>`).join('')
       container.innerHTML = `<div class="flex items-center justify-between"><h3 class="font-bold text-slate-800">สถานะถ่ายทอดสด · ${_htmlEsc(state.status)}</h3><span class="text-[10px] text-slate-500">รอบ ${state.round_no ?? 0}</span></div>${controlBar}${body || '<p class="mt-3 text-xs text-slate-500">กำลังรอผู้เข้าแข่งขัน</p>'}${audit ? `<div class="mt-3 rounded-lg bg-white p-2 text-[10px] text-slate-500"><p class="mb-1 font-bold">บันทึกการควบคุมล่าสุด</p>${audit}</div>` : ''}`
+      if (container.querySelector('.ab-battle-math')) loadKaTeX().then(() => renderMathIn(container)).catch(() => {})
       container.querySelectorAll('[data-ab-action]').forEach(button => button.addEventListener('click', async () => {
         const action = button.dataset.abAction
         const reason = action === 'cancel_question' ? prompt('เหตุผลที่ยกเลิกข้อนี้ (ไม่บังคับ)') : null
@@ -369,6 +382,97 @@ function getTeacherTabletToken(teacherId, sessionId) {
     if (!token) { token = crypto.randomUUID(); localStorage.setItem(key, token) }
     return token
   } catch { return crypto.randomUUID() }
+}
+
+function openActiveBattleProjector(sessionId) {
+  activeBattleProjectorCleanup?.()
+  document.getElementById('ab-projector-modal')?.remove()
+  const modal = document.createElement('main')
+  modal.id = 'ab-projector-modal'
+  modal.className = 'fixed inset-0 z-[120] overflow-auto bg-slate-950 text-white'
+  modal.innerHTML = `<div class="min-h-full p-4 sm:p-7"><header class="mb-5 flex flex-wrap items-center justify-between gap-3"><div><p class="text-xs font-bold uppercase tracking-[0.2em] text-indigo-300">PROMAX · LIVE CLASSROOM GAME</p><h1 class="mt-1 text-2xl font-black sm:text-4xl">⚔️ ACTIVE BATTLE</h1></div><div class="flex gap-2"><button data-fullscreen class="rounded-xl border border-white/20 px-4 py-2 text-xs font-bold">เต็มจอ</button><button data-close class="rounded-xl bg-white/10 px-4 py-2 text-xs font-bold">กลับหน้าครู</button></div></header><section data-screen class="mx-auto max-w-[1600px]"><p class="text-center text-slate-400">กำลังเชื่อมสถานะการแข่งขัน...</p></section></div>`
+  document.body.appendChild(modal)
+  const screen = modal.querySelector('[data-screen]')
+  const channels = []
+  let timer = null
+  let countdown = null
+  let inFlight = false
+  let renderedVersion = null
+  const cleanup = () => {
+    clearInterval(timer)
+    clearInterval(countdown)
+    channels.forEach(channel => unsubscribeActiveBattleSession(channel).catch(() => {}))
+    if (document.fullscreenElement === modal) document.exitFullscreen?.().catch?.(() => {})
+    modal.remove()
+    if (activeBattleProjectorCleanup === cleanup) activeBattleProjectorCleanup = null
+  }
+  activeBattleProjectorCleanup = cleanup
+  modal.querySelector('[data-close]').addEventListener('click', cleanup)
+  modal.querySelector('[data-fullscreen]').addEventListener('click', () => {
+    if (!document.fullscreenElement) modal.requestFullscreen?.().catch(() => {})
+    else document.exitFullscreen?.().catch(() => {})
+  })
+  modal.addEventListener('click', event => { if (event.target === modal) cleanup() })
+  const participantLabel = participant => {
+    if (!participant) return '<span class="text-slate-400">รอผู้แข่งขัน</span>'
+    const roster = participant.kind === 'team' && participant.members?.length ? participant.members : [participant]
+    return `<div class="flex flex-wrap items-center justify-center gap-2">${roster.map(member => `<span class="inline-flex items-center gap-2 rounded-xl bg-white/10 px-2 py-1.5"><img src="${_htmlEsc(member.image_url ?? participant.image_url ?? '')}" alt="" class="h-9 w-9 rounded-full bg-white/20 object-cover"><span class="text-sm font-bold">${_htmlEsc(member.display_name ?? member.full_name ?? 'ผู้แข่งขัน')}<small class="ml-1 text-slate-300">#${_htmlEsc(member.seat_no ?? participant.seat_no ?? '-')}</small></span></span>`).join('')}</div>${participant.kind === 'team' ? `<p class="mt-2 text-base font-black text-violet-200">${_htmlEsc(participant.team_name ?? participant.display_name ?? 'ทีม')}</p>` : ''}`
+  }
+  const questionPanel = (question, deadline, compact = false) => {
+    if (!question) return '<p class="py-4 text-center text-slate-400">กำลังรอคำถามถัดไป</p>'
+    return `<div class="rounded-2xl bg-white p-4 text-slate-900 sm:p-6"><div class="flex items-center justify-between gap-3"><span class="text-xs font-bold uppercase text-indigo-700">${_htmlEsc(question.type ?? 'คำถาม')}</span>${deadline ? `<span class="ab-projector-countdown rounded-full bg-indigo-100 px-3 py-1 text-sm font-black text-indigo-800" data-deadline="${_htmlEsc(deadline)}"></span>` : ''}</div><p class="mt-3 text-lg font-bold sm:text-2xl">${_htmlEsc(question.question_text ?? '')}</p>${question.question_latex ? `<p class="ab-projector-math mt-3 overflow-x-auto text-center text-xl" dir="ltr">\(${_htmlEsc(question.question_latex)}\)</p>` : ''}${question.choices?.length ? `<div class="mt-4 grid gap-2 sm:grid-cols-2">${question.choices.map((choice,index)=>`<div class="rounded-xl border border-slate-200 p-3 text-sm sm:text-base"><b class="mr-2 text-indigo-700">${String.fromCharCode(65+index)}.</b>${_htmlEsc(choice)}</div>`).join('')}</div>` : ''}</div>`
+  }
+  const roundHistory = (state, participants) => {
+    const rounds = state.round_history ?? []
+    if (!rounds.length) return ''
+    return `<details class="mt-5 rounded-2xl bg-white/10 p-4"><summary class="cursor-pointer text-sm font-bold">ดูผลสายรอบก่อนหน้า (${rounds.length} รอบ)</summary><div class="mt-3 space-y-4">${rounds.map(round=>`<section><h3 class="mb-2 text-xs font-bold text-indigo-200">รอบ ${_htmlEsc(round.round_no)}</h3><div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">${(round.matches??[]).map(match=>{const [a,b]=(match.participant_ids??[]).map(id=>participants.get(String(id)));const winner=participants.get(String(match.winner_id));return `<div class="rounded-xl bg-black/20 p-3 text-center text-xs"><p>${_htmlEsc(a?.team_name??a?.display_name??'ผู้แข่งขัน')} <b class="mx-1">${_htmlEsc(match.scores?.[String(match.participant_ids?.[0])]??0)} : ${_htmlEsc(match.scores?.[String(match.participant_ids?.[1])]??0)}</b> ${_htmlEsc(b?.team_name??b?.display_name??'ผู้แข่งขัน')}</p><p class="mt-1 text-emerald-200">ผู้ชนะ ${_htmlEsc(winner?.team_name??winner?.display_name??'')}</p></div>`}).join('')}</div></section>`).join('')}</div></details>`
+  }
+  const render = async () => {
+    if (inFlight || !modal.isConnected) return
+    inFlight = true
+    try {
+      const state = await getActiveBattleState(sessionId)
+      if (!state) { screen.innerHTML = '<p class="py-16 text-center text-amber-200">ไม่พบห้องแข่งขันหรือหมดเวลาเก็บข้อมูลชั่วคราวแล้ว</p>'; return }
+      if (renderedVersion === state.state_version) return
+      renderedVersion = state.state_version
+      const participants = new Map((state.participants ?? []).map(p => [String(p.id), p]))
+      let content = ''
+      if (state.phase === 'lobby') {
+        const ready = (state.participants ?? []).filter(p => p.kind === 'team' ? Boolean(p.representative_student_id) : Boolean(p.ready)).length
+        content = `<section class="rounded-3xl bg-indigo-900/70 p-5 text-center sm:p-8"><p class="text-sm text-indigo-200">ห้องรอผู้เข้าแข่งขันยืนยันความพร้อม</p><p class="mt-2 text-3xl font-black sm:text-5xl">พร้อมแล้ว ${ready} / ${state.participants?.length ?? 0}</p><div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${(state.participants ?? []).map(p=>`<article class="rounded-2xl bg-white/10 p-4">${participantLabel(p)}<p class="mt-3 text-sm ${p.kind === 'team' ? (p.representative_student_id ? 'text-emerald-300' : 'text-amber-200') : (p.ready ? 'text-emerald-300' : 'text-amber-200')}">${p.kind === 'team' ? (p.representative_student_id ? 'เลือกตัวแทนแล้ว' : 'รอเลือกตัวแทน') : (p.ready ? 'พร้อมแข่ง' : 'รอยืนยัน')}</p></article>`).join('')}</div></section>`
+      } else if (state.phase === 'qualifying') {
+        const qual = state.qualification ?? {}
+        const candidates = new Set((qual.candidate_ids ?? []).map(String))
+        const done = new Set((qual.submitted_participant_ids ?? []).map(String))
+        const qualified = new Set((qual.qualified_ids ?? []).map(String))
+        content = `<section class="mb-4 rounded-2xl bg-amber-400 p-4 text-center text-slate-950"><p class="text-sm font-bold">รอบคัดเลือก · ผ่าน ${qual.qualified_ids?.length ?? 0} / ${qual.target ?? 0}</p><p class="text-3xl font-black sm:text-5xl">ตอบถูกให้เร็ว เพื่อคว้าสิทธิ์เข้าสายแข่งขัน</p>${questionPanel(state.current_question, qual.deadline_at)}</section><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${[...candidates].map(id=>{const p=participants.get(id);return `<article class="rounded-2xl bg-white/10 p-4 text-center">${participantLabel(p)}<p class="mt-3 text-sm font-bold ${qualified.has(id)?'text-emerald-300':done.has(id)?'text-sky-200':'text-amber-200'}">${qualified.has(id)?'ผ่านเข้ารอบแล้ว':done.has(id)?'ส่งคำตอบแล้ว':'กำลังตอบ'}</p></article>`}).join('')}</div>`
+      } else if (state.phase === 'battle') {
+        const matches = state.matches ?? []
+        const entrants = matches.length * 2
+        const entrantLabel = state.mode === 'team' ? 'ทีม' : 'คน'
+        const roundTitle = entrants === 2 ? 'รอบชิงชนะเลิศ' : entrants === 4 ? 'รอบรองชนะเลิศ' : entrants === 8 ? 'รอบก่อนรองชนะเลิศ' : `รอบ ${entrants} ${entrantLabel}`
+        content = `<div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><p class="text-indigo-300">${_htmlEsc(roundTitle)}</p><h2 class="text-3xl font-black sm:text-5xl">${matches.filter(m=>m.status==='open').length} คู่กำลังแข่งขัน</h2></div><p class="text-sm text-slate-300">ตอบผิดทั้งคู่หรือเสมอเวลา จะไปข้อถัดไป</p></div><div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">${matches.map(match=>{const [a,b]=(match.participant_ids??[]).map(id=>participants.get(String(id))); const complete=match.status==='complete'; const winner=participants.get(String(match.winner_id)); const lastQuestion=match.history?.at?.(-1)?.question; const reveal=lastQuestion?`<details class="mt-2 rounded-xl bg-white/10 p-2 text-xs"><summary class="cursor-pointer">ดูเฉลยข้อสุดท้าย</summary><p class="mt-2">${_htmlEsc(answerLabel(lastQuestion))}</p>${lastQuestion.explanation?`<p class="mt-1">${_htmlEsc(lastQuestion.explanation)}</p>`:''}</details>`:''; return `<article class="rounded-3xl border ${complete?'border-emerald-400/50':'border-white/10'} bg-white/10 p-4"><div class="mb-3 flex items-center justify-between"><span class="text-xs font-bold text-indigo-200">คู่แข่งขัน</span><span class="text-xs ${complete?'text-emerald-300':'text-amber-200'}">${complete?'จบคู่นี้':'กำลังแข่ง'}</span></div><div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center"><div>${participantLabel(a)}<p class="mt-2 text-3xl font-black">${_htmlEsc(match.scores?.[String(match.participant_ids?.[0])] ?? 0)}</p></div><b class="text-slate-400">VS</b><div>${participantLabel(b)}<p class="mt-2 text-3xl font-black">${_htmlEsc(match.scores?.[String(match.participant_ids?.[1])] ?? 0)}</p></div></div>${complete?`<p class="mt-3 rounded-xl bg-emerald-400/15 p-2 text-center text-sm font-bold text-emerald-200">ผู้ชนะ: ${_htmlEsc(winner?.team_name ?? winner?.display_name ?? 'ผู้แข่งขัน')}</p>${reveal}`:questionPanel(match.question,match.deadline_at,true)}<div class="mt-3 flex justify-center gap-3 text-[11px] text-slate-300"><span>คำตอบ ${match.submitted_participant_ids?.length ?? 0}/${match.participant_ids?.length ?? 0}</span><span>เป้าหมาย ${match.points_to_win ?? 0} คะแนน</span></div></article>`}).join('')}</div>${roundHistory(state,participants)}`
+      } else if (state.phase === 'completed') {
+        const winner = participants.get(String(state.winner_id))
+        const finalMatches = (state.matches ?? []).map(match=>{const lastQuestion=match.history?.at?.(-1)?.question;const reveal=lastQuestion?`<details class="mt-2 rounded-xl bg-black/10 p-2 text-left text-xs"><summary class="cursor-pointer">ดูเฉลยข้อสุดท้าย</summary><p class="mt-2">${_htmlEsc(answerLabel(lastQuestion))}</p>${lastQuestion.explanation?`<p class="mt-1">${_htmlEsc(lastQuestion.explanation)}</p>`:''}</details>`:'';return `<article class="rounded-2xl bg-black/10 p-3 text-sm">ผู้ชนะคู่สุดท้าย: ${_htmlEsc(participants.get(String(match.winner_id))?.team_name??participants.get(String(match.winner_id))?.display_name??'')} · ${_htmlEsc(match.scores?.[String(match.participant_ids?.[0])]??0)}:${_htmlEsc(match.scores?.[String(match.participant_ids?.[1])]??0)}${reveal}</article>`}).join('')
+        content = `<section class="mx-auto max-w-3xl rounded-[2rem] bg-gradient-to-br from-amber-300 to-yellow-600 p-8 text-center text-slate-950 shadow-2xl sm:p-14"><p class="text-5xl">🏆</p><p class="mt-4 text-xl font-bold">ประกาศแชมป์ ACTIVE BATTLE</p><div class="mt-6">${participantLabel(winner)}</div><p class="mt-4 text-4xl font-black sm:text-6xl">${_htmlEsc(winner?.team_name ?? winner?.display_name ?? 'Champion')}</p>${finalMatches?`<div class="mt-6 space-y-2">${finalMatches}</div>`:''}</section>${roundHistory(state,participants)}`
+      } else if (state.phase === 'paused') {
+        content = `<section class="mx-auto max-w-3xl rounded-3xl bg-amber-300 p-8 text-center text-slate-950"><p class="text-4xl">⏸️</p><h2 class="mt-3 text-3xl font-black">พักการแข่งขัน</h2><p class="mt-2 text-lg">${_htmlEsc(state.pause_reason ?? 'ครูกำลังตรวจสอบและดำเนินการแข่งขันต่อ')}</p></section>`
+      } else {
+        content = `<p class="py-16 text-center text-2xl font-bold">สถานะ: ${_htmlEsc(state.status ?? state.phase ?? 'กำลังเตรียมการแข่งขัน')}</p>`
+      }
+      screen.innerHTML = content
+      if (content.includes('ab-projector-math')) loadKaTeX().then(() => renderMathIn(screen)).catch(() => {})
+    } catch (error) {
+      if (modal.isConnected) screen.innerHTML = `<p class="py-12 text-center text-amber-200">เชื่อมต่อจอถ่ายทอดไม่สำเร็จ: ${_htmlEsc(getFriendlyErrorMessage(error))}</p>`
+    } finally { inFlight = false }
+  }
+  render()
+  channels.push(subscribeActiveBattleSession(sessionId, render))
+  timer = setInterval(render, 10000)
+  countdown = setInterval(() => modal.querySelectorAll('.ab-projector-countdown').forEach(el => {
+    el.textContent = `${Math.max(0, Math.ceil((Date.parse(el.dataset.deadline) - Date.now()) / 1000))} วินาที`
+  }), 250)
 }
 
 function openBattleAIPromptGenerator({ subject = '', bankId = '', teacher, onImported } = {}) {
