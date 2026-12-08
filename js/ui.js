@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1237'
+import { APP_VERSION } from './version.js?v=10.22.1238'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1238': [
+    'ACTIVE BATTLE: โหมดทีมบน iPad ให้ครูเลือกหรือสุ่มทีมเข้ารอบและแข่งขันทีละคู่ พร้อมตั้งชื่อทีม และจำกัด JSON นำเข้าไม่เกิน 1 MB ทั้งหน้าวางและ RPC',
+  ],
   '10.22.1237': [
     'ACTIVE BATTLE: เปิดหน้าวาง JSON ได้จากหน้าสร้าง Prompt แม้ยังไม่ได้เลือกคลัง และเลือกคลังปลายทางในหน้าวาง JSON ได้',
   ],

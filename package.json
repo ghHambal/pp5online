@@ -1,7 +1,7 @@
 {
   "name": "pp5-online",
   "private": true,
-  "version": "10.22.1237",
+  "version": "10.22.1238",
   "type": "module",
   "scripts": {
     "predev": "node scripts/copy-prayer-face-models.mjs",

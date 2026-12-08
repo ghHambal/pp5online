@@ -10,6 +10,7 @@ Apply these migrations through the repository's normal Supabase migration workfl
 | `20261208105529_active_battle_completed_practice_access.sql` | Lets an eliminated student rediscover a completed session only while its separate practice pool exists and the session has not expired. No rows are rewritten. |
 | `20261208110114_active_battle_question_import_validation.sql` | Rejects duplicate question IDs/text, duplicate option IDs, invalid difficulty values, and incomplete numeric answers before the existing atomic import writes rows. |
 | `20261208111845_active_battle_round_difficulty_and_controls.sql` | Adds server-side round difficulty selection, closest-level fallback, question-specific timing, session cancellation/control attribution, student-safe answer history, teacher/student reconnection to unexpired sessions, and a question-ID guard that blocks stale answer retries after a question advances. |
+| `20261208120527_active_battle_tablet_team_names_json_import_limit.sql` | Adds teacher-selected/random team qualification for teacher-tablet brackets, serializes those matches on the shared iPad, adds teacher-controlled team naming, and moves JSON import to a 1 MB bounded RPC; the previous unbounded import RPC is revoked from client roles. |
 
 ## Rollback guidance
 

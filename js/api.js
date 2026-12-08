@@ -587,6 +587,14 @@ export async function startActiveBattleSession(sessionId) {
   return data
 }
 
+export async function prepareActiveBattleTabletBracket(sessionId, participantIds = null) {
+  const { data, error } = await supabase.rpc('active_battle_prepare_tablet_bracket', {
+    p_session_id: sessionId, p_participant_ids: participantIds,
+  })
+  if (error) throw error
+  return data
+}
+
 export async function controlActiveBattleSession(sessionId, action, { matchId = null, seconds = null, reason = null } = {}) {
   const { data, error } = await supabase.rpc('active_battle_teacher_control', {
     p_session_id: sessionId, p_action: action, p_match_id: matchId,
@@ -641,6 +649,13 @@ export async function renameActiveBattleTeam(sessionId, participantId, teamName)
   if (error) throw error
 }
 
+export async function renameActiveBattleTeamAsTeacher(sessionId, participantId, teamName) {
+  const { error } = await supabase.rpc('active_battle_teacher_rename_team', {
+    p_session_id: sessionId, p_participant_id: participantId, p_team_name: teamName,
+  })
+  if (error) throw error
+}
+
 export async function getActiveBattlePracticeQuestion(sessionId) {
   const { data, error } = await supabase.rpc('active_battle_get_practice_question', { p_session_id: sessionId })
   if (error) throw error
@@ -684,7 +699,7 @@ export async function getActiveBattleBankQuestions(bankId) {
 }
 
 export async function importActiveBattleQuestionsJson(bankId, questions) {
-  const { data, error } = await supabase.rpc('active_battle_import_questions_json', {
+  const { data, error } = await supabase.rpc('active_battle_import_questions_json_limited', {
     p_bank_id: bankId, p_questions: questions,
   })
   if (error) throw error
