@@ -573,10 +573,30 @@ export async function startActiveBattleSession(sessionId) {
   return data
 }
 
+export async function controlActiveBattleSession(sessionId, action, { matchId = null, seconds = null, reason = null } = {}) {
+  const { data, error } = await supabase.rpc('active_battle_teacher_control', {
+    p_session_id: sessionId, p_action: action, p_match_id: matchId,
+    p_seconds: seconds, p_reason: reason,
+  })
+  if (error) throw error
+  return data
+}
+
 export async function getActiveBattleState(sessionId) {
   const { data, error } = await supabase.rpc('active_battle_get_state', { p_session_id: sessionId })
   if (error) throw error
   return data
+}
+
+export function subscribeActiveBattleSession(sessionId, onRefresh) {
+  return supabase
+    .channel(`active-battle:${sessionId}`, { config: { private: true } })
+    .on('broadcast', { event: 'active_battle_refresh' }, () => onRefresh?.())
+    .subscribe()
+}
+
+export async function unsubscribeActiveBattleSession(channel) {
+  if (channel) await supabase.removeChannel(channel)
 }
 
 export async function listActiveBattlesForStudent() {

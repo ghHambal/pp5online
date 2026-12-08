@@ -3,17 +3,21 @@ import {
   setActiveBattleReady, setActiveBattleDisplayName,
   renameActiveBattleTeam, getActiveBattlePracticeQuestion,
   submitActiveBattlePracticeAnswer, submitActiveBattleAnswer,
+  subscribeActiveBattleSession, unsubscribeActiveBattleSession,
 } from './api.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 let refreshTimer = null
 let countdownTimer = null
+let refreshChannels = []
 export function cleanupStudentActiveBattle() {
   clearInterval(refreshTimer)
   clearInterval(countdownTimer)
   refreshTimer = null
   countdownTimer = null
+  refreshChannels.forEach(channel => unsubscribeActiveBattleSession(channel).catch(() => {}))
+  refreshChannels = []
 }
 
 export async function renderStudentActiveBattle(student) {
@@ -37,7 +41,12 @@ export async function renderStudentActiveBattle(student) {
           ${s.participant_kind === 'team' ? `<button class="ab-rename rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold" data-index="${i}">ตั้งชื่อทีม</button><button class="ab-represent rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white" data-index="${i}">ใช้เครื่องนี้เป็นตัวแทนทีม</button>` : `<button class="ab-display-name rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold" data-index="${i}">ตั้งชื่อที่แสดง</button><button class="ab-ready rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white" data-index="${i}">ยืนยันพร้อมแข่งจากเครื่องนี้</button>`}
         </div>
       </article>`).join('')}</div>`
+    let refreshInFlight = false
+    const practiceBusy = new Set()
     const refresh = async () => {
+      if (refreshInFlight) return
+      refreshInFlight = true
+      try {
       for (let i=0;i<sessions.length;i++) {
         const s = sessions[i]
         try {
@@ -46,6 +55,7 @@ export async function renderStudentActiveBattle(student) {
           const holder = document.getElementById(`ab-detail-${i}`)
           if (!holder) return
           if (!state || !me) { holder.textContent = 'การแข่งขันนี้สิ้นสุดหรือถูกปิดแล้ว'; continue }
+          if (practiceBusy.has(s.session_id)) continue
           if (renderedVersions.get(s.session_id) === state.state_version) continue
           renderedVersions.set(s.session_id, state.state_version)
           const members = (me.members ?? []).map(m => `<span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1"><img class="h-5 w-5 rounded-full object-cover" src="${esc(m.image_url || '')}" alt="">${esc(m.display_name || m.full_name)} · ${esc(m.seat_no)}</span>`).join(' ')
@@ -86,39 +96,62 @@ export async function renderStudentActiveBattle(student) {
             const target = holder.querySelector('.ab-practice-content')
             const button = event.currentTarget
             button.disabled = true; button.textContent = 'กำลังโหลด...'
+            practiceBusy.add(s.session_id)
             try {
               const practice = await getActiveBattlePracticeQuestion(s.session_id)
               if (practice?.state_version != null) renderedVersions.set(s.session_id, practice.state_version)
+              practiceBusy.delete(s.session_id)
               if (!practice?.available) {
                 target.innerHTML = `<p class="text-xs text-amber-800">${esc(practice?.message ?? (practice?.finished ? `ฝึกครบแล้ว ${practice.correct ?? 0}/${practice.answered ?? 0} ข้อ` : 'ไม่มีโจทย์ฝึก'))}</p>`
                 button.remove()
                 return
               }
               const q = practice.question
-              target.innerHTML = `<p class="text-xs font-semibold text-slate-800">${esc(q.question_text)}</p><div class="mt-2 space-y-1">${(q.choices ?? []).map((choice, choiceIndex) => `<button class="ab-practice-answer block w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-left text-xs" data-answer="${choiceIndex}">${esc(choice)}</button>`).join('')}</div><p class="mt-2 text-[10px] text-slate-500">ฝึกถูก ${practice.score ?? 0} · ตอบแล้ว ${practice.answered ?? 0}</p>`
-              target.querySelectorAll('.ab-practice-answer').forEach(answerButton => answerButton.addEventListener('click', async () => {
-                target.querySelectorAll('button').forEach(control => { control.disabled = true })
+              const practiceControls = q.choices?.length
+                ? `<div class="mt-2 space-y-1">${q.choices.map((choice, choiceIndex) => `<button class="ab-practice-answer block w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-left text-xs" data-answer="${choiceIndex}">${esc(choice)}</button>`).join('')}</div>`
+                : q.type === 'numeric' ? `<div class="mt-2 flex gap-2"><input class="ab-practice-number min-w-0 flex-1 rounded-lg border border-amber-200 px-3 py-2 text-sm" type="number" inputmode="decimal" placeholder="พิมพ์คำตอบ"><button class="ab-practice-submit-number rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white">ส่งคำตอบ</button></div>`
+                  : '<p class="mt-2 text-xs text-amber-800">ชนิดคำถามนี้ยังไม่รองรับใน Practice Zone</p>'
+              target.innerHTML = `<p class="text-xs font-semibold text-slate-800">${esc(q.question_text)}</p>${practiceControls}<p class="mt-2 text-[10px] text-slate-500">ฝึกถูก ${practice.score ?? 0} · ตอบแล้ว ${practice.answered ?? 0}</p>`
+              const sendPracticeAnswer = async (answer, control) => {
+                target.querySelectorAll('button,input').forEach(element => { element.disabled = true })
+                practiceBusy.add(s.session_id)
                 try {
-                  const result = await submitActiveBattlePracticeAnswer(s.session_id, Number(answerButton.dataset.answer))
+                  const result = await submitActiveBattlePracticeAnswer(s.session_id, answer)
                   if (result?.state_version != null) renderedVersions.set(s.session_id, result.state_version)
-                  const correctChoice = Number.isInteger(Number(result.answer)) ? q.choices?.[Number(result.answer)] : result.answer
+                  practiceBusy.delete(s.session_id)
+                  const correctChoice = q.choices?.length && Number.isInteger(Number(result.answer))
+                    ? q.choices?.[Number(result.answer)]
+                    : result.answer?.value ?? result.answer
                   target.insertAdjacentHTML('beforeend', `<p class="mt-2 rounded-lg ${result.correct ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'} p-2 text-xs">${result.correct ? 'ตอบถูก!' : 'ยังไม่ถูก'} · คะแนนฝึก ${result.score ?? 0}${correctChoice != null ? `<br>เฉลย: ${esc(correctChoice)}` : ''}${result.explanation ? `<br>${esc(result.explanation)}` : ''}</p>`)
                   button.disabled = false; button.textContent = 'ลองข้อถัดไป'
                 } catch(error) {
+                  practiceBusy.delete(s.session_id)
                   showToast(getFriendlyErrorMessage(error),'error')
-                  button.disabled = false; button.textContent = 'ลองใหม่'
+                  target.querySelectorAll('button,input').forEach(element => { element.disabled = false })
+                  control?.focus?.()
                 }
-              }))
+              }
+              target.querySelectorAll('.ab-practice-answer').forEach(answerButton => answerButton.addEventListener('click', () => sendPracticeAnswer(Number(answerButton.dataset.answer), answerButton)))
+              target.querySelector('.ab-practice-submit-number')?.addEventListener('click', event => {
+                const input = target.querySelector('.ab-practice-number')
+                if (!input?.value.trim()) { showToast('กรุณาพิมพ์คำตอบก่อนส่ง', 'warning'); return }
+                sendPracticeAnswer(Number(input.value), event.currentTarget)
+              })
             } catch(error) {
+              practiceBusy.delete(s.session_id)
               target.textContent = getFriendlyErrorMessage(error)
               button.disabled = false; button.textContent = 'ลองใหม่'
             }
           })
         } catch { /* transient reconnect; poll will retry */ }
       }
+      } finally {
+        refreshInFlight = false
+      }
     }
+    refreshChannels = sessions.map(session => subscribeActiveBattleSession(session.session_id, refresh))
     await refresh()
-    refreshTimer = setInterval(refresh, 2500)
+    refreshTimer = setInterval(refresh, 10000)
     countdownTimer = setInterval(() => {
       root.querySelectorAll('.ab-countdown').forEach(el => {
         const remaining = Math.max(0, Math.ceil((Date.parse(el.dataset.deadline) - Date.now()) / 1000))
