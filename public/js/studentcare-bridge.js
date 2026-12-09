@@ -32,7 +32,9 @@
       const opt = sel.options[sel.selectedIndex]
       const txt = (opt ? opt.textContent : '').trim()
       const match = txt.match(/(ม\.\s*\d+\/\d+|ปวช\.\s*\d+\/\d+|PR\s*\d+\/\d+|อก\.\s*\d+\/\d+|อป\.\s*\d+\/\d+)/i)
-      if (match) return match[1].replace(/\s+/g, '')
+      // PP5 keys rooms by the full roster label (for example "ม.6/8 Amber").
+      // Keep the suffix so staged rows match the room value selected in PP5.
+      if (match) return txt.replace(/\s+/g, ' ').trim()
     }
     return ''
   }
@@ -70,6 +72,7 @@
     for (const t of tables) {
       const headText = (t.querySelector('thead') || t).textContent || ''
       if ((/รหัสนักเรียน/.test(headText) && /ชื่อ/.test(headText) && /สกุล/.test(headText)) ||
+          (/รหัส/.test(headText) && /ชื่อ/.test(headText) && /นามสกุล/.test(headText)) ||
           (/นักเรียน/.test(headText) && /มา/.test(headText) && /สาย/.test(headText) && /ลา/.test(headText) && /ขาด/.test(headText))) return t
     }
     // หน้ารุ่นใหม่แสดงรหัสไว้ใต้ชื่อในคอลัมน์ "นักเรียน" แทนหัวคอลัมน์รหัส/ชื่อ/สกุลแยกกัน
@@ -114,21 +117,43 @@
     let idIndex = -1, nameIndex = -1
     ths.forEach((th, idx) => {
       const norm = normalizeHeader(th.textContent)
-      if (norm.includes('รหัสนักเรียน')) idIndex = idx
+      if (norm.includes('รหัส')) idIndex = idx
       if (norm.includes('ชื่อสกุล') || norm.includes('ชื่อนักเรียน')) nameIndex = idx
     })
     return { idIndex, nameIndex }
   }
 
-  // มา→present, สาย→late, ลา→excused (ตามที่ตกลงไว้ ถ้าอยากแยกลาป่วยต้องไปแก้เองในระบบดูแล),
-  // ขาด→absent — ตรงกับ ATT_STATUS ของ pp5-online เป๊ะ ไม่ต้องแปลงอีกชั้นตอนอ่านฝั่ง pp5-online
+  // มา→present, สาย→late, ลากิจ→excused, ลาป่วย→sick, ขาด→absent
   function mapTextToStatusKey(txt) {
     const compact = (txt || '').replace(/\s+/g, '')
     if (/^มา/.test(compact)) return 'present'
     if (/สาย/.test(compact)) return 'late'
+    if (/^ลาป่วย/.test(compact)) return 'sick'
+    if (/^ลากิจ/.test(compact)) return 'excused'
     if (/^ลา/.test(compact)) return 'excused'
     if (/ขาด/.test(compact)) return 'absent'
     return ''
+  }
+
+  function isSelectedStatusControl(el) {
+    if (el.matches('[aria-checked="true"], [aria-pressed="true"], [data-selected="true"], [data-state="checked"]')) return true
+    const className = typeof el.className === 'string' ? el.className : ''
+    if (/(^|[\s_-])(active|selected|checked|btn-success|btn-warning|btn-info|btn-danger)([\s_-]|$)/i.test(className)) return true
+    if (/bg-(green|emerald|yellow|amber|blue|sky|red|rose|orange)-|bg-\[#/i.test(className)) return true
+
+    // StudentCare's new buttons use filled status colors; older checks based on
+    // Bootstrap class names do not recognize these selected buttons.
+    try {
+      const color = getComputedStyle(el).backgroundColor
+      const match = color.match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?\)/i)
+      if (!match || (match[4] !== undefined && Number(match[4]) < 0.15)) return false
+      const rgb = match.slice(1, 4).map(Number)
+      const max = Math.max(...rgb), min = Math.min(...rgb)
+      const saturation = max === 0 ? 0 : (max - min) / max
+      return saturation > 0.12 && max - min > 28
+    } catch (_) {
+      return false
+    }
   }
 
   function detectStatusFromRow(tr) {
@@ -144,15 +169,10 @@
       const code = mapTextToStatusKey(txt)
       if (code) return code
     }
-    el = tr.querySelector('[aria-checked="true"], [aria-pressed="true"], [data-selected="true"], [data-state="checked"]')
-    if (el) {
-      const code = mapTextToStatusKey(el.textContent || el.getAttribute('aria-label') || '')
-      if (code) return code
-    }
-    const candidates = tr.querySelectorAll('label.active, button.active, .btn.active, .btn-success, .btn-warning, .btn-info, .btn-danger, [class*="selected"], [class*="checked"], [class*="bg-green"], [class*="bg-emerald"], [class*="bg-yellow"], [class*="bg-amber"], [class*="bg-blue"], [class*="bg-sky"], [class*="bg-red"], [class*="bg-rose"], [class*="bg-orange"]')
+    const candidates = tr.querySelectorAll('label, button, [role="button"]')
     for (const c of candidates) {
-      const code = mapTextToStatusKey(c.textContent || '')
-      if (code) return code
+      const code = mapTextToStatusKey(c.textContent || c.getAttribute('aria-label') || '')
+      if (code && isSelectedStatusControl(c)) return code
     }
     return ''
   }

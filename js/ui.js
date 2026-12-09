@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1245'
+import { APP_VERSION } from './version.js?v=10.22.1246'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1246': [
+    'เชื่อมระบบดูแล: คงชื่อห้องเต็มเพื่อจับคู่ข้อมูล รองรับสถานะใหม่แยกลากิจ/ลาป่วย และอ่านปุ่มสถานะสีของหน้าใหม่',
+  ],
   '10.22.1245': [
     'ACTIVE BATTLE: แสดงรูปผู้แข่งขันและสกอร์กลางผังถ่ายทอด เพิ่มปุ่มเริ่ม/เพิ่มเวลาในจอถ่ายทอด และจัดแนวรูปกับคะแนนบนหน้าจอนักเรียนใหม่',
   ],

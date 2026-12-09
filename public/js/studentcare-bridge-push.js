@@ -32,7 +32,8 @@
       const opt = sel.options[sel.selectedIndex]
       const txt = (opt ? opt.textContent : '').trim()
       const match = txt.match(/(ม\.\s*\d+\/\d+|ปวช\.\s*\d+\/\d+|PR\s*\d+\/\d+|อก\.\s*\d+\/\d+|อป\.\s*\d+\/\d+)/i)
-      if (match) return match[1].replace(/\s+/g, '')
+      // The export table uses the full room label, including its color/name suffix.
+      if (match) return txt.replace(/\s+/g, ' ').trim()
     }
     return ''
   }
@@ -68,6 +69,7 @@
     for (const t of tables) {
       const headText = (t.querySelector('thead') || t).textContent || ''
       if ((/รหัสนักเรียน/.test(headText) && /ชื่อ/.test(headText) && /สกุล/.test(headText)) ||
+          (/รหัส/.test(headText) && /ชื่อ/.test(headText) && /นามสกุล/.test(headText)) ||
           (/นักเรียน/.test(headText) && /มา/.test(headText) && /สาย/.test(headText) && /ลา/.test(headText) && /ขาด/.test(headText))) return t
     }
     for (const t of tables) {
@@ -111,19 +113,19 @@
     let idIndex = -1
     ths.forEach((th, idx) => {
       const norm = normalizeHeader(th.textContent)
-      if (norm.includes('รหัสนักเรียน')) idIndex = idx
+      if (norm.includes('รหัส')) idIndex = idx
     })
     return { idIndex }
   }
 
   // pp5-online เก็บสถานะเป็นคีย์อังกฤษ (present/absent/late/excused/sick) — แปลงเป็นข้อความปุ่มของระบบดูแล
-  // ระบบดูแลมีปุ่มแค่ 4 แบบ (มา/สาย/ลา/ขาด) ไม่แยกลากิจ/ลาป่วย จึงรวม excused+sick เป็น "ลา" เหมือนกัน
+  // ระบบดูแลรุ่นใหม่แยก "ลากิจ" กับ "ลาป่วย"; รองรับ "ลา" แบบเดิมเป็น excused ต่อไป
   function statusKeyToLabel(status) {
     switch (status) {
       case 'present': return 'มา'
       case 'late': return 'สาย'
-      case 'excused': return 'ลา'
-      case 'sick': return 'ลา'
+      case 'excused': return 'ลากิจ'
+      case 'sick': return 'ลาป่วย'
       case 'absent': return 'ขาด'
       default: return ''
     }
@@ -133,11 +135,11 @@
   // (วิธีนี้ผ่านการใช้งานจริงมาแล้วจากสคริปต์เดิมที่เชื่อม ระบบดูแล ↔ ปพ.5 ผ่าน Google ชีท)
   function applyStatusToRow(tr, label) {
     if (!label) return false
-    const targetRegex = new RegExp(label.replace(/\s+/g, ''), 'i')
     const candidates = tr.querySelectorAll('label, button')
     for (const el of candidates) {
-      const txt = (el.textContent || '').replace(/\s+/g, '')
-      if (targetRegex.test(txt)) { el.click(); return true }
+      const txt = (el.textContent || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
+      const wanted = label.replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
+      if (txt === wanted) { el.click(); return true }
     }
     return false
   }
