@@ -577,7 +577,7 @@ function openActiveBattleProjector(sessionId) {
         const done = new Set((qual.submitted_participant_ids ?? []).map(String))
         const qualified = new Set((qual.qualified_ids ?? []).map(String))
         content = `<section class="mb-4 rounded-2xl bg-amber-400 p-4 text-center text-slate-950"><p class="text-sm font-bold">รอบคัดเลือก · ผ่าน ${qual.qualified_ids?.length ?? 0} / ${qual.target ?? 0}</p><p class="text-3xl font-black sm:text-5xl">ตอบถูกให้เร็ว เพื่อคว้าสิทธิ์เข้าสายแข่งขัน</p>${questionPanel(state.current_question, qual.deadline_at)}</section><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${[...candidates].map(id=>{const p=participants.get(id);return `<article class="rounded-2xl bg-white/10 p-4 text-center">${participantLabel(p)}<p class="mt-3 text-sm font-bold ${qualified.has(id)?'text-emerald-300':done.has(id)?'text-sky-200':'text-amber-200'}">${qualified.has(id)?'ผ่านเข้ารอบแล้ว':done.has(id)?'ส่งคำตอบแล้ว':'กำลังตอบ'}</p></article>`}).join('')}</div>`
-      } else if (state.phase === 'battle') {
+      } else if (state.phase === 'battle' && state.status !== 'completed') {
         const matches = state.matches ?? []
         const entrants = matches.length * 2
         const entrantLabel = state.mode === 'team' ? 'ทีม' : 'คน'
