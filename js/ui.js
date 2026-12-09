@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1252': [
+    'เชื่อมระบบดูแล: อ่านรายชื่อและสถานะจากหน้าตารางรูปแบบใหม่ที่ไม่ได้ใช้ table/tr',
+  ],
   '10.22.1251': [
     'เชื่อมระบบดูแล: อ่านสถานะที่เลือกจากปุ่มใหม่ แม้มีไอคอนประกอบหรือใช้ div แทน button',
   ],

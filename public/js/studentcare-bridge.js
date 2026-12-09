@@ -213,9 +213,53 @@
     return /มา/.test(compact) && /สาย/.test(compact) && /ลา/.test(compact) && /ขาด/.test(compact)
   }
 
+  function isVisibleElement(el) {
+    if (!el || !el.getClientRects || !el.getClientRects().length) return false
+    const style = getComputedStyle(el)
+    return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity || 1) > 0
+  }
+
+  function collectAttendanceFromVisibleRows() {
+    const codeNodes = Array.from(document.querySelectorAll('body *')).filter(el => {
+      if (!isVisibleElement(el) || el.children.length > 1) return false
+      const text = (el.textContent || '').trim()
+      return /^\d{4,}$/.test(text) || (text.length <= 80 && /[ก-๙]/.test(text) && /(?:^|\D)\d{4,}(?:\D|$)/.test(text))
+    })
+    const rows = []
+    const seen = new Set()
+
+    for (const codeNode of codeNodes) {
+      const raw = (codeNode.textContent || '').trim()
+      const studentCode = raw.match(/^\d{4,}$/)?.[0] || raw.match(/(?:^|\D)(\d{4,})(?=\D|$)/)?.[1] || ''
+      if (!studentCode || seen.has(studentCode)) continue
+
+      let node = codeNode
+      while (node && node !== document.body) {
+        const rowText = (node.textContent || '').trim()
+        if (rowText.length > 350) break
+        const selected = Array.from(node.querySelectorAll('*')).filter(isVisibleElement).map(control => ({
+          status: mapStatusControlText(control.textContent || control.getAttribute('aria-label') || ''),
+          selected: isSelectedStatusControl(control),
+        })).find(control => control.status && control.selected)
+        if (selected && rowText.includes(studentCode)) {
+          const name = Array.from(node.querySelectorAll('span, small, strong, b, div, p'))
+            .filter(el => isVisibleElement(el) && el.children.length <= 1)
+            .map(el => (el.textContent || '').trim())
+            .filter(text => text.length > 4 && /[ก-๙]/.test(text) && !/\d/.test(text) && !mapStatusControlText(text))
+            .sort((a, b) => a.length - b.length)[0] || ''
+          rows.push({ studentCode, status: selected.status, name })
+          seen.add(studentCode)
+          break
+        }
+        node = node.parentElement
+      }
+    }
+    return rows
+  }
+
   function collectAttendanceFromPage() {
     const table = findStudentTable()
-    if (!table) return []
+    if (!table) return collectAttendanceFromVisibleRows()
     const { idIndex, nameIndex } = getHeaderIndexes(table)
     const rows = []
     table.querySelectorAll('tbody tr').forEach(tr => {
@@ -241,7 +285,7 @@
       const status = detectStatusFromRow(tr)
       rows.push({ studentCode, status, name })
     })
-    return rows
+    return rows.some(row => row.status) ? rows : collectAttendanceFromVisibleRows()
   }
 
   // ระบบดูแลบางรุ่นมีตัวเลือกเฉพาะห้องสามัญ แต่ข้อมูลนักเรียนใน PP5 มีห้องศาสนาอีกชื่อหนึ่ง
