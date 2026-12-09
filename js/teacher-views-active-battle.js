@@ -647,7 +647,38 @@ function openActiveBattleProjector(sessionId) {
       const entrants = (round.matches?.length ?? 0) * 2
       return entrants === 2 ? 'รอบชิงชนะเลิศ' : entrants === 4 ? 'รอบรองชนะเลิศ' : entrants === 8 ? 'รอบก่อนรองชนะเลิศ' : `รอบ ${entrants} คน`
     }
-    return `<section class="mt-5" aria-label="ผังการแข่งขัน"><div class="mb-3 flex items-end justify-between gap-3"><div><h2 class="text-xl font-black sm:text-2xl">ผังการแข่งขัน</h2><p class="mt-1 text-xs text-indigo-200">ผู้ชนะจากแต่ละคู่จะเลื่อนไปรอบถัดไปอัตโนมัติ</p></div><span class="rounded-full border border-indigo-200/20 bg-white/5 px-3 py-1 text-xs text-indigo-100">รอบ ${_htmlEsc(state.round_no ?? rounds.at(-1)?.round_no ?? 1)} / ${rounds.length}</span></div><div class="flex snap-x gap-4 overflow-x-auto pb-4">${rounds.map(round=>`<section class="w-[min(84vw,330px)] shrink-0 snap-start"><h3 class="mb-2 text-sm font-black text-indigo-100">${_htmlEsc(roundTitle(round))}</h3><div class="space-y-3">${(round.matches ?? []).map(match=>{const ids=(match.participant_ids??[]).map(String);const [a,b]=ids.map(id=>participants.get(id));const scoreA=Number(match.scores?.[ids[0]]??0);const scoreB=Number(match.scores?.[ids[1]]??0);const previous=previousMatchScores.get(String(match.id));const popA=previous&&scoreA>Number(previous[ids[0]]??0)?'ab-score-pop':'';const popB=previous&&scoreB>Number(previous[ids[1]]??0)?'ab-score-pop':'';previousMatchScores.set(String(match.id),{[ids[0]]:scoreA,[ids[1]]:scoreB});const winnerId=String(match.winner_id??'');const isLive=match.status==='open';const isComplete=match.status==='complete';const entrant=(person,id,score,pop,slot)=>`<div class="flex min-w-0 items-center justify-between gap-2 rounded-xl ${winnerId===id?'bg-emerald-300/15 text-emerald-100':'bg-slate-950/70 text-slate-100'} px-3 py-2"><span class="min-w-0 truncate text-xs font-bold">${_htmlEsc(person?.team_name??person?.display_name??person?.members?.[0]?.full_name??match.future_labels?.[slot]??'รอผู้ชนะ')}</span><strong class="${pop} shrink-0 tabular-nums text-lg">${score}</strong></div>`;return `<article class="ab-match-card ${isLive?'ab-live-match':''} rounded-2xl border border-white/15 bg-slate-900/90 p-3 shadow-lg"><div class="ab-match-surface rounded-xl border border-white/10 bg-slate-800/70 p-2.5"><div class="mb-2 flex items-center justify-between gap-2"><span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-200">${isLive?'กำลังแข่ง':isComplete?'จบคู่แล้ว':match.future_labels?'รอผู้ชนะรอบก่อน':match.status==='pending'?'รอแข่ง':'คู่แข่งขัน'}</span><span class="text-xs font-black text-amber-200">VS</span></div><div class="space-y-2">${entrant(a,ids[0],scoreA,popA,0)}${entrant(b,ids[1],scoreB,popB,1)}</div>${isComplete?`<p class="mt-2 rounded-lg bg-emerald-300/10 px-2 py-1.5 text-center text-[11px] font-bold text-emerald-100">เข้ารอบ: ${_htmlEsc(participants.get(winnerId)?.team_name??participants.get(winnerId)?.display_name??'ผู้แข่งขัน')}</p>`:match.status==='pending'&&!match.future_labels?'<p class="mt-2 text-center text-[10px] text-violet-200">รอคู่ก่อนหน้าจบ</p>':''}${isLive?questionPanel(match.question,match.deadline_at,true,match):''}</div></article>`}).join('')}</div></section>`).join('')}</div></section>`
+    const participantName = (person, fallback = 'รอผู้ชนะ') => person?.kind === 'team'
+      ? person.team_name ?? person.display_name ?? fallback
+      : person?.display_name ?? person?.members?.[0]?.full_name ?? fallback
+    const portrait = (person, fallback, large = false) => {
+      const members = person?.kind === 'team' && person.members?.length ? person.members : person ? [person] : []
+      const imageMembers = members.filter(member => member?.image_url).slice(0, person?.kind === 'team' ? 3 : 1)
+      const size = large ? 'h-14 w-14 sm:h-16 sm:w-16' : 'h-8 w-8'
+      if (!imageMembers.length) return `<span aria-hidden="true" class="${size} flex shrink-0 items-center justify-center rounded-full border border-white/20 bg-slate-700 text-sm font-black text-indigo-100">${_htmlEsc((participantName(person, fallback).trim()[0] ?? '?').toUpperCase())}</span>`
+      return `<span class="flex shrink-0 items-center ${imageMembers.length > 1 ? '-space-x-3' : ''}">${imageMembers.map(member => `<img src="${_htmlEsc(member.image_url)}" alt="" class="${size} rounded-full border-2 border-slate-800 bg-slate-700 object-cover">`).join('')}</span>`
+    }
+    const entrant = (person, id, score, pop, fallback, align = 'items-start', large = false) => `<div class="flex min-w-0 flex-col ${align} gap-2">${portrait(person, fallback, large)}<span class="max-w-full truncate text-xs font-bold ${large ? 'text-sm sm:text-base' : ''}">${_htmlEsc(participantName(person, fallback))}</span>${!large ? `<strong class="${pop} tabular-nums text-lg">${score}</strong>` : ''}</div>`
+    const entrantRow = (person, id, score, pop, fallback, winnerId) => `<div class="flex min-w-0 items-center justify-between gap-2 rounded-xl ${winnerId === id ? 'bg-emerald-300/15 text-emerald-100' : 'bg-slate-950/70 text-slate-100'} px-3 py-2">${portrait(person, fallback)}<span class="min-w-0 flex-1 truncate text-xs font-bold">${_htmlEsc(participantName(person, fallback))}</span><strong class="${pop} shrink-0 tabular-nums text-lg">${score}</strong></div>`
+    const columnWidth = rounds.length === 1 ? 'w-full' : 'w-[min(84vw,480px)] shrink-0'
+    return `<section class="mt-5" aria-label="ผังการแข่งขัน"><div class="mb-3 flex items-end justify-between gap-3"><div><h2 class="text-xl font-black sm:text-2xl">ผังการแข่งขัน</h2><p class="mt-1 text-xs text-indigo-200">ผู้ชนะจากแต่ละคู่จะเลื่อนไปรอบถัดไปอัตโนมัติ</p></div><span class="rounded-full border border-indigo-200/20 bg-white/5 px-3 py-1 text-xs text-indigo-100">รอบ ${_htmlEsc(state.round_no ?? rounds.at(-1)?.round_no ?? 1)} / ${rounds.length}</span></div><div class="flex snap-x gap-4 overflow-x-auto pb-4">${rounds.map(round => `<section class="${columnWidth} snap-start"><h3 class="mb-2 text-sm font-black text-indigo-100">${_htmlEsc(roundTitle(round))}</h3><div class="space-y-3">${(round.matches ?? []).map(match => {
+      const ids = (match.participant_ids ?? []).map(String)
+      const [a, b] = ids.map(id => participants.get(id))
+      const scoreA = Number(match.scores?.[ids[0]] ?? 0)
+      const scoreB = Number(match.scores?.[ids[1]] ?? 0)
+      const previous = previousMatchScores.get(String(match.id))
+      const popA = previous && scoreA > Number(previous[ids[0]] ?? 0) ? 'ab-score-pop' : ''
+      const popB = previous && scoreB > Number(previous[ids[1]] ?? 0) ? 'ab-score-pop' : ''
+      previousMatchScores.set(String(match.id), { [ids[0]]: scoreA, [ids[1]]: scoreB })
+      const winnerId = String(match.winner_id ?? '')
+      const isLive = match.status === 'open'
+      const isComplete = match.status === 'complete'
+      const labelA = match.future_labels?.[0] ?? 'รอผู้ชนะ'
+      const labelB = match.future_labels?.[1] ?? 'รอผู้ชนะ'
+      const matchup = isLive
+        ? `<div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-2xl border border-emerald-200/20 bg-slate-950/55 p-3 sm:gap-4 sm:p-5">${entrant(a, ids[0], scoreA, popA, labelA, 'items-start text-left', true)}<div class="flex min-w-[76px] flex-col items-center gap-2 sm:min-w-[130px]"><strong class="${popA || popB ? 'ab-score-pop' : ''} flex items-center gap-1 rounded-2xl border border-amber-200/45 bg-slate-950 px-3 py-2 text-3xl font-black tabular-nums text-amber-200 shadow-[0_10px_28px_rgba(0,0,0,.28)] sm:gap-3 sm:px-6 sm:py-3 sm:text-5xl"><span>${scoreA}</span><span class="text-amber-100/60">:</span><span>${scoreB}</span></strong><span class="rounded-full bg-white/10 px-3 py-1 text-[10px] font-black tracking-widest text-slate-200">VS</span></div>${entrant(b, ids[1], scoreB, popB, labelB, 'items-end text-right', true)}</div>`
+        : `<div class="space-y-2">${entrantRow(a, ids[0], scoreA, popA, labelA, winnerId)}${entrantRow(b, ids[1], scoreB, popB, labelB, winnerId)}</div>`
+      return `<article class="ab-match-card ${isLive ? 'ab-live-match' : ''} rounded-2xl border border-white/15 bg-slate-900/90 p-3 shadow-lg sm:p-4"><div class="ab-match-surface rounded-xl border border-white/10 bg-slate-800/70 p-2.5 sm:p-4"><div class="mb-3 flex items-center justify-between gap-2"><span class="text-xs font-extrabold uppercase tracking-wider text-indigo-100">${isLive ? 'กำลังแข่งขัน' : isComplete ? 'จบคู่แล้ว' : match.future_labels ? 'รอผู้ชนะรอบก่อน' : 'รอแข่ง'}</span>${!isLive ? '<span class="text-xs font-black text-amber-200">VS</span>' : ''}</div>${matchup}${isComplete ? `<p class="mt-2 rounded-lg bg-emerald-300/10 px-2 py-1.5 text-center text-[11px] font-bold text-emerald-100">เข้ารอบ: ${_htmlEsc(participantName(participants.get(winnerId)))}</p>` : ''}${isLive ? `${questionPanel(match.question, match.deadline_at, true, match)}<div class="mt-3 flex justify-end"><button data-projector-extend data-match-id="${_htmlEsc(match.id)}" data-seconds="15" class="rounded-xl border border-amber-200/50 bg-amber-200/10 px-4 py-2.5 text-xs font-extrabold text-amber-100 transition hover:bg-amber-200/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">เพิ่มเวลา +15 วินาที</button></div>` : match.future_labels ? '<p class="mt-2 text-center text-[10px] text-violet-200">ผู้ชนะจากรอบก่อนจะมาอยู่ในช่องนี้</p>' : ''}</div></article>`
+    }).join('')}</div></section>`).join('')}</div></section>`
   }
   const render = async () => {
     if (inFlight || !modal.isConnected) return
@@ -661,14 +692,29 @@ function openActiveBattleProjector(sessionId) {
       const participants = new Map((state.participants ?? []).map(p => [String(p.id), p]))
       let content = ''
       if (state.phase === 'lobby' && state.status !== 'completed') {
-        const ready = (state.participants ?? []).filter(p => p.kind === 'team' ? Boolean(p.representative_student_id) : Boolean(p.ready)).length
-        content = `<section class="rounded-3xl bg-indigo-900/70 p-5 text-center sm:p-8"><p class="text-sm text-indigo-200">ห้องรอผู้เข้าแข่งขันยืนยันความพร้อม</p><p class="mt-2 text-3xl font-black sm:text-5xl">พร้อมแล้ว ${ready} / ${state.participants?.length ?? 0}</p><div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${(state.participants ?? []).map(p=>`<article class="rounded-2xl bg-white/10 p-4">${participantLabel(p)}<p class="mt-3 text-sm ${p.kind === 'team' ? (p.representative_student_id ? 'text-emerald-300' : 'text-amber-200') : (p.ready ? 'text-emerald-300' : 'text-amber-200')}">${p.kind === 'team' ? (p.representative_student_id ? 'เลือกตัวแทนแล้ว' : 'รอเลือกตัวแทน') : (p.ready ? 'พร้อมแข่ง' : 'รอยืนยัน')}</p></article>`).join('')}</div></section>`
+        const entrants = state.participants ?? []
+        const tabletTeamMode = state.mode === 'team' && state.input_mode === 'teacher_tablet'
+        const tabletTeams = entrants.filter(p => p.kind === 'team')
+        let bracketTarget = 1
+        while (bracketTarget * 2 <= tabletTeams.length) bracketTarget *= 2
+        const needsTabletBracket = tabletTeamMode && tabletTeams.length > bracketTarget
+        const selectedBracket = new Set((state.tablet_bracket_ids ?? []).map(String))
+        const ready = entrants.filter(p => state.mode === 'individual'
+          ? Boolean(p.ready)
+          : state.input_mode === 'teacher_tablet' || Boolean(p.representative_student_id)).length
+        const canStart = ready >= 2 && (!needsTabletBracket || selectedBracket.size === bracketTarget)
+        const startHint = ready < 2
+          ? 'ต้องมีผู้แข่งขันพร้อมอย่างน้อย 2 ราย'
+          : needsTabletBracket && selectedBracket.size !== bracketTarget
+            ? `กลับหน้าควบคุมเพื่อเลือกหรือสุ่ม ${bracketTarget} ทีมเข้ารอบก่อนเริ่ม`
+            : `ผู้ที่ยังไม่พร้อมจะไม่ถูกนับ · พร้อม ${ready} ราย`
+        content = `<section class="rounded-3xl bg-indigo-900/70 p-5 text-center sm:p-8"><p class="text-sm text-indigo-200">ห้องรอผู้เข้าแข่งขันยืนยันความพร้อม</p><p class="mt-2 text-3xl font-black sm:text-5xl">พร้อมแล้ว ${ready} / ${entrants.length}</p><div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${entrants.map(p=>`<article class="rounded-2xl bg-white/10 p-4">${participantLabel(p)}<p class="mt-3 text-sm ${p.kind === 'team' ? (p.representative_student_id ? 'text-emerald-300' : 'text-amber-200') : (p.ready ? 'text-emerald-300' : 'text-amber-200')}">${p.kind === 'team' ? (p.representative_student_id ? 'เลือกตัวแทนแล้ว' : 'รอเลือกตัวแทน') : (p.ready ? 'พร้อมแข่ง' : 'รอยืนยัน')}</p></article>`).join('')}</div><div class="mt-6 flex flex-col items-center gap-3"><p class="text-xs text-indigo-100">${_htmlEsc(startHint)}</p><button data-projector-start ${canStart ? '' : 'disabled'} class="min-h-14 rounded-2xl bg-emerald-400 px-8 py-3 text-base font-black text-slate-950 shadow-[0_12px_30px_rgba(16,185,129,.2)] transition hover:scale-[1.02] hover:bg-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-45">เริ่มการแข่งขัน · ใช้สิทธิ์ 1 ครั้ง</button></div></section>`
       } else if (state.phase === 'qualifying' && state.status !== 'completed') {
         const qual = state.qualification ?? {}
         const candidates = new Set((qual.candidate_ids ?? []).map(String))
         const done = new Set((qual.submitted_participant_ids ?? []).map(String))
         const qualified = new Set((qual.qualified_ids ?? []).map(String))
-        content = `<section class="mb-4 rounded-2xl bg-amber-400 p-4 text-center text-slate-950"><p class="text-sm font-bold">รอบคัดเลือก · ผ่าน ${qual.qualified_ids?.length ?? 0} / ${qual.target ?? 0}</p><p class="text-3xl font-black sm:text-5xl">ตอบถูกให้เร็ว เพื่อคว้าสิทธิ์เข้าสายแข่งขัน</p>${questionPanel(state.current_question, qual.deadline_at)}</section><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${[...candidates].map(id=>{const p=participants.get(id);return `<article class="rounded-2xl bg-white/10 p-4 text-center">${participantLabel(p)}<p class="mt-3 text-sm font-bold ${qualified.has(id)?'text-emerald-300':done.has(id)?'text-sky-200':'text-amber-200'}">${qualified.has(id)?'ผ่านเข้ารอบแล้ว':done.has(id)?'ส่งคำตอบแล้ว':'กำลังตอบ'}</p></article>`}).join('')}</div>`
+        content = `<section class="mb-4 rounded-2xl bg-amber-400 p-4 text-center text-slate-950"><p class="text-sm font-bold">รอบคัดเลือก · ผ่าน ${qual.qualified_ids?.length ?? 0} / ${qual.target ?? 0}</p><p class="text-3xl font-black sm:text-5xl">ตอบถูกให้เร็ว เพื่อคว้าสิทธิ์เข้าสายแข่งขัน</p>${questionPanel(state.current_question, qual.deadline_at)}<div class="mt-3 flex justify-center"><button data-projector-extend data-seconds="15" class="rounded-xl border border-amber-950/20 bg-slate-950/10 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition hover:bg-slate-950/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-950">เพิ่มเวลา +15 วินาที</button></div></section><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${[...candidates].map(id=>{const p=participants.get(id);return `<article class="rounded-2xl bg-white/10 p-4 text-center">${participantLabel(p)}<p class="mt-3 text-sm font-bold ${qualified.has(id)?'text-emerald-300':done.has(id)?'text-sky-200':'text-amber-200'}">${qualified.has(id)?'ผ่านเข้ารอบแล้ว':done.has(id)?'ส่งคำตอบแล้ว':'กำลังตอบ'}</p></article>`}).join('')}</div>`
       } else if (state.phase === 'battle' && state.status !== 'completed') {
         const matches = state.matches ?? []
         const entrants = matches.length * 2
@@ -689,6 +735,38 @@ function openActiveBattleProjector(sessionId) {
         content = `<p class="py-16 text-center text-2xl font-bold">สถานะ: ${_htmlEsc(state.status ?? state.phase ?? 'กำลังเตรียมการแข่งขัน')}</p>`
       }
       screen.innerHTML = content
+      screen.querySelector('[data-projector-start]')?.addEventListener('click', async event => {
+        const button = event.currentTarget
+        button.disabled = true
+        button.textContent = 'กำลังเริ่มการแข่งขัน...'
+        try {
+          await startActiveBattleSession(sessionId)
+          const fresh = await getActiveBattleUsage()
+          const count = document.querySelector('header .min-w-44 p.text-lg')
+          if (count) count.textContent = fresh.unlimited ? `${fresh.used} ครั้ง · ไม่จำกัด` : `${fresh.used}/${fresh.limit} ครั้ง`
+          showToast('เริ่มการแข่งขันแล้ว', 'success')
+          await render()
+        } catch (error) {
+          showToast(getFriendlyErrorMessage(error), 'error')
+          button.disabled = false
+          button.textContent = 'เริ่มการแข่งขัน · ใช้สิทธิ์ 1 ครั้ง'
+        }
+      })
+      screen.querySelectorAll('[data-projector-extend]').forEach(button => button.addEventListener('click', async event => {
+        const control = event.currentTarget
+        control.disabled = true
+        try {
+          await controlActiveBattleSession(sessionId, 'extend', {
+            matchId: control.dataset.matchId || null,
+            seconds: Number(control.dataset.seconds) || 15,
+          })
+          showToast('เพิ่มเวลาอีก 15 วินาทีแล้ว', 'success')
+          await render()
+        } catch (error) {
+          showToast(getFriendlyErrorMessage(error), 'error')
+          control.disabled = false
+        }
+      }))
       if (content.includes('ab-projector-math')) loadKaTeX().then(() => renderMathIn(screen)).catch(() => {})
     } catch (error) {
       if (modal.isConnected) screen.innerHTML = `<p class="py-12 text-center text-amber-200">เชื่อมต่อจอถ่ายทอดไม่สำเร็จ: ${_htmlEsc(getFriendlyErrorMessage(error))}</p>`
