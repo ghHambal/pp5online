@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1240'
+import { APP_VERSION } from './version.js?v=10.22.1241'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1241': [
+    'ACTIVE BATTLE: แก้จอถ่ายทอดให้แสดงแชมป์เมื่อการแข่งขันจบ และอ่านสถานะ/ผู้ชนะได้แม้ข้อมูลสถานะบางส่วนไม่ตรงกัน',
+  ],
   '10.22.1240': [
     'ACTIVE BATTLE: ปรับหน้าจอนักเรียนเป็นสนามแข่งขัน แสดงคู่แข่ง ปุ่มตอบเด่นชัด และแจ้งสถานะส่งคำตอบ ผ่านรอบ ตกรอบ พร้อมคง Practice Zone',
   ],

@@ -325,7 +325,7 @@ export async function renderActiveBattle(teacher) {
 function watchSession(sessionId, inputMode, teacherId) {
   cleanupActiveBattleTeacherMonitor()
   const tabletToken = getTeacherTabletToken(teacherId, sessionId)
-  let renderedVersion = null
+  let renderedSignature = null
   let renderInFlight = false
   const render = async () => {
     if (renderInFlight) return
@@ -357,7 +357,7 @@ function watchSession(sessionId, inputMode, teacherId) {
         const submitted = new Set(state.qualification?.submitted_participant_ids ?? [])
         const candidates = state.qualification?.candidate_ids ?? []
         body = `<div class="rounded-xl bg-white p-3"><p class="text-[10px] font-bold text-amber-700">รอบคัดเลือก · ผ่าน ${state.qualification?.qualified_ids?.length ?? 0}/${state.qualification?.target ?? 0}</p>${questionPrompt(q)}${candidates.map(id=>`<div class="mt-3 border-t border-slate-100 pt-2"><div class="flex items-center justify-between gap-2 text-xs">${display(participants.get(String(id)))}<span>${submitted.has(String(id)) ? 'ส่งแล้ว' : 'รอคำตอบ'}</span></div>${inputMode === 'teacher_tablet' ? answerButtons(id,q,submitted.has(String(id))) : ''}</div>`).join('')}</div>`
-      } else if (state.phase === 'battle') {
+      } else if (state.phase === 'battle' && state.status !== 'completed') {
         body = (state.matches ?? []).map(match => {
           const ids = match.participant_ids ?? []
           const submitted = new Set(match.submitted_participant_ids ?? [])
@@ -563,14 +563,15 @@ function openActiveBattleProjector(sessionId) {
     try {
       const state = await getActiveBattleState(sessionId)
       if (!state) { screen.innerHTML = '<p class="py-16 text-center text-amber-200">ไม่พบห้องแข่งขันหรือหมดเวลาเก็บข้อมูลชั่วคราวแล้ว</p>'; return }
-      if (renderedVersion === state.state_version) return
-      renderedVersion = state.state_version
+      const signature = JSON.stringify([state.state_version ?? null, state.status ?? null, state.phase ?? null, state.winner_id ?? null])
+      if (renderedSignature === signature) return
+      renderedSignature = signature
       const participants = new Map((state.participants ?? []).map(p => [String(p.id), p]))
       let content = ''
-      if (state.phase === 'lobby') {
+      if (state.phase === 'lobby' && state.status !== 'completed') {
         const ready = (state.participants ?? []).filter(p => p.kind === 'team' ? Boolean(p.representative_student_id) : Boolean(p.ready)).length
         content = `<section class="rounded-3xl bg-indigo-900/70 p-5 text-center sm:p-8"><p class="text-sm text-indigo-200">ห้องรอผู้เข้าแข่งขันยืนยันความพร้อม</p><p class="mt-2 text-3xl font-black sm:text-5xl">พร้อมแล้ว ${ready} / ${state.participants?.length ?? 0}</p><div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">${(state.participants ?? []).map(p=>`<article class="rounded-2xl bg-white/10 p-4">${participantLabel(p)}<p class="mt-3 text-sm ${p.kind === 'team' ? (p.representative_student_id ? 'text-emerald-300' : 'text-amber-200') : (p.ready ? 'text-emerald-300' : 'text-amber-200')}">${p.kind === 'team' ? (p.representative_student_id ? 'เลือกตัวแทนแล้ว' : 'รอเลือกตัวแทน') : (p.ready ? 'พร้อมแข่ง' : 'รอยืนยัน')}</p></article>`).join('')}</div></section>`
-      } else if (state.phase === 'qualifying') {
+      } else if (state.phase === 'qualifying' && state.status !== 'completed') {
         const qual = state.qualification ?? {}
         const candidates = new Set((qual.candidate_ids ?? []).map(String))
         const done = new Set((qual.submitted_participant_ids ?? []).map(String))
@@ -582,10 +583,11 @@ function openActiveBattleProjector(sessionId) {
         const entrantLabel = state.mode === 'team' ? 'ทีม' : 'คน'
         const roundTitle = entrants === 2 ? 'รอบชิงชนะเลิศ' : entrants === 4 ? 'รอบรองชนะเลิศ' : entrants === 8 ? 'รอบก่อนรองชนะเลิศ' : `รอบ ${entrants} ${entrantLabel}`
         content = `<div class="mb-4 flex flex-wrap items-end justify-between gap-3"><div><p class="text-indigo-300">${_htmlEsc(roundTitle)}</p><h2 class="text-3xl font-black sm:text-5xl">${matches.filter(m=>m.status==='open').length} คู่กำลังแข่งขัน</h2></div><p class="text-sm text-slate-300">ตอบผิดทั้งคู่หรือเสมอเวลา จะไปข้อถัดไป</p></div><div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">${matches.map(match=>{const [a,b]=(match.participant_ids??[]).map(id=>participants.get(String(id))); const complete=match.status==='complete'; const pending=match.status==='pending'; const winner=participants.get(String(match.winner_id)); return `<article class="rounded-3xl border ${complete?'border-emerald-400/50':pending?'border-violet-300/50':'border-white/10'} bg-white/10 p-4"><div class="mb-3 flex items-center justify-between"><span class="text-xs font-bold text-indigo-200">คู่แข่งขัน</span><span class="text-xs ${complete?'text-emerald-300':pending?'text-violet-200':'text-amber-200'}">${complete?'จบคู่นี้':pending?'รอคิว iPad':'กำลังแข่ง'}</span></div><div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center"><div>${participantLabel(a)}<p class="mt-2 text-3xl font-black">${_htmlEsc(match.scores?.[String(match.participant_ids?.[0])] ?? 0)}</p></div><b class="text-slate-400">VS</b><div>${participantLabel(b)}<p class="mt-2 text-3xl font-black">${_htmlEsc(match.scores?.[String(match.participant_ids?.[1])] ?? 0)}</p></div></div>${complete?`<p class="mt-3 rounded-xl bg-emerald-400/15 p-2 text-center text-sm font-bold text-emerald-200">ผู้ชนะ: ${_htmlEsc(winner?.team_name ?? winner?.display_name ?? 'ผู้แข่งขัน')}</p>`:pending?'<p class="mt-3 rounded-xl bg-violet-400/10 p-3 text-center text-sm text-violet-100">คู่นี้จะเริ่มหลังคู่ปัจจุบันจบ</p>':questionPanel(match.question,match.deadline_at,true,match)}<div class="mt-3 flex justify-center gap-3 text-[11px] text-slate-300"><span>คำตอบ ${match.submitted_participant_ids?.length ?? 0}/${match.participant_ids?.length ?? 0}</span><span>เป้าหมาย ${match.points_to_win ?? 0} คะแนน</span></div></article>`}).join('')}</div>${roundHistory(state,participants)}`
-      } else if (state.phase === 'completed') {
-        const winner = participants.get(String(state.winner_id))
+      } else if (state.status === 'completed' || state.phase === 'completed') {
+        const championId = state.winner_id ?? [...(state.matches ?? [])].reverse().find(match => match.status === 'complete' && match.winner_id)?.winner_id
+        const winner = participants.get(String(championId))
         const finalMatches = (state.matches ?? []).map(match=>{const lastQuestion=match.history?.at?.(-1)?.question;const reveal=lastQuestion?`<details class="mt-2 rounded-xl bg-black/10 p-2 text-left text-xs"><summary class="cursor-pointer">ดูเฉลยข้อสุดท้าย</summary><p class="mt-2">${_htmlEsc(answerLabel(lastQuestion))}</p>${lastQuestion.explanation?`<p class="mt-1">${_htmlEsc(lastQuestion.explanation)}</p>`:''}</details>`:'';return `<article class="rounded-2xl bg-black/10 p-3 text-sm">ผู้ชนะคู่สุดท้าย: ${_htmlEsc(participants.get(String(match.winner_id))?.team_name??participants.get(String(match.winner_id))?.display_name??'')} · ${_htmlEsc(match.scores?.[String(match.participant_ids?.[0])]??0)}:${_htmlEsc(match.scores?.[String(match.participant_ids?.[1])]??0)}${reveal}</article>`}).join('')
-        content = `<section class="mx-auto max-w-3xl rounded-[2rem] bg-gradient-to-br from-amber-300 to-yellow-600 p-8 text-center text-slate-950 shadow-2xl sm:p-14"><p class="text-5xl">🏆</p><p class="mt-4 text-xl font-bold">ประกาศแชมป์ ACTIVE BATTLE</p><div class="mt-6">${participantLabel(winner)}</div><p class="mt-4 text-4xl font-black sm:text-6xl">${_htmlEsc(winner?.team_name ?? winner?.display_name ?? 'Champion')}</p>${finalMatches?`<div class="mt-6 space-y-2">${finalMatches}</div>`:''}</section>${roundHistory(state,participants)}`
+        content = `<section role="status" aria-live="polite" class="mx-auto max-w-3xl rounded-[2rem] bg-gradient-to-br from-amber-300 to-yellow-600 p-8 text-center text-slate-950 shadow-2xl sm:p-14"><p class="text-5xl">🏆</p><p class="mt-4 text-xl font-bold">ประกาศแชมป์ ACTIVE BATTLE</p><div class="mt-6">${participantLabel(winner)}</div><p class="mt-4 text-4xl font-black sm:text-6xl">${_htmlEsc(winner?.team_name ?? winner?.display_name ?? 'ผู้ชนะการแข่งขัน')}</p>${finalMatches?`<div class="mt-6 space-y-2">${finalMatches}</div>`:''}</section>${roundHistory(state,participants)}`
       } else if (state.phase === 'paused') {
         content = `<section class="mx-auto max-w-3xl rounded-3xl bg-amber-300 p-8 text-center text-slate-950"><p class="text-4xl">⏸️</p><h2 class="mt-3 text-3xl font-black">พักการแข่งขัน</h2><p class="mt-2 text-lg">${_htmlEsc(state.pause_reason ?? 'ครูกำลังตรวจสอบและดำเนินการแข่งขันต่อ')}</p></section>`
       } else {
