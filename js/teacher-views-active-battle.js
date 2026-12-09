@@ -325,7 +325,7 @@ export async function renderActiveBattle(teacher) {
 function watchSession(sessionId, inputMode, teacherId) {
   cleanupActiveBattleTeacherMonitor()
   const tabletToken = getTeacherTabletToken(teacherId, sessionId)
-  let renderedSignature = null
+  let renderedVersion = null
   let renderInFlight = false
   const render = async () => {
     if (renderInFlight) return
@@ -527,7 +527,7 @@ function openActiveBattleProjector(sessionId) {
   let timer = null
   let countdown = null
   let inFlight = false
-  let renderedVersion = null
+  let renderedSignature = null
   const cleanup = () => {
     clearInterval(timer)
     clearInterval(countdown)
