@@ -140,13 +140,26 @@
 
   // มา→present, สาย→late, ลากิจ→excused, ลาป่วย→sick, ขาด→absent
   function mapTextToStatusKey(txt) {
-    const compact = (txt || '').replace(/\s+/g, '')
+    // Strip icons/checkmarks as the refreshed StudentCare buttons include them
+    // in their textContent even though only the Thai label is visible.
+    const compact = (txt || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
     if (/^มา/.test(compact)) return 'present'
     if (/สาย/.test(compact)) return 'late'
     if (/^ลาป่วย/.test(compact)) return 'sick'
     if (/^ลากิจ/.test(compact)) return 'excused'
     if (/^ลา/.test(compact)) return 'excused'
     if (/ขาด/.test(compact)) return 'absent'
+    return ''
+  }
+
+  function mapStatusControlText(txt) {
+    const compact = (txt || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
+    if (compact === 'มา' || compact === 'มาเรียน') return 'present'
+    if (compact === 'สาย') return 'late'
+    if (compact === 'ลาป่วย') return 'sick'
+    if (compact === 'ลากิจ') return 'excused'
+    if (compact === 'ลา') return 'excused'
+    if (compact === 'ขาด' || compact === 'ขาดเรียน') return 'absent'
     return ''
   }
 
@@ -184,9 +197,12 @@
       const code = mapTextToStatusKey(txt)
       if (code) return code
     }
-    const candidates = tr.querySelectorAll('label, button, [role="button"]')
+    // StudentCare's refreshed attendance grid renders some status controls as
+    // clickable divs instead of buttons. Scan descendants by exact label so
+    // nested icon/text wrappers are covered without interpreting the whole row.
+    const candidates = tr.querySelectorAll('*')
     for (const c of candidates) {
-      const code = mapTextToStatusKey(c.textContent || c.getAttribute('aria-label') || '')
+      const code = mapStatusControlText(c.textContent || c.getAttribute('aria-label') || '')
       if (code && isSelectedStatusControl(c)) return code
     }
     return ''
@@ -265,7 +281,9 @@
     const rows = collectAttendanceFromPage()
     const withStatus = rows.filter(r => r.status)
     if (!withStatus.length) {
-      toast('ยังไม่พบสถานะเช็คชื่อ (มา/สาย/ลา/ขาด) ในตาราง — ติ๊กให้ครบก่อน', 'error')
+      toast(rows.length
+        ? `พบรายชื่อ ${rows.length} คน แต่ยังอ่านปุ่มสถานะที่เลือกไม่ออก — ตรวจสอบปุ่ม มา/สาย/ลา/ขาด บนหน้า`
+        : 'ไม่พบแถวรายชื่อนักเรียนในตารางเช็คชื่อหน้านี้', 'error')
       return
     }
 
