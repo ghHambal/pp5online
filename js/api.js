@@ -559,6 +559,20 @@ export async function getActiveBattleSessionsForTeacher() {
   return data ?? []
 }
 
+export async function renameActiveBattleSession(sessionId, displayName) {
+  const { error } = await supabase.rpc('active_battle_teacher_rename_session', {
+    p_session_id: sessionId, p_display_name: displayName,
+  })
+  if (error) throw error
+}
+
+export async function deleteActiveBattleSession(sessionId) {
+  const { error } = await supabase.rpc('active_battle_teacher_delete_session', {
+    p_session_id: sessionId,
+  })
+  if (error) throw error
+}
+
 export async function createActiveBattleSession({ classId, questionIds, mode, inputMode, teamGroups = null, settings = {}, practiceQuestionIds = null }) {
   const { data, error } = await supabase.rpc('active_battle_create_session', {
     p_class_id: Number(classId),

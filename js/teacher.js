@@ -318,7 +318,7 @@ const ROUTES = {
   'flashcards':  () => import('./teacher-views-flashcards.js').then(m => m.renderFlashcardDecks(_teacher)),
   'certificates': () => import('./teacher-views-certificates.js').then(m => m.renderCertificateManager(_teacher)),
   'quiz-system': () => import('./teacher-views-quiz-banks.js').then(m => m.renderQuizBanks(_teacher)),
-  'active-battle': () => import('./teacher-views-active-battle.js?v=active-battle-1').then(m => m.renderActiveBattle(_teacher)),
+  'active-battle': () => import('./teacher-views-active-battle.js?v=10.22.1244').then(m => m.renderActiveBattle(_teacher)),
   'exam-docs':   () => import('./teacher-views-exam-docs.js?v=10.22.682').then(m => m.renderExamDocuments(_teacher)),
   'grade-day':   () => import('./teacher-views-grade-day.js?v=grade-day-1').then(m => m.renderGradeDayDocuments(_teacher)),
   'sports':      () => {
