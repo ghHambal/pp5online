@@ -81,6 +81,7 @@
 
   function extractStudentCode(tr, preferredIndex) {
     const isCode = value => /^\d{4,}$/.test(String(value || '').replace(/\s+/g, '').trim())
+    const codeFromMixedText = value => String(value || '').match(/(?:^|\D)(\d{4,})(?=\D|$)/)?.[1] || ''
     const attrNodes = tr.querySelectorAll('[data-student-code], [data-student-id], [data-id], [title], [aria-label]')
     for (const el of attrNodes) {
       for (const key of ['studentCode', 'studentId', 'id']) {
@@ -95,8 +96,19 @@
     const searchRoots = [preferred, ...cells].filter(Boolean)
     for (const root of searchRoots) {
       if (isCode(root.textContent)) return root.textContent.replace(/\s+/g, '').trim()
+      if (root === preferred) {
+        const embeddedCode = codeFromMixedText(root.textContent)
+        if (embeddedCode) return embeddedCode
+      }
       for (const el of root.querySelectorAll('span, small, strong, b, div, p')) {
         if (isCode(el.textContent)) return el.textContent.replace(/\s+/g, '').trim()
+      }
+    }
+    for (const cell of cells) {
+      const raw = cell.textContent || ''
+      if (/[ก-๙]/.test(raw)) {
+        const embeddedCode = codeFromMixedText(raw)
+        if (embeddedCode) return embeddedCode
       }
     }
     return ''
@@ -114,6 +126,7 @@
     ths.forEach((th, idx) => {
       const norm = normalizeHeader(th.textContent)
       if (norm.includes('รหัส')) idIndex = idx
+      else if (idIndex < 0 && norm.includes('นักเรียน')) idIndex = idx
     })
     return { idIndex }
   }

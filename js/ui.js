@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1246'
+import { APP_VERSION } from './version.js?v=10.22.1247'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1247': [
+    'เชื่อมระบบดูแล: อ่านรหัสนักเรียนจากช่องชื่อที่แสดงรหัสไว้บรรทัดถัดไป รองรับการจับคู่รายชื่อกับข้อมูลเช็คชื่อที่ส่งมา',
+  ],
   '10.22.1246': [
     'เชื่อมระบบดูแล: คงชื่อห้องเต็มเพื่อจับคู่ข้อมูล รองรับสถานะใหม่แยกลากิจ/ลาป่วย และอ่านปุ่มสถานะสีของหน้าใหม่',
   ],
