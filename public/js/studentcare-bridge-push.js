@@ -185,13 +185,46 @@
   // (วิธีนี้ผ่านการใช้งานจริงมาแล้วจากสคริปต์เดิมที่เชื่อม ระบบดูแล ↔ ปพ.5 ผ่าน Google ชีท)
   function applyStatusToRow(tr, label) {
     if (!label) return false
-    const candidates = tr.querySelectorAll('label, button, [role="button"]')
+    const candidates = tr.querySelectorAll('label, button, [role="button"], a, [onclick]')
     for (const el of candidates) {
       const txt = (el.textContent || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
       const wanted = label.replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
       if (txt === wanted) { el.click(); return true }
     }
     return false
+  }
+
+  function findStudentControlRowByCode(studentCode) {
+    const containsCode = value => {
+      const text = String(value || '').replace(/\s+/g, '')
+      let start = text.indexOf(studentCode)
+      while (start >= 0) {
+        const before = text[start - 1] || ''
+        const after = text[start + studentCode.length] || ''
+        if (!/\d/.test(before) && !/\d/.test(after)) return true
+        start = text.indexOf(studentCode, start + 1)
+      }
+      return false
+    }
+    const codeNodes = Array.from(document.querySelectorAll('body *'))
+      .filter(el => !el.closest('#pp5stc-toast') && el.children.length <= 2 && containsCode(el.textContent))
+      .sort((a, b) => (a.textContent || '').length - (b.textContent || '').length)
+
+    for (const el of codeNodes) {
+      let node = el
+      while (node && node !== document.body) {
+        const labels = new Set()
+        node.querySelectorAll('label, button, [role="button"], a, [onclick]').forEach(control => {
+          const text = (control.textContent || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
+          for (const status of ['มา', 'ขาด', 'สาย', 'ลากิจ', 'ลาป่วย', 'ลา']) {
+            if (text === status) labels.add(status)
+          }
+        })
+        if (labels.size >= 3) return node
+        node = node.parentElement
+      }
+    }
+    return null
   }
 
   function normalizeStudentName(value) {
@@ -280,7 +313,7 @@
     rows.forEach(row => {
       const code = String(row.student_code || '')
       if (!code || appliedCodes.has(code)) return
-      const controlRow = findStudentControlRow(row.student_name)
+      const controlRow = findStudentControlRowByCode(code) || findStudentControlRow(row.student_name)
       if (!controlRow) return
       matchedCodes.add(code)
       if (applyStatusToRow(controlRow, statusKeyToLabel(row.status))) {
