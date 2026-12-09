@@ -148,13 +148,48 @@
   // (วิธีนี้ผ่านการใช้งานจริงมาแล้วจากสคริปต์เดิมที่เชื่อม ระบบดูแล ↔ ปพ.5 ผ่าน Google ชีท)
   function applyStatusToRow(tr, label) {
     if (!label) return false
-    const candidates = tr.querySelectorAll('label, button')
+    const candidates = tr.querySelectorAll('label, button, [role="button"]')
     for (const el of candidates) {
       const txt = (el.textContent || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
       const wanted = label.replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
       if (txt === wanted) { el.click(); return true }
     }
     return false
+  }
+
+  function normalizeStudentName(value) {
+    return String(value || '')
+      .replace(/\d+/g, '')
+      .replace(/[^\u0E00-\u0E7Fa-zA-Z]/g, '')
+      .replace(/^(?:นส|นาย|นางสาว|นาง|เด็กหญิง|เด็กชาย|ดญ|ดช)/, '')
+  }
+
+  // หน้ารุ่นใหม่แยกรายชื่อนักเรียนกับปุ่มสถานะออกจากตารางรหัสด้านหลัง
+  // จับคู่ชื่อจากข้อมูลส่งออก แล้วหากล่องแถวที่มีปุ่มสถานะครบในหน้าต่างเช็คชื่อ
+  function findStudentControlRow(studentName) {
+    const wanted = normalizeStudentName(studentName)
+    if (!wanted) return null
+    const nameNodes = Array.from(document.querySelectorAll('body *'))
+      .filter(el => !el.closest('#pp5stc-toast') && el.children.length <= 2)
+      .map(el => ({ el, text: normalizeStudentName(el.textContent) }))
+      .filter(item => item.text === wanted)
+      .sort((a, b) => (a.el.textContent || '').length - (b.el.textContent || '').length)
+
+    for (const { el } of nameNodes) {
+      let node = el
+      while (node && node !== document.body) {
+        const labels = new Set()
+        node.querySelectorAll('label, button, [role="button"]').forEach(control => {
+          const text = (control.textContent || '').replace(/\s+/g, '').replace(/[^\u0E00-\u0E7F]/g, '')
+          for (const status of ['มา', 'ขาด', 'สาย', 'ลากิจ', 'ลาป่วย', 'ลา']) {
+            if (text === status) labels.add(status)
+          }
+        })
+        if (labels.size >= 3) return node
+        node = node.parentElement
+      }
+    }
+    return null
   }
 
   async function run() {
@@ -167,7 +202,7 @@
 
     let rows
     try {
-      const url = `${SUPABASE_URL}/rest/v1/pp5_attendance_export?main_room=eq.${encodeURIComponent(mainRoom)}&check_date=eq.${checkDate}&select=student_code,status`
+      const url = `${SUPABASE_URL}/rest/v1/pp5_attendance_export?main_room=eq.${encodeURIComponent(mainRoom)}&check_date=eq.${checkDate}&select=student_code,student_name,status`
       const res = await fetch(url, {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
       })
@@ -185,12 +220,13 @@
     }
 
     const table = findStudentTable()
-    if (!table) { toast('ไม่พบตารางรายชื่อนักเรียนในหน้านี้', 'error'); return }
-    const { idIndex } = getHeaderIndexes(table)
+    const { idIndex } = table ? getHeaderIndexes(table) : { idIndex: -1 }
     const byCode = Object.fromEntries(rows.map(r => [r.student_code, r.status]))
 
     let affected = 0
-    table.querySelectorAll('tbody tr').forEach(tr => {
+    const matchedCodes = new Set()
+    const appliedCodes = new Set()
+    table?.querySelectorAll('tbody tr').forEach(tr => {
       const tds = tr.querySelectorAll('td')
       if (!tds.length) return
       let studentCode = ''
@@ -202,15 +238,31 @@
         studentCode = extractStudentCode(tr, idIndex)
       }
       if (!studentCode || !byCode[studentCode]) return
+      matchedCodes.add(studentCode)
       const label = statusKeyToLabel(byCode[studentCode])
-      if (applyStatusToRow(tr, label)) affected++
+      if (applyStatusToRow(tr, label)) {
+        affected++
+        appliedCodes.add(studentCode)
+      }
+    })
+
+    rows.forEach(row => {
+      const code = String(row.student_code || '')
+      if (!code || appliedCodes.has(code)) return
+      const controlRow = findStudentControlRow(row.student_name)
+      if (!controlRow) return
+      matchedCodes.add(code)
+      if (applyStatusToRow(controlRow, statusKeyToLabel(row.status))) {
+        affected++
+        appliedCodes.add(code)
+      }
     })
 
     if (!affected) {
-      toast('ดึงข้อมูลมาได้ แต่ไม่พบรหัสนักเรียนที่ตรงกันในตารางเลยสักคน', 'error')
+      toast(`ดึงข้อมูลมาได้ ${rows.length} คน แต่ไม่พบแถวปุ่มเช็คชื่อที่จับคู่ได้ (พบรหัสตรง ${matchedCodes.size} คน)`, 'error')
       return
     }
-    toast(`✅ ติ๊กสถานะให้แล้ว ${affected} คน — ตรวจสอบให้ดีแล้วกดปุ่ม "บันทึกข้อมูล" ของระบบดูแลเองนะครับ (สคริปต์นี้ไม่กดบันทึกให้อัตโนมัติ)`, 'success')
+    toast(`✅ ติ๊กสถานะให้แล้ว ${affected}/${rows.length} คน — ตรวจสอบให้ดีแล้วกดปุ่ม "บันทึกข้อมูล" ของระบบดูแลเองนะครับ (สคริปต์นี้ไม่กดบันทึกให้อัตโนมัติ)`, 'success')
   }
 
   run()
