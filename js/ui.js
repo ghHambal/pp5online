@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1239'
+import { APP_VERSION } from './version.js?v=10.22.1240'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1240': [
+    'ACTIVE BATTLE: ปรับหน้าจอนักเรียนเป็นสนามแข่งขัน แสดงคู่แข่ง ปุ่มตอบเด่นชัด และแจ้งสถานะส่งคำตอบ ผ่านรอบ ตกรอบ พร้อมคง Practice Zone',
+  ],
   '10.22.1239': [
     'ACTIVE BATTLE: บันทึกความยาก 5 ระดับได้โดยไม่เปลี่ยนข้อจำกัดคลัง Quiz เดิม และจำกัดตัวเลือกปรนัยให้ตรงกับฐานข้อมูล (สูงสุด 5 ตัวเลือก)',
   ],

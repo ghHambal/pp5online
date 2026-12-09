@@ -402,7 +402,7 @@ const ROUTES = {
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
-  'active-battle': () => import('./student-active-battle.js?v=active-battle-1').then(m => m.renderStudentActiveBattle(_student)),
+  'active-battle': () => import('./student-active-battle.js?v=10.22.1240').then(m => m.renderStudentActiveBattle(_student)),
 }
 
 function _navButtonHTML(view, icon, label, mode = 'main') {
