@@ -31,7 +31,8 @@
     for (const sel of selects) {
       const opt = sel.options[sel.selectedIndex]
       const txt = (opt ? opt.textContent : '').trim()
-      if (/^(ม\.\d+\/\d+|ปวช\.\d+\/\d+|PR\s*\d+\/\d+|อก\.\d+\/\d+|อป\.\d+\/\d+)/i.test(txt)) return txt
+      const match = txt.match(/(ม\.\s*\d+\/\d+|ปวช\.\s*\d+\/\d+|PR\s*\d+\/\d+|อก\.\s*\d+\/\d+|อป\.\s*\d+\/\d+)/i)
+      if (match) return match[1].replace(/\s+/g, '')
     }
     return ''
   }
@@ -40,11 +41,24 @@
     const inputs = document.querySelectorAll('input[type="text"], input[type="date"]')
     for (const inp of inputs) {
       const v = (inp.value || '').trim()
+      const iso = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+      if (iso) {
+        const year = Number(iso[1]) > 2400 ? Number(iso[1]) - 543 : Number(iso[1])
+        return `${year}-${String(iso[2]).padStart(2, '0')}-${String(iso[3]).padStart(2, '0')}`
+      }
       const m = v.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$/)
       if (m) {
         const [, d, mo, y] = m
-        return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+        const year = Number(y) > 2400 ? Number(y) - 543 : Number(y)
+        return `${year}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
       }
+    }
+    const queryDate = new URLSearchParams(location.search).get('ScheduleDate') || ''
+    const queryMatch = queryDate.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})$/)
+    if (queryMatch) {
+      const [, d, mo, rawYear] = queryMatch
+      const year = Number(rawYear) > 2400 ? Number(rawYear) - 543 : Number(rawYear)
+      return `${year}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
     }
     return ''
   }
@@ -53,9 +67,37 @@
     const tables = document.querySelectorAll('table')
     for (const t of tables) {
       const headText = (t.querySelector('thead') || t).textContent || ''
-      if (/รหัสนักเรียน/.test(headText) && /ชื่อ/.test(headText) && /สกุล/.test(headText)) return t
+      if ((/รหัสนักเรียน/.test(headText) && /ชื่อ/.test(headText) && /สกุล/.test(headText)) ||
+          (/นักเรียน/.test(headText) && /มา/.test(headText) && /สาย/.test(headText) && /ลา/.test(headText) && /ขาด/.test(headText))) return t
+    }
+    for (const t of tables) {
+      const rows = Array.from(t.querySelectorAll('tbody tr'))
+      if (rows.some(tr => extractStudentCode(tr, -1) && /มา/.test(tr.textContent) && /สาย/.test(tr.textContent) && /ลา/.test(tr.textContent) && /ขาด/.test(tr.textContent))) return t
     }
     return null
+  }
+
+  function extractStudentCode(tr, preferredIndex) {
+    const isCode = value => /^\d{4,}$/.test(String(value || '').replace(/\s+/g, '').trim())
+    const attrNodes = tr.querySelectorAll('[data-student-code], [data-student-id], [data-id], [title], [aria-label]')
+    for (const el of attrNodes) {
+      for (const key of ['studentCode', 'studentId', 'id']) {
+        if (isCode(el.dataset?.[key])) return String(el.dataset[key]).trim()
+      }
+      if (isCode(el.getAttribute('data-student-code'))) return el.getAttribute('data-student-code').trim()
+      if (isCode(el.getAttribute('data-student-id'))) return el.getAttribute('data-student-id').trim()
+      if (isCode(el.textContent)) return el.textContent.replace(/\s+/g, '').trim()
+    }
+    const cells = Array.from(tr.querySelectorAll('td'))
+    const preferred = preferredIndex >= 0 ? cells[preferredIndex] : null
+    const searchRoots = [preferred, ...cells].filter(Boolean)
+    for (const root of searchRoots) {
+      if (isCode(root.textContent)) return root.textContent.replace(/\s+/g, '').trim()
+      for (const el of root.querySelectorAll('span, small, strong, b, div, p')) {
+        if (isCode(el.textContent)) return el.textContent.replace(/\s+/g, '').trim()
+      }
+    }
+    return ''
   }
 
   function normalizeHeader(text) {
@@ -142,10 +184,7 @@
         if (/^\d{4,}$/.test(raw)) studentCode = raw
       }
       if (!studentCode) {
-        for (const td of tds) {
-          const txt = (td.textContent || '').replace(/\s+/g, '').trim()
-          if (/^\d{4,}$/.test(txt)) { studentCode = txt; break }
-        }
+        studentCode = extractStudentCode(tr, idIndex)
       }
       if (!studentCode || !byCode[studentCode]) return
       const label = statusKeyToLabel(byCode[studentCode])
