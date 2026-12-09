@@ -114,6 +114,43 @@
     return ''
   }
 
+  function findMatchingStudentCode(tr, validCodes, preferredIndex) {
+    const codes = [...validCodes].sort((a, b) => b.length - a.length)
+    const codeInText = value => {
+      const text = String(value || '').replace(/\s+/g, '')
+      for (const code of codes) {
+        let start = text.indexOf(code)
+        while (start >= 0) {
+          const before = text[start - 1] || ''
+          const after = text[start + code.length] || ''
+          if (!/\d/.test(before) && !/\d/.test(after)) return code
+          start = text.indexOf(code, start + 1)
+        }
+      }
+      return ''
+    }
+
+    const nodes = [tr, ...tr.querySelectorAll('[data-student-code], [data-student-id], [data-id], [title], [aria-label]')]
+    for (const el of nodes) {
+      for (const value of [el.dataset?.studentCode, el.dataset?.studentId, el.dataset?.id,
+        el.getAttribute('data-student-code'), el.getAttribute('data-student-id'),
+        el.getAttribute('data-id'), el.getAttribute('title'), el.getAttribute('aria-label')]) {
+        const code = codeInText(value)
+        if (code) return code
+      }
+    }
+
+    const cells = Array.from(tr.querySelectorAll('td'))
+    const orderedCells = preferredIndex >= 0 && cells[preferredIndex]
+      ? [cells[preferredIndex], ...cells.filter((_, index) => index !== preferredIndex)]
+      : cells
+    for (const cell of orderedCells) {
+      const code = codeInText(cell.textContent)
+      if (code) return code
+    }
+    return ''
+  }
+
   function normalizeHeader(text) {
     return (text || '').replace(/\s+/g, '').replace(/[^฀-๿a-zA-Z0-9]/g, '')
   }
@@ -222,6 +259,7 @@
     const table = findStudentTable()
     const { idIndex } = table ? getHeaderIndexes(table) : { idIndex: -1 }
     const byCode = Object.fromEntries(rows.map(r => [r.student_code, r.status]))
+    const validCodes = Object.keys(byCode)
 
     let affected = 0
     const matchedCodes = new Set()
@@ -229,14 +267,7 @@
     table?.querySelectorAll('tbody tr').forEach(tr => {
       const tds = tr.querySelectorAll('td')
       if (!tds.length) return
-      let studentCode = ''
-      if (idIndex >= 0 && idIndex < tds.length) {
-        const raw = (tds[idIndex].textContent || '').replace(/\s+/g, '').trim()
-        if (/^\d{4,}$/.test(raw)) studentCode = raw
-      }
-      if (!studentCode) {
-        studentCode = extractStudentCode(tr, idIndex)
-      }
+      const studentCode = findMatchingStudentCode(tr, validCodes, idIndex)
       if (!studentCode || !byCode[studentCode]) return
       matchedCodes.add(studentCode)
       const label = statusKeyToLabel(byCode[studentCode])
