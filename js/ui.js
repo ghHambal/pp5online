@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1242'
+import { APP_VERSION } from './version.js?v=10.22.1243'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1243': [
+    'ACTIVE BATTLE: แก้ตัวแปรสถานะจอควบคุมและจอถ่ายทอดให้ทำงานถูกต้อง แก้ error renderedVersion is not defined',
+  ],
   '10.22.1242': [
     'เชื่อมระบบดูแล: ปรับตัวช่วยรับ/ส่งเช็คชื่อให้รองรับตารางแบบใหม่ ห้องที่มีชื่อสีต่อท้าย และวันที่แบบ ISO/พ.ศ.',
   ],
