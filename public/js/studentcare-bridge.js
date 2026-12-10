@@ -220,28 +220,46 @@
   }
 
   function collectAttendanceFromVisibleRows() {
-    const codeNodes = Array.from(document.querySelectorAll('body *')).filter(el => {
-      if (!isVisibleElement(el) || el.children.length > 1) return false
-      const text = (el.textContent || '').trim()
-      return /^\d{4,}$/.test(text) || (text.length <= 80 && /[ก-๙]/.test(text) && /(?:^|\D)\d{4,}(?:\D|$)/.test(text))
-    })
+    // Read rendered text nodes directly. StudentCare has changed the row markup
+    // several times; the student code may be nested in a wrapper that is not a
+    // leaf element, so filtering elements by child count can miss every row.
+    const codeNodes = []
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      const textNode = walker.currentNode
+      const text = (textNode.nodeValue || '').trim()
+      const parent = textNode.parentElement
+      if (!parent || !isVisibleElement(parent)) continue
+      const match = text.match(/(?:^|\D)(\d{4,})(?=\D|$)/)
+      if (match) codeNodes.push({ node: parent, studentCode: match[1] })
+    }
     const rows = []
     const seen = new Set()
 
-    for (const codeNode of codeNodes) {
-      const raw = (codeNode.textContent || '').trim()
-      const studentCode = raw.match(/^\d{4,}$/)?.[0] || raw.match(/(?:^|\D)(\d{4,})(?=\D|$)/)?.[1] || ''
+    for (const { node: codeNode, studentCode } of codeNodes) {
       if (!studentCode || seen.has(studentCode)) continue
 
       let node = codeNode
-      while (node && node !== document.body) {
+      let depth = 0
+      while (node && node !== document.body && depth++ < 12) {
         const rowText = (node.textContent || '').trim()
-        if (rowText.length > 350) break
-        const selected = Array.from(node.querySelectorAll('*')).filter(isVisibleElement).map(control => ({
-          status: mapStatusControlText(control.textContent || control.getAttribute('aria-label') || ''),
-          selected: isSelectedStatusControl(control),
-        })).find(control => control.status && control.selected)
-        if (selected && rowText.includes(studentCode)) {
+        if (rowText.length > 700) break
+        const codesInAncestor = [...new Set(rowText.match(/\d{4,}/g) || [])]
+        const controls = [node, ...node.querySelectorAll('*')].filter(isVisibleElement)
+        const selected = controls.map(control => {
+          const label = control.textContent || control.getAttribute('aria-label') || ''
+          const status = mapStatusControlText(label)
+          if (!status) return null
+          // Some versions put the selected color on a wrapper around the label.
+          let selectedControl = control
+          for (let i = 0; i < 3 && selectedControl && !isSelectedStatusControl(selectedControl); i++) {
+            const parent = selectedControl.parentElement
+            if (!parent || mapStatusControlText(parent.textContent || '') !== status) break
+            selectedControl = parent
+          }
+          return { status, selected: isSelectedStatusControl(selectedControl) }
+        }).find(control => control && control.selected)
+        if (selected && codesInAncestor.length === 1 && codesInAncestor[0] === studentCode) {
           const name = Array.from(node.querySelectorAll('span, small, strong, b, div, p'))
             .filter(el => isVisibleElement(el) && el.children.length <= 1)
             .map(el => (el.textContent || '').trim())
