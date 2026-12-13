@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js'
+import { assertScanMethodEnabled, scanMethodKeyForPurpose } from './scan-methods.js'
 import {
   getPrayerFaceEmbeddings,
   getPrayerFaceModel,
@@ -24,6 +25,8 @@ export async function openStudentFaceScan({
   closeAfterMatch = false,
   title = 'สแกนใบหน้าเพื่อระบุนักเรียน',
 }) {
+  const scanMethodKey = scanMethodKeyForPurpose(purpose)
+  if (scanMethodKey) await assertScanMethodEnabled(scanMethodKey, 'face')
   const candidateStudentIds = [...new Set(students.map(student => Number(student?.id)).filter(Number.isInteger))]
   if (!candidateStudentIds.length) throw new Error('ไม่มีรายชื่อนักเรียนที่ใช้สแกนในงานนี้')
   if (candidateStudentIds.length > 500) throw new Error('รายชื่อเกินขีดจำกัดการสแกน กรุณาแบ่งกลุ่มรายชื่อ')

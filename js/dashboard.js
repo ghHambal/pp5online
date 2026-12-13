@@ -23,7 +23,7 @@ import { getTeachers, getTeacherById, createTeacher, updateTeacher, deleteTeache
 import { renderCourseForm } from './teacher-views.js'
 import { uploadTeacherPhoto, uploadDeptAsset } from './storage.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1269'
+import { APP_VERSION } from './version.js?v=10.22.1270'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openAzizGamesModal } from './azizgames-modal.js'
 import { openAzfutsalModal } from './azfutsal-modal.js'
@@ -843,6 +843,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     'prayer-admin':        renderPrayerAdmin,
     settings:       renderSettings,
     'feature-hub':  renderFeatureHub,
+    'scan-methods': () => import('./scan-method-hub.js').then(({ renderScanMethodHub }) => renderScanMethodHub()),
     import:         renderImport,
     'admin-profile': renderAdminProfile,
     'usage-stats':   renderUsageStats,

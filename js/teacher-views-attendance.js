@@ -21,6 +21,7 @@ import QRCode from 'qrcode'
 import { formatLeaveCountdown } from './leave-time.js'
 import { openAttendanceAIAssistant } from './attendance-ai.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled } from './scan-methods.js'
 import { showToast, showDangerConfirm, showSuccessModal, getFriendlyErrorMessage } from './ui.js'
 import {
   setContent, setTitle, setActiveNav, _htmlEsc, _fmtDate, _parseDateOnly,
@@ -2392,6 +2393,7 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
         }
       }
 
+      await assertScanMethodEnabled('class_attendance', 'qr')
       await html5Qrcode.start(
         { facingMode: "environment" },
         { fps: 25, aspectRatio: 1.0 },
@@ -2409,7 +2411,6 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
     } catch (err) {
       console.error('Attendance QR scanner initialization failed:', err)
       showToast('ไม่สามารถเปิดกล้องได้: ' + err.message, 'error')
-      overlay.remove()
     }
   })
 

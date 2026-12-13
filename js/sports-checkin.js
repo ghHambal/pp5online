@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js'
 import { getFriendlyErrorMessage } from './ui.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled } from './scan-methods.js'
 
 const PW = 'azreg26'
 const ALL_CHECKIN_CODE = 'azreg2026'
@@ -425,6 +426,7 @@ function renderApp(data, { fromCache = false } = {}) {
     cameraStarting = true
     const isActive = () => showScanner && session === cameraSession && !!root.querySelector('#ci-camera-reader')
     try {
+      await assertScanMethodEnabled('futsal_attendance', 'qr')
       await requestCameraPermission()
       if (!isActive()) return
       const Html5Qrcode = await _loadHtml5Qrcode()

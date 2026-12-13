@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1269'
+import { APP_VERSION } from './version.js?v=10.22.1270'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1270': [
+    'เพิ่มฮับวิธีสแกนสำหรับผู้ดูแล เปิดหรือปิด QR Code และใบหน้าแยกตามงานละหมาด ห้องเรียน คะแนน อนุญาตออกห้อง สภา กีฬา และฟุตซอล',
+  ],
   '10.22.1269': [
     'เพิ่มสแกนใบหน้าเป็นทางเลือกในเช็คชื่อห้องเรียน/เวร กิจกรรมสภาและ YLA ตรวจใบอนุญาตออกนอกห้อง เลือกนักเรียนก่อนกรอกคะแนน เช็คชื่อ/รับชำระของครูที่ปรึกษา และรายงานตัวฟุตซอล โดยจำกัดการจับคู่ตามวัตถุประสงค์และรายชื่อที่ผู้ใช้มีสิทธิ์',
     'ลดการเรียกฐานข้อมูลซ้ำสำหรับใบหน้าเดิมที่ยังอยู่หน้ากล้อง และบันทึกวัตถุประสงค์ที่ยินยอมไว้ในประวัติที่ตรวจสอบได้',

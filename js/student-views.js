@@ -33,14 +33,15 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1269'
+import { APP_VERSION } from './version.js?v=10.22.1270'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
 import { openMyCertificatesModal } from './student-certificates-modal.js'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1127'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1270'
 import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1230'
-import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js?v=10.22.1270'
+import { assertScanMethodEnabled } from './scan-methods.js'
 import { academicTermKey, collectAcademicTerms, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { renderRegradeMenuCta, startRegradeMenuCountdowns } from './regrade-menu-window.js'
 
@@ -4358,7 +4359,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1269')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1270')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -5070,6 +5071,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   async function startCamera() {
     if (scanWindowExpired) return
     try {
+      await assertScanMethodEnabled('prayer_dhuhr', 'qr')
       let lastScannedCode = null
       let lastScannedTime = 0
       const html5Qrcode = await startPrayerCamera("camera-reader", (decodedText) => {
@@ -5238,6 +5240,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     }
     if (start) { start.disabled = true; report('กำลังเตรียมโมเดลใบหน้า…') }
     try {
+      await assertScanMethodEnabled('prayer_dhuhr', 'face')
       stopCamera()
       enterPrayerFaceFullscreen()
       document.getElementById('scanner-view-camera')?.classList.replace('aspect-square', 'aspect-[4/3]')
@@ -5481,6 +5484,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     console.log('[Scanner] Raw scanned text:', studentRawCode)
     if (!studentRawCode) return false
     const inputMethod = ['manual', 'face'].includes(options.inputMethod) ? options.inputMethod : 'qr'
+    if (inputMethod === 'qr') {
+      try { await assertScanMethodEnabled('prayer_dhuhr', 'qr') }
+      catch (error) { showToast(error.message, 'warning'); return false }
+    }
 
     if (scanWindowExpired) return false
     if (!isOperatorTeacher && !_isPrayerTimeWindow(systemConfig, hasExtendedScanWindow)) {

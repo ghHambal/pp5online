@@ -5,6 +5,7 @@ import { getClassStudents, getScoreColumns, getStudentScores, saveStudentScore, 
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { isLifeSkillGroup } from './skill-groups.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled } from './scan-methods.js'
 // สำคัญ: ชื่อคอลัมน์อัตโนมัติ (เช่น "การมาเรียน") เป็นวลีธรรมดาที่ครูวิชาอื่นอาจตั้งชื่อคอลัมน์ของตัวเอง
 // ซ้ำกันได้โดยบังเอิญ — ห้าม exclude แบบ global ตามชื่ออย่างเดียว ต้องเช็คบริบทห้อง (skill_group/subject_group)
 // ก่อนเสมอ ว่าห้องนี้เป็นห้องศาสนา/ทักษะชีวิตจริงไหม ถึงจะ exclude ชื่อกลุ่มนั้น (ดู _buildExcludedNames)
@@ -343,6 +344,7 @@ function _renderScannerOverlay({ classId, className, students, eligibleCols, cur
 
   async function startQrCamera() {
     try {
+      await assertScanMethodEnabled('grade_selection', 'qr')
       const Html5Qrcode = await _loadHtml5Qrcode()
       html5Qrcode = new Html5Qrcode('sqs-camera-reader')
       await html5Qrcode.start({ facingMode: 'environment' }, { fps: 25, aspectRatio: 1.0 }, decodedText => {

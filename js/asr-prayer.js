@@ -1,7 +1,8 @@
 import { supabase } from './supabase.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1230'
-import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1270'
+import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js?v=10.22.1270'
+import { assertScanMethodEnabled } from './scan-methods.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const bangkokDate = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date())
@@ -716,7 +717,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   root.querySelector('#asr-code-form')?.addEventListener('submit',event=>{event.preventDefault();processCode(root.querySelector('#asr-student-code')?.value)})
   root.querySelector('#asr-camera-start')?.addEventListener('click',async event=>{
     const button=event.currentTarget;button.disabled=true;button.textContent='กำลังเปิดกล้อง…'
-    try{stopFace();window._activePrayerScannerState={asrMode:true,html5Qrcode:null};camera=await startPrayerCamera('asr-camera-reader',code=>processCode(code));window._activePrayerScannerState.html5Qrcode=camera;button.textContent='กล้องกำลังทำงาน';focusScannerGun();showToast('เปิดกล้องแล้ว','success')}
+    try{await assertScanMethodEnabled('prayer_asr','qr');stopFace();window._activePrayerScannerState={asrMode:true,html5Qrcode:null};camera=await startPrayerCamera('asr-camera-reader',code=>processCode(code));window._activePrayerScannerState.html5Qrcode=camera;button.textContent='กล้องกำลังทำงาน';focusScannerGun();showToast('เปิดกล้องแล้ว','success')}
     catch(error){camera=null;window._activePrayerScannerState=null;button.disabled=false;button.textContent='เปิดกล้องสแกน QR';showToast(getFriendlyErrorMessage(error),'error')}
   })
   root.querySelector('#asr-camera-stop')?.addEventListener('click',async()=>{if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null;window._activePrayerScannerState=null}const button=root.querySelector('#asr-camera-start');if(button){button.disabled=false;button.textContent='เปิดกล้องสแกน QR'}focusScannerGun()})
@@ -724,6 +725,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
     const requestId=++faceStartRequestId,button=asrElement('asr-face-start')
     if(button){button.disabled=true;button.textContent='กำลังเปิดกล้อง…'}
     try{
+      await assertScanMethodEnabled('prayer_asr','face')
       if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null}
       window._activePrayerScannerState={asrMode:true,faceMode:true,html5Qrcode:null,faceStop:stopFace}
       enterFaceFullscreen()

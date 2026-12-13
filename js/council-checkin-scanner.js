@@ -7,6 +7,7 @@
 import { checkInAttendance, undoCheckInAttendance, searchStudentsForCouncil } from './council-api.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled, scanMethodKeyForPurpose } from './scan-methods.js'
 function _playScanBeep(type = 'success') {
   try {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)()
@@ -304,6 +305,7 @@ export function openCouncilCheckinScanner(opts) {
 
   async function startQrCamera() {
     try {
+      await assertScanMethodEnabled(scanMethodKeyForPurpose(faceScan?.purpose) || 'council_attendance', 'qr')
       const Html5Qrcode = await _loadHtml5Qrcode()
       html5Qrcode = new Html5Qrcode('ccs-camera-reader')
       await html5Qrcode.start(
@@ -318,8 +320,6 @@ export function openCouncilCheckinScanner(opts) {
       )
     } catch (err) {
       showToast('ไม่สามารถเปิดกล้องได้: ' + (getFriendlyErrorMessage(err)), 'error')
-      overlay.remove()
-      onClose?.()
     }
   }
   startQrCamera()

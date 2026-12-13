@@ -4,6 +4,7 @@ import { formatLeaveCountdown } from './leave-time.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { setContent, setTitle, setActiveNav, _htmlEsc } from './teacher-views-utils.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled } from './scan-methods.js'
 
 let html5QrcodeScanner = null
 let scannerTimerInterval = null
@@ -675,6 +676,7 @@ export async function renderStudentLeaveScanner(teacher) {
   // เริ่มต้นสร้าง Scanner
   async function startScanner() {
     try {
+      await assertScanMethodEnabled('room_leave', 'qr')
       placeholderText.textContent = 'กำลังเตรียมกล้อง...'
       const Html5Qrcode = await loadHtml5QrcodeLib()
       html5QrcodeScanner = new Html5Qrcode('leave-camera-reader')

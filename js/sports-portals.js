@@ -1,6 +1,7 @@
 import { renderAwardsStaff } from './sports-awards-admin.js'
 import { supabase } from './supabase.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled } from './scan-methods.js'
 import { getFriendlyErrorMessage } from './ui.js'
 import { getSystemConfig } from './api.js'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1106'
@@ -1021,7 +1022,7 @@ async function _renderAdvisorShirtPaymentTab(body,teacher,rooms,roomNames,select
     body.querySelector('#advisor-shirt-pay-camera-toggle').onclick=async()=>{
       const btn=body.querySelector('#advisor-shirt-pay-camera-toggle'),reader=body.querySelector('#advisor-shirt-pay-camera')
       if(scanning){await stopScanner();reader.style.display='none';btn.textContent='📷 เปิดกล้องสแกน QR';return}
-      try{const Html5Qrcode=await _loadHtml5QrcodeAtt();reader.style.display='block';html5Qrcode=new Html5Qrcode('advisor-shirt-pay-camera');let lastCode=null,lastTime=0;await html5Qrcode.start({facingMode:'environment'},{fps:15,aspectRatio:1},decodedText=>{if(decodedText===lastCode&&Date.now()-lastTime<2000)return;lastCode=decodedText;lastTime=Date.now();let code=decodedText;if(code.startsWith('SQ:'))code=code.split(':')[1];commitPayment(students.find(s=>s.student_code===code),'qr')});scanning=true;btn.textContent='⏹ ปิดกล้อง'}catch(e){feedback(false,'เปิดกล้องไม่สำเร็จ',e.message);await stopScanner();reader.style.display='none'}
+      try{await assertScanMethodEnabled('sports_transactions','qr');const Html5Qrcode=await _loadHtml5QrcodeAtt();reader.style.display='block';html5Qrcode=new Html5Qrcode('advisor-shirt-pay-camera');let lastCode=null,lastTime=0;await html5Qrcode.start({facingMode:'environment'},{fps:15,aspectRatio:1},decodedText=>{if(decodedText===lastCode&&Date.now()-lastTime<2000)return;lastCode=decodedText;lastTime=Date.now();let code=decodedText;if(code.startsWith('SQ:'))code=code.split(':')[1];commitPayment(students.find(s=>s.student_code===code),'qr')});scanning=true;btn.textContent='⏹ ปิดกล้อง'}catch(e){feedback(false,'เปิดกล้องไม่สำเร็จ',getFriendlyErrorMessage(e));await stopScanner();reader.style.display='none'}
     }
     body.querySelector('#advisor-shirt-pay-face').onclick=async()=>{
       await stopScanner();body.querySelector('#advisor-shirt-pay-camera').style.display='none';body.querySelector('#advisor-shirt-pay-camera-toggle').textContent='📷 เปิดกล้องสแกน QR'
@@ -1179,7 +1180,7 @@ async function _renderAdvisorCheckinTab(body,teacher,rooms,roomNames) {
       if(!active)return
       const btn=body.querySelector('#advisor-checkin-camera-toggle'),reader=body.querySelector('#advisor-checkin-camera')
       if(scanning){await stopScanner();reader.style.display='none';btn.textContent='📷 เปิดกล้องสแกน QR';return}
-      try{const Html5Qrcode=await _loadHtml5QrcodeAtt();reader.style.display='block';html5Qrcode=new Html5Qrcode('advisor-checkin-camera');let lastCode=null,lastTime=0;await html5Qrcode.start({facingMode:'environment'},{fps:15,aspectRatio:1},decodedText=>{if(decodedText===lastCode&&Date.now()-lastTime<2000)return;lastCode=decodedText;lastTime=Date.now();let code=decodedText;if(code.startsWith('SQ:'))code=code.split(':')[1];const student=students.find(s=>s.student_code===code);_playScanBeepAtt(!!student);commitCheckin(student,'qr')});scanning=true;btn.textContent='⏹ ปิดกล้อง'}catch(e){feedback(false,'เปิดกล้องไม่สำเร็จ',e.message);await stopScanner();reader.style.display='none'}
+      try{await assertScanMethodEnabled('sports_attendance','qr');const Html5Qrcode=await _loadHtml5QrcodeAtt();reader.style.display='block';html5Qrcode=new Html5Qrcode('advisor-checkin-camera');let lastCode=null,lastTime=0;await html5Qrcode.start({facingMode:'environment'},{fps:15,aspectRatio:1},decodedText=>{if(decodedText===lastCode&&Date.now()-lastTime<2000)return;lastCode=decodedText;lastTime=Date.now();let code=decodedText;if(code.startsWith('SQ:'))code=code.split(':')[1];const student=students.find(s=>s.student_code===code);_playScanBeepAtt(!!student);commitCheckin(student,'qr')});scanning=true;btn.textContent='⏹ ปิดกล้อง'}catch(e){feedback(false,'เปิดกล้องไม่สำเร็จ',getFriendlyErrorMessage(e));await stopScanner();reader.style.display='none'}
     }
     body.querySelector('#advisor-checkin-face').onclick=async()=>{
       if(!active)return

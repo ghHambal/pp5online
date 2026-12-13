@@ -7,6 +7,7 @@ import { openFutsalCertificatePrint, buildFutsalCertificateFragment } from './az
 import { openHtmlPrintOverlay } from './print-overlay.js'
 import { getWorkloadState, watchWorkload } from './workload-scheduler.js'
 import { openStudentFaceScan } from './student-face-scan.js'
+import { assertScanMethodEnabled } from './scan-methods.js'
 
 let azfutsalLiveAllowed = false
 let azfutsalWorkloadWatcher = null
@@ -1828,6 +1829,7 @@ function openCheckinScanner(level, code) {
 
   ;(async () => {
     try {
+      await assertScanMethodEnabled('futsal_match_attendance', 'qr')
       const Html5Qrcode = await _azLoadHtml5Qrcode()
       html5Qrcode = new Html5Qrcode('az-ci-reader')
       await html5Qrcode.start(
@@ -1842,7 +1844,6 @@ function openCheckinScanner(level, code) {
       )
     } catch (err) {
       azToast('ไม่สามารถเปิดกล้องได้: ' + (getFriendlyErrorMessage(err)))
-      overlay.remove()
     }
   })()
 }
@@ -2075,6 +2076,7 @@ function openEventCheckinScanner(day) {
 
   ;(async () => {
     try {
+      await assertScanMethodEnabled('futsal_event_attendance', 'qr')
       const Html5Qrcode = await _azLoadHtml5Qrcode()
       html5Qrcode = new Html5Qrcode('az-evci-reader')
       await html5Qrcode.start(
@@ -2089,7 +2091,6 @@ function openEventCheckinScanner(day) {
       )
     } catch (err) {
       azToast('ไม่สามารถเปิดกล้องได้: ' + (getFriendlyErrorMessage(err)))
-      overlay.remove()
     }
   })()
 }
