@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1260'
+import { APP_VERSION } from './version.js?v=10.22.1261'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1261': [
+    'เพิ่มปุ่มยกเลิกการสแกนในภาพนักเรียนและรายการย้อนหลังบนจอแสดงผล พร้อมรอซิงก์ที่กำลังทำงานให้เสร็จก่อนลบรายการ',
+  ],
   '10.22.1260': [
     'แก้การสะสมผลจับคู่ใบหน้าต่อเนื่อง 2 เฟรม เพื่อให้แสดงรายชื่อและปุ่มยืนยันบันทึกได้ทั้งดุฮ์รีและอัซรี',
   ],

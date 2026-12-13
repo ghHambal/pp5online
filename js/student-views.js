@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1260'
+import { APP_VERSION } from './version.js?v=10.22.1261'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -5521,6 +5521,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
                 <p class="truncate text-[11px] text-slate-500">${previousCode} · ${previousRoom}</p>
               </div>
               <span class="flex-shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${statusStyle}">${statusLabel}</span>
+              <button type="button" data-result-undo-history data-sid="${item.student_id}" data-name="${escapeHtml(item.full_name || previousStudent?.full_name || 'นักเรียน')}" class="flex-shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50" aria-label="ยกเลิกการสแกน ${previousName}">ยกเลิก</button>
             </div>`
           }).join('')
         : '<div class="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-400">ยังไม่มีรายการสแกนก่อนหน้าในวันนี้</div>'
@@ -5542,6 +5543,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
               <h2 class="mt-4 text-3xl sm:text-4xl lg:text-5xl leading-tight font-extrabold text-slate-900">${studentName}</h2>
               <p class="mt-2 text-xl sm:text-2xl font-bold text-slate-600">รหัส ${studentCode} · ห้อง ${studentRoom}</p>
               <p class="mt-3 text-lg sm:text-xl font-bold ${messageStyle}">${escapeHtml(message)}</p>
+              ${isSuccess ? `<button type="button" data-result-undo-current data-sid="${student.id}" data-name="${studentName}" class="mt-4 min-h-12 w-full max-w-sm rounded-xl border-2 border-rose-300 bg-rose-50 px-5 py-3 text-base font-extrabold text-rose-700 shadow-sm hover:bg-rose-100 active:scale-[.99]">✕ ยกเลิกการสแกนรายการนี้</button>` : ''}
               <p class="mt-3 text-sm text-gray-400">ผลการสแกนจะแสดงค้างไว้จนกว่าจะสแกนรายการถัดไปหรือหมดเวลาสแกน</p>
             </section>
             <section id="scanner-result-popup-history" class="${scannerResultColumns === 'two' ? 'flex' : 'hidden'} min-h-0 flex-col rounded-2xl bg-slate-50 p-3 sm:p-4 text-left">
@@ -5577,6 +5579,25 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       resultPopup.querySelector('#scanner-result-popup-close')?.addEventListener('click', () => {
         resultPopup.classList.add('hidden')
         resultPopup.classList.remove('flex')
+      })
+      resultPopup.querySelector('[data-result-undo-current]')?.addEventListener('click', async event => {
+        const button = event.currentTarget
+        button.disabled = true
+        button.textContent = 'กำลังยกเลิก…'
+        const cancelled = await undoScan(Number(button.dataset.sid), button.dataset.name || 'นักเรียน')
+        if (!cancelled) { button.disabled = false; button.textContent = '✕ ยกเลิกการสแกนรายการนี้'; return }
+        resultPopup.classList.add('hidden')
+        resultPopup.classList.remove('flex')
+      })
+      resultPopup.querySelectorAll('[data-result-undo-history]').forEach(button => {
+        button.addEventListener('click', async event => {
+          const cancelButton = event.currentTarget
+          cancelButton.disabled = true
+          cancelButton.textContent = 'กำลังยกเลิก…'
+          const cancelled = await undoScan(Number(cancelButton.dataset.sid), cancelButton.dataset.name || 'นักเรียน')
+          if (!cancelled) { cancelButton.disabled = false; cancelButton.textContent = 'ยกเลิก'; return }
+          showScanFeedback(student, code, message, isSuccess, status)
+        })
       })
     } else if (!student && resultPopup) {
       resultPopup.classList.add('hidden')
@@ -5659,6 +5680,16 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   async function undoScan(studentId, fullName) {
     const today = _localDateValue(new Date())
 
+    // Let an in-flight upload finish first so it cannot recreate the row after deletion.
+    const syncWaitStartedAt = Date.now()
+    while (isSyncing && Date.now() - syncWaitStartedAt < 30000) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    if (isSyncing) {
+      showToast('รายการยังซิงก์อยู่ รอสักครู่แล้วกดยกเลิกอีกครั้ง', 'warning')
+      return false
+    }
+
     // 1. Remove from local queue
     let queue = JSON.parse(localStorage.getItem('prayer_scan_queue') || '[]')
     queue = queue.filter(r => !(r.student_id === studentId && r.check_date === today))
@@ -5698,6 +5729,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       console.warn('Failed to delete from server (offline?):', err)
       showToast(`ยกเลิกในเครื่องสำเร็จ (จะปรับปรุงบนเซิร์ฟเวอร์เมื่อออนไลน์)`, 'warning')
     }
+    return true
   }
 
   function triggerScreenFlash() {
