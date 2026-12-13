@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1265'
+import { APP_VERSION } from './version.js?v=10.22.1266'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -4345,7 +4345,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1265')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1266')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -4479,6 +4479,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     : (locationChoices[0]?.id || 'musolla_male')
   let recordStatus = localStorage.getItem('prayer_scan_record_status') || 'pray'
   let isSyncing = false
+  let lastPrayerSyncError = null
   let scannerSystemsStarted = false
   let scanWindowExpired = false
   let prayerFaceStream = null, prayerFaceTimer = null, prayerFaceModel = null, prayerFaceBusy = false
@@ -5902,9 +5903,13 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       title.textContent = 'กำลังซิงก์ประวัติเวลากิจกรรม...'
       desc.textContent = `กำลังส่งข้อมูล ${queue.length} คนขึ้นเซิร์ฟเวอร์`
     } else if (queue.length > 0) {
-      indicator.className = 'w-2.5 h-2.5 rounded-full bg-amber-500'
-      title.textContent = `ค้างส่ง ${queue.length} รายการ (ออฟไลน์)`
-      desc.textContent = 'ข้อมูลจัดเก็บในระบบออฟไลน์ชั่วคราว รอการเชื่อมต่ออินเทอร์เน็ต'
+      indicator.className = `w-2.5 h-2.5 rounded-full ${lastPrayerSyncError ? 'bg-rose-500' : 'bg-amber-500'}`
+      title.textContent = lastPrayerSyncError
+        ? `ส่งไม่สำเร็จ ${queue.length} รายการ`
+        : !navigator.onLine ? `ค้างส่ง ${queue.length} รายการ (ไม่มีอินเทอร์เน็ต)` : `ค้างส่ง ${queue.length} รายการ`
+      desc.textContent = lastPrayerSyncError || (!navigator.onLine
+        ? 'ข้อมูลยังเก็บในเครื่องและจะลองส่งอีกครั้งเมื่อเชื่อมต่อได้'
+        : 'เชื่อมต่อเครือข่ายแล้ว · กำลังรอส่งข้อมูลไปยังเซิร์ฟเวอร์')
     } else {
       indicator.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500'
       title.textContent = 'ซิงก์ข้อมูลทั้งหมดเรียบร้อยแล้ว'
@@ -5973,12 +5978,18 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     try {
       const result = await saveScannedPrayerRecords(queue)
       localStorage.setItem('prayer_scan_queue', JSON.stringify([]))
+      lastPrayerSyncError = null
       if (result?.skippedCount) {
         showToast(`ซิงก์สำเร็จ (ข้าม ${result.skippedCount} รายการที่ครูบันทึกไว้แล้ว)`, 'warning')
       } else {
         showToast('ซิงก์บันทึกสแกนละหมาดสำเร็จ', 'success')
       }
     } catch (err) {
+      lastPrayerSyncError = err?.code === '23514'
+        ? 'เซิร์ฟเวอร์ปฏิเสธรูปแบบข้อมูลบางรายการ · ข้อมูลยังเก็บในเครื่อง'
+        : navigator.onLine
+          ? 'เชื่อมต่ออินเทอร์เน็ตได้ แต่เซิร์ฟเวอร์ยังไม่รับข้อมูล'
+          : 'ข้อมูลยังเก็บในเครื่องและจะลองส่งอีกครั้งเมื่อมีอินเทอร์เน็ต'
       console.warn('Sync failed, offline backup kept:', err)
     } finally {
       isSyncing = false

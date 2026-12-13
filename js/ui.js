@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1265'
+import { APP_VERSION } from './version.js?v=10.22.1266'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1266': [
+    'แก้รายการสแกนใบหน้าที่ค้างส่ง โดยให้ฐานข้อมูลรับวิธีบันทึก face และแสดงข้อผิดพลาดการส่งให้ตรงสาเหตุ',
+  ],
   '10.22.1265': [
     'แสดงการ์ดผลสแกนใบหน้าสีเขียวพร้อมรูปนักเรียนและปุ่มยกเลิก โดยการ์ดเลื่อนขึ้นและหายหลัง 3 วินาที',
   ],
