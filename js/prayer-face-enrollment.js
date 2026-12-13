@@ -216,6 +216,12 @@ export async function renderPrayerFaceEnrollment(root) {
     const start = target.querySelector('#prayer-face-verify-start')
     const stop = target.querySelector('#prayer-face-verify-stop')
     const status = target.querySelector('#prayer-face-verify-status')
+    const formatMatchDiagnostics = result => {
+      const similarity = result.similarity != null && Number.isFinite(Number(result.similarity)) ? `คะแนน ${Math.round(Number(result.similarity) * 100)}%` : null
+      const runnerUp = result.second_similarity != null && Number.isFinite(Number(result.second_similarity)) ? `อันดับถัดไป ${Math.round(Number(result.second_similarity) * 100)}%` : null
+      const distance = result.distance != null && Number.isFinite(Number(result.distance)) ? `ระยะห่าง ${Number(result.distance).toFixed(2)} (ยิ่งต่ำยิ่งใกล้)` : null
+      return [similarity, runnerUp, distance].filter(Boolean).join(' · ')
+    }
     const stopTest = () => {
       releaseCamera()
       target.querySelector('#prayer-face-verify-camera-box')?.classList.add('hidden')
@@ -259,8 +265,8 @@ export async function renderPrayerFaceEnrollment(root) {
             if (result.matched) {
               verificationMatchCount += 1
               status.textContent = verificationMatchCount >= 2
-                ? `ทดสอบผ่าน · จับคู่กับ ${selectedStudent.student_code} ${selectedStudent.full_name} ได้ต่อเนื่อง (${Math.round(Number(result.similarity) * 100)}%)`
-                : 'พบแม่แบบตรงกัน · กำลังยืนยันซ้ำอีกครั้ง…'
+                ? `ทดสอบผ่าน · จับคู่กับ ${selectedStudent.student_code} ${selectedStudent.full_name} ได้ต่อเนื่อง · ${formatMatchDiagnostics(result)}`
+                : `พบแม่แบบตรงกัน · กำลังยืนยันซ้ำอีกครั้ง… ${formatMatchDiagnostics(result)}`
               if (verificationMatchCount >= 2) {
                 clearInterval(verificationTimer)
                 verificationTimer = null
@@ -282,8 +288,8 @@ export async function renderPrayerFaceEnrollment(root) {
                 template_outdated: 'แม่แบบนี้สร้างด้วยสูตรเดิมและต้องลงทะเบียนใหม่',
                 no_active_template: 'ไม่พบแม่แบบที่ใช้งานอยู่',
               }[result.reason] || 'ยังยืนยันแม่แบบนี้ไม่ได้'
-              const percent = Number.isFinite(Number(result.similarity)) ? ` · คะแนน ${Math.round(Number(result.similarity) * 100)}%` : ''
-              status.textContent = `${reason}${percent} · ลองจัดหน้าและแสงใหม่ หรือถ่ายตัวอย่างลงทะเบียนอีกครั้ง`
+              const diagnostics = formatMatchDiagnostics(result)
+              status.textContent = `${reason}${diagnostics ? ` · ${diagnostics}` : ''} · ลองจัดหน้าและแสงใหม่ หรือถ่ายตัวอย่างลงทะเบียนอีกครั้ง`
             }
           } catch (error) {
             verificationMatchCount = 0
