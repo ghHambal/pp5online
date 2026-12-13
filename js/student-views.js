@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1261'
+import { APP_VERSION } from './version.js?v=10.22.1262'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -4482,8 +4482,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   let scannerSystemsStarted = false
   let scanWindowExpired = false
   let prayerFaceStream = null, prayerFaceTimer = null, prayerFaceModel = null, prayerFaceBusy = false
+  let prayerFaceStartRequestId = 0
   let prayerFaceHasDetection = false, prayerFaceMatchRejected = false
-  const prayerFaceCandidates = new Map(), prayerFaceSelected = new Set()
+  let prayerFaceFullscreenPlaceholder = null, prayerFaceFullscreenOriginalStyle = null, prayerFaceOriginalBodyOverflow = '', prayerFaceOriginalResultPopupZIndex = ''
+  const prayerFaceCandidates = new Map(), prayerFaceProcessedIds = new Set(), prayerFaceCancelledIds = new Set(), prayerFaceCancelledMisses = new Map(), prayerFaceSuccesses = new Map()
   let scannerResultColumns = localStorage.getItem('prayer_scan_result_columns') === 'one' ? 'one' : 'two'
   const scannerAmanahPosterUrl = `${import.meta.env.BASE_URL || '/'}prayer-scanner-amanah.png`
 
@@ -4684,6 +4686,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         <video id="prayer-face-video" autoplay playsinline muted class="absolute inset-0 hidden h-full w-full object-cover"></video>
         <div id="prayer-face-overlays" class="pointer-events-none absolute inset-0 z-10 overflow-hidden"></div>
         <div id="prayer-face-match-result" class="absolute inset-x-3 bottom-3 z-20 hidden max-h-[45%] overflow-auto rounded-xl bg-white/95 p-3 shadow-lg"></div>
+        <div id="prayer-face-fullscreen-toolbar" class="pointer-events-none absolute inset-x-4 top-4 z-30 hidden flex items-start justify-between gap-3">
+          <div id="prayer-face-fullscreen-status" class="rounded-xl bg-slate-950/75 px-4 py-3 text-sm font-bold text-white shadow-lg">กำลังเตรียมกล้อง…</div>
+          <button type="button" id="prayer-face-fullscreen-exit" class="pointer-events-auto flex h-12 shrink-0 items-center gap-2 rounded-xl border border-white/30 bg-slate-950/80 px-4 text-sm font-extrabold text-white shadow-lg">× ปิดกล้อง</button>
+        </div>
         
         <!-- Custom Square Viewfinder Overlay -->
         <div id="prayer-qr-overlay" class="absolute inset-0 pointer-events-none z-10 flex items-center justify-center overflow-hidden">
@@ -4804,6 +4810,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     })
     document.getElementById('prayer-face-start')?.addEventListener('click', startPrayerFaceMode)
     document.getElementById('prayer-face-stop')?.addEventListener('click', () => stopPrayerFaceMode())
+    document.getElementById('prayer-face-fullscreen-exit')?.addEventListener('click', () => stopPrayerFaceMode())
 
     // Option: Device mode
     document.getElementById('opt-device-single').addEventListener('click', () => {
@@ -5055,63 +5062,135 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     }
   }
 
+  function enterPrayerFaceFullscreen() {
+    const scannerView = document.getElementById('scanner-view-camera')
+    if (!scannerView) return
+    if (!prayerFaceFullscreenPlaceholder) {
+      prayerFaceFullscreenPlaceholder = document.createComment('prayer-face-fullscreen-placeholder')
+      scannerView.parentNode?.insertBefore(prayerFaceFullscreenPlaceholder, scannerView)
+      prayerFaceFullscreenOriginalStyle = scannerView.getAttribute('style')
+      prayerFaceOriginalBodyOverflow = document.body.style.overflow
+      prayerFaceOriginalResultPopupZIndex = document.getElementById('scanner-result-popup')?.style.zIndex || ''
+      document.body.appendChild(scannerView)
+    }
+    Object.assign(scannerView.style, {
+      position: 'fixed', inset: '0', zIndex: '100', width: '100vw', height: '100dvh',
+      maxWidth: 'none', aspectRatio: 'auto', margin: '0', borderRadius: '0', border: '0', padding: '0',
+    })
+    document.body.style.overflow = 'hidden'
+    const qrResultPopup = document.getElementById('scanner-result-popup')
+    if (qrResultPopup) qrResultPopup.style.zIndex = '120'
+    document.getElementById('prayer-face-fullscreen-toolbar')?.classList.remove('hidden')
+    const result = document.getElementById('prayer-face-match-result')
+    result?.classList.remove('inset-x-3', 'bottom-3', 'max-h-[45%]')
+    if (result) Object.assign(result.style, {
+      top: '4.5rem', right: '1rem', bottom: 'auto', left: 'auto',
+      width: 'min(24rem, calc(100vw - 2rem))', maxHeight: 'calc(100dvh - 5.5rem)',
+    })
+    document.getElementById('prayer-face-video')?.classList.replace('object-cover', 'object-contain')
+  }
+
+  function exitPrayerFaceFullscreen() {
+    const scannerView = document.getElementById('scanner-view-camera')
+    if (prayerFaceFullscreenPlaceholder && scannerView) prayerFaceFullscreenPlaceholder.replaceWith(scannerView)
+    prayerFaceFullscreenPlaceholder = null
+    if (scannerView) {
+      if (prayerFaceFullscreenOriginalStyle == null) scannerView.removeAttribute('style')
+      else scannerView.setAttribute('style', prayerFaceFullscreenOriginalStyle)
+    }
+    prayerFaceFullscreenOriginalStyle = null
+    document.body.style.overflow = prayerFaceOriginalBodyOverflow
+    prayerFaceOriginalBodyOverflow = ''
+    const qrResultPopup = document.getElementById('scanner-result-popup')
+    if (qrResultPopup) qrResultPopup.style.zIndex = prayerFaceOriginalResultPopupZIndex
+    prayerFaceOriginalResultPopupZIndex = ''
+    document.getElementById('prayer-face-fullscreen-toolbar')?.classList.add('hidden')
+    const result = document.getElementById('prayer-face-match-result')
+    result?.classList.add('inset-x-3', 'bottom-3', 'max-h-[45%]')
+    if (result) result.removeAttribute('style')
+    document.getElementById('prayer-face-video')?.classList.replace('object-contain', 'object-cover')
+  }
+
+  function prayerFaceFullscreenStatus(message) {
+    const status = document.getElementById('prayer-face-fullscreen-status')
+    if (status) status.textContent = message
+  }
+
+  function updateCancelledFacePresence(seenIds) {
+    for (const id of prayerFaceCancelledIds) {
+      if (seenIds.has(id)) { prayerFaceCancelledMisses.delete(id); continue }
+      const missedFrames = (prayerFaceCancelledMisses.get(id) || 0) + 1
+      if (missedFrames >= 2) {
+        prayerFaceCancelledIds.delete(id)
+        prayerFaceCancelledMisses.delete(id)
+        prayerFaceProcessedIds.delete(id)
+      } else prayerFaceCancelledMisses.set(id, missedFrames)
+    }
+  }
+
   function showPrayerFaceMatches() {
     const result = document.getElementById('prayer-face-match-result')
     if (!result) return
-    result.classList.remove('hidden')
-    const candidates = [...prayerFaceCandidates.values()].filter(item => item.count >= 2 && Date.now() - item.seenAt < 8000)
-    if (!candidates.length) {
-      const message = prayerFaceHasDetection && prayerFaceMatchRejected
-        ? 'กล้องตรวจพบใบหน้าแล้ว แต่ยังจับคู่แม่แบบไม่ได้ · ตรวจสอบว่าเลือกนักเรียนและลงทะเบียนใบหน้าคนเดียวกัน หรือใช้ QR Code'
-        : 'หันหน้าเข้ากล้องให้เห็นชัด ระบบจะระบุรหัสเมื่อพบใบหน้าที่ตรง'
-      result.innerHTML = `<p class="text-center text-xs font-semibold text-slate-700">${message}</p>`
+    const status = document.getElementById('prayer-face-fullscreen-status')
+    const successes = [...prayerFaceSuccesses.values()].sort((left, right) => right.recordedAt - left.recordedAt)
+    if (!successes.length) {
+      result.classList.add('hidden')
+      if (status) status.textContent = prayerFaceCancelledIds.size
+        ? 'รายการยกเลิกแล้ว · ให้นักเรียนออกจากภาพก่อนสแกนต่อ'
+        : prayerFaceHasDetection && prayerFaceMatchRejected
+        ? 'พบใบหน้า แต่ยังไม่พบแม่แบบที่ตรง · ตรวจสอบว่าลงทะเบียนคนนี้แล้ว'
+        : prayerFaceHasDetection ? 'กำลังยืนยันผลจับคู่ใบหน้า…' : 'กำลังค้นหาใบหน้าที่ลงทะเบียน…'
       return
     }
-    result.innerHTML = `<p class="mb-1 text-xs font-bold text-slate-800">พบ ${candidates.length} คน · ตรวจสอบรายชื่อก่อนบันทึก</p><div class="max-h-32 space-y-1 overflow-auto">${candidates.map(item => `<label class="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-xs"><input type="checkbox" data-prayer-face-student="${_htmlEsc(item.student.id)}" ${prayerFaceSelected.has(Number(item.student.id)) ? 'checked' : ''}><span class="min-w-0 flex-1 truncate"><b>${_htmlEsc(item.student.student_code)}</b> · ${_htmlEsc(item.student.full_name)}</span><span class="shrink-0 text-[10px] text-slate-500">${Math.round(item.similarity * 100)}%</span></label>`).join('')}</div><button type="button" data-prayer-face-confirm class="mt-2 min-h-10 w-full rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white">ยืนยันบันทึก ${candidates.filter(item => prayerFaceSelected.has(Number(item.student.id))).length} คน</button><p class="mt-1 text-center text-[10px] text-slate-600">กรุณาตรวจสอบว่ารหัสตรงกับนักเรียนที่อยู่หน้ากล้อง</p>`
-    result.querySelectorAll('[data-prayer-face-student]').forEach(input => input.addEventListener('change', event => {
-      const id = Number(event.currentTarget.dataset.prayerFaceStudent)
-      if (event.currentTarget.checked) prayerFaceSelected.add(id)
-      else prayerFaceSelected.delete(id)
+    result.classList.remove('hidden')
+    if (status) status.textContent = `บันทึกแล้ว ${successes.length} คน · กด × ข้างชื่อเพื่อยกเลิกรายการได้`
+    result.innerHTML = `<div class="mb-2 flex items-center justify-between"><p class="text-sm font-extrabold text-emerald-900">สแกนสำเร็จ · ${successes.length} คน</p><span class="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">บันทึกอัตโนมัติ</span></div><div class="max-h-[calc(100dvh-9rem)] space-y-2 overflow-y-auto">${successes.map(item => `<div class="flex items-center gap-3 rounded-xl border border-emerald-100 bg-white p-3"><div class="min-w-0 flex-1"><p class="truncate text-sm font-extrabold text-slate-900">${_htmlEsc(item.student.full_name)}</p><p class="mt-0.5 truncate text-xs text-slate-600">${_htmlEsc(item.student.student_code)} · ${_roomDisplay(item.student.main_room)}</p></div><button type="button" data-prayer-face-undo="${_htmlEsc(item.student.id)}" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-rose-200 bg-rose-50 text-2xl font-bold leading-none text-rose-700 hover:bg-rose-100 disabled:opacity-50" aria-label="ยกเลิกการสแกน ${_htmlEsc(item.student.full_name)}">×</button></div>`).join('')}</div>`
+    result.querySelectorAll('[data-prayer-face-undo]').forEach(button => button.addEventListener('click', async event => {
+      const cancelButton = event.currentTarget
+      const id = Number(cancelButton.dataset.prayerFaceUndo)
+      const item = prayerFaceSuccesses.get(id)
+      if (!item) return
+      cancelButton.disabled = true
+      cancelButton.textContent = '…'
+      const cancelled = await undoScan(id, item.student.full_name)
+      if (cancelled) {
+        prayerFaceSuccesses.delete(id)
+        prayerFaceCancelledIds.add(id)
+        prayerFaceCancelledMisses.delete(id)
+      }
       showPrayerFaceMatches()
     }))
-    const confirm = result.querySelector('[data-prayer-face-confirm]')
-    confirm.disabled = !candidates.some(item => prayerFaceSelected.has(Number(item.student.id)))
-    confirm.addEventListener('click', async event => {
-      const button = event.currentTarget
-      button.disabled = true
-      button.textContent = 'กำลังบันทึก…'
-      prayerFaceBusy = true
-      try {
-        for (const item of candidates.filter(candidate => prayerFaceSelected.has(Number(candidate.student.id)))) {
-          await processCheckIn(item.student.student_code, { inputMethod: 'face' })
-          prayerFaceSelected.delete(Number(item.student.id))
-          prayerFaceCandidates.delete(Number(item.student.id))
-        }
-      } finally {
-        prayerFaceBusy = false
-        showPrayerFaceMatches()
-      }
-    })
   }
 
   async function startPrayerFaceMode() {
     if (scanWindowExpired || inputMode !== 'camera') return
+    const requestId = ++prayerFaceStartRequestId
     const start = document.getElementById('prayer-face-start')
     const stop = document.getElementById('prayer-face-stop')
-    const report = message => { if (start) start.textContent = message }
+    const report = message => {
+      if (start) start.textContent = message
+      const status = document.getElementById('prayer-face-fullscreen-status')
+      if (status) status.textContent = message
+    }
     if (start) { start.disabled = true; report('กำลังเตรียมโมเดลใบหน้า…') }
     try {
       stopCamera()
-      prayerFaceModel = await getPrayerFaceModel({ onProgress: report })
-      await preparePrayerFaceLiveness(report)
+      enterPrayerFaceFullscreen()
+      document.getElementById('scanner-view-camera')?.classList.replace('aspect-square', 'aspect-[4/3]')
       const video = document.getElementById('prayer-face-video')
       video?.classList.remove('hidden')
       document.getElementById('camera-reader')?.classList.add('hidden')
       document.getElementById('prayer-qr-overlay')?.classList.add('hidden')
-      document.getElementById('scanner-view-camera')?.classList.replace('aspect-square', 'aspect-[4/3]')
-      prayerFaceStream = await startPrayerFaceCamera(video)
-      startScannerGun()
       window._activePrayerScannerState.faceStop = () => stopPrayerFaceMode({ restartQR: false })
+      const stream = await startPrayerFaceCamera(video)
+      if (requestId !== prayerFaceStartRequestId) { stopPrayerFaceCamera(video, stream); return }
+      prayerFaceStream = stream
+      prayerFaceFullscreenStatus('กล้องเปิดแล้ว · กำลังเตรียมโมเดลตรวจจับใบหน้า…')
+      prayerFaceModel = await getPrayerFaceModel({ onProgress: report })
+      if (requestId !== prayerFaceStartRequestId) return
+      await preparePrayerFaceLiveness(report)
+      if (requestId !== prayerFaceStartRequestId) return
+      startScannerGun()
       if (start) start.classList.add('hidden')
       stop?.classList.remove('hidden')
       prayerFaceTimer = setInterval(async () => {
@@ -5124,7 +5203,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             prayerFaceMatchRejected = false
             renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], video)
             prayerFaceCandidates.clear()
-            prayerFaceSelected.clear()
+            for (const id of prayerFaceProcessedIds) if (!prayerFaceCancelledIds.has(id)) prayerFaceProcessedIds.delete(id)
+            updateCancelledFacePresence(new Set())
             showPrayerFaceMatches()
             return
           }
@@ -5141,23 +5221,33 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             seenIds.add(id)
             const previous = prayerFaceCandidates.get(id)
             const count = previous ? previous.count + 1 : 1
-            if (count >= 2) {
-              prayerFaceCandidates.set(id, { student: row.student, similarity: row.similarity, count, seenAt: Date.now() })
-              if (count === 2) prayerFaceSelected.add(id)
-            } else prayerFaceCandidates.set(id, { student: row.student, similarity: row.similarity, count, seenAt: Date.now() })
+            prayerFaceCandidates.set(id, { student: row.student, similarity: row.similarity, count, seenAt: Date.now() })
+            if (count >= 2 && !prayerFaceProcessedIds.has(id) && !prayerFaceCancelledIds.has(id)) {
+              prayerFaceProcessedIds.add(id)
+              const recorded = await processCheckIn(row.student.student_code, { inputMethod: 'face' })
+              if (recorded) prayerFaceSuccesses.set(id, { student: row.student, similarity: row.similarity, recordedAt: Date.now() })
+              else prayerFaceFullscreenStatus('รายการนี้บันทึกไม่ได้หรือสแกนไปแล้ว · ตรวจสอบสถานะก่อนลองใหม่')
+            }
           }
           for (const [id, item] of prayerFaceCandidates) {
             if (!seenIds.has(id) || Date.now() - item.seenAt >= 8000) {
               prayerFaceCandidates.delete(id)
-              prayerFaceSelected.delete(id)
+              if (!prayerFaceCancelledIds.has(id)) prayerFaceProcessedIds.delete(id)
             }
           }
+          updateCancelledFacePresence(seenIds)
           showPrayerFaceMatches()
-        } catch { renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], video); showPrayerFaceMatches() }
+        } catch (error) {
+          renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], video)
+          prayerFaceFullscreenStatus(error.message || 'ตรวจจับใบหน้าไม่สำเร็จ')
+          showPrayerFaceMatches()
+        }
         finally { prayerFaceBusy = false }
       }, 1400)
+      prayerFaceFullscreenStatus('กล้องพร้อมแล้ว · หันหน้าเข้ากล้อง ระบบจะบันทึกอัตโนมัติเมื่อจับคู่ตรงกันต่อเนื่อง')
       showToast('เปิดกล้องสแกนใบหน้าแล้ว', 'success')
     } catch (error) {
+      if (requestId !== prayerFaceStartRequestId) return
       stopPrayerFaceMode({ restartQR: true })
       if (start) { start.classList.remove('hidden'); start.disabled = false; start.textContent = 'ลองเปิดกล้องสแกนใบหน้าอีกครั้ง' }
       showToast(error.message || 'เปิดกล้องสแกนใบหน้าไม่สำเร็จ', 'error')
@@ -5165,15 +5255,20 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   }
 
   function stopPrayerFaceMode({ restartQR = true } = {}) {
+    prayerFaceStartRequestId += 1
     if (prayerFaceTimer) clearInterval(prayerFaceTimer)
     prayerFaceTimer = null
     stopScannerGun()
+    exitPrayerFaceFullscreen()
     prayerFaceHasDetection = false
     prayerFaceMatchRejected = false
     stopPrayerFaceCamera(document.getElementById('prayer-face-video'), prayerFaceStream)
     prayerFaceStream = null
     prayerFaceCandidates.clear()
-    prayerFaceSelected.clear()
+    prayerFaceProcessedIds.clear()
+    prayerFaceCancelledIds.clear()
+    prayerFaceCancelledMisses.clear()
+    prayerFaceSuccesses.clear()
     renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], null)
     document.getElementById('camera-reader')?.classList.remove('hidden')
     document.getElementById('prayer-qr-overlay')?.classList.remove('hidden')
@@ -5242,6 +5337,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   function expirePrayerScanWindow() {
     if (isOperatorTeacher || scanWindowExpired) return
     scanWindowExpired = true
+    if (prayerFaceStream || prayerFaceFullscreenPlaceholder) stopPrayerFaceMode({ restartQR: false })
     stopCamera()
     stopScannerGun()
     const resultPopup = document.getElementById('scanner-result-popup')
@@ -5263,13 +5359,13 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   // ─── Main Check-in Handler ──────────────────────────────────────────────────
   async function processCheckIn(studentRawCode, options = {}) {
     console.log('[Scanner] Raw scanned text:', studentRawCode)
-    if (!studentRawCode) return
+    if (!studentRawCode) return false
     const inputMethod = ['manual', 'face'].includes(options.inputMethod) ? options.inputMethod : 'qr'
 
-    if (scanWindowExpired) return
+    if (scanWindowExpired) return false
     if (!isOperatorTeacher && !_isPrayerTimeWindow(systemConfig, hasExtendedScanWindow)) {
       expirePrayerScanWindow()
-      return
+      return false
     }
 
     let studentCode = String(studentRawCode).trim()
@@ -5295,7 +5391,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         console.warn('[Scanner] Invalid SQ payload parts count:', parts.length)
         playBeep('error')
         showScanFeedback(null, studentRawCode, 'รูปแบบ QR Code ไม่ถูกต้อง')
-        return
+        return false
       }
     }
 
@@ -5308,20 +5404,20 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       const expiryLimit = parseInt(systemConfig.studentQrExpirySeconds || '60', 10)
       playBeep('error', student?.gender)
       showScanFeedback(student, studentCode, `QR Code นี้หมดอายุแล้ว (เกิน ${expiryLimit} วินาที)`)
-      return
+      return false
     }
 
     if (!student) {
       playBeep('error')
       showScanFeedback(null, studentCode, 'ไม่พบข้อมูลนักเรียนรหัสนี้')
-      return
+      return false
     }
 
     const locationError = _malePrayerLocationError(student, activeLocation)
     if (locationError) {
       playBeep('error', student.gender)
       showScanFeedback(student, studentCode, locationError)
-      return
+      return false
     }
 
     const today = _localDateValue(new Date())
@@ -5331,7 +5427,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     if (!isOperatorTeacher && sameRoomFlag && _sameRoomGuardEnabledForGender(student.gender, systemConfig)) {
       playBeep('error', student.gender)
       showScanFeedback(student, studentCode, 'ระบบป้องกันการบันทึกนักเรียนห้องเดียวกับผู้สแกนกำลังเปิดอยู่')
-      return
+      return false
     }
 
     // Prevent Double Checks in same session/queue
@@ -5340,13 +5436,13 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     if (isAlreadyQueued) {
       playBeep('duplicate', student.gender)
       showScanFeedback(student, studentCode, 'เช็คชื่อซ้ำ! มีชื่อในคิวรอส่งขึ้นเซิร์ฟเวอร์แล้ว')
-      return
+      return false
     }
 
     if (window._syncedStudentIdsToday.has(student.id)) {
       playBeep('duplicate', student.gender)
       showScanFeedback(student, studentCode, 'เช็คชื่อซ้ำ! บันทึกข้อมูลวันนี้ไปแล้ว')
-      return
+      return false
     }
 
     if (inputMethod === 'manual') {
@@ -5355,7 +5451,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       if (limit === 0) {
         playBeep('error', student.gender)
         showScanFeedback(student, studentCode, 'ระบบปิดการบันทึกด้วยการกรอกรหัสอยู่')
-        return
+        return false
       }
       const queuedManualCount = queue.filter(r => {
         if (r.student_id !== student.id || r.input_method !== 'manual' || !r.check_date) return false
@@ -5366,19 +5462,19 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         if (usedCount + queuedManualCount >= limit) {
           playBeep('error', student.gender)
           showScanFeedback(student, studentCode, `ใช้สิทธิ์กรอกรหัสครบ ${limit} ครั้งในเดือนนี้แล้ว`)
-          return
+          return false
         }
       } catch (err) {
         console.warn('Manual prayer count check failed:', err)
         playBeep('error', student.gender)
         showScanFeedback(student, studentCode, 'ตรวจสอบจำนวนครั้งกรอกรหัสไม่สำเร็จ กรุณาเช็กว่าได้รัน patch_prayer_scanner_safety.sql แล้ว')
-        return
+        return false
       }
     }
 
     if (scanWindowExpired || (!isOperatorTeacher && !_isPrayerTimeWindow(systemConfig, hasExtendedScanWindow))) {
       expirePrayerScanWindow()
-      return
+      return false
     }
 
     const weekN = getWeekNumber(today, systemConfig)
@@ -5471,6 +5567,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
 
     // Trigger sync in background
     triggerBackgroundSync()
+    return true
   }
 
   // ─── Feedback Panel Layouts ────────────────────────────────────────────────

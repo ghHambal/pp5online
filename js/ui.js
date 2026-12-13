@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1261'
+import { APP_VERSION } from './version.js?v=10.22.1262'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1262': [
+    'เปิดกล้องสแกนใบหน้าเต็มจอและบันทึกอัตโนมัติเมื่อจับคู่ต่อเนื่อง พร้อมป๊อปอัพมุมขวาที่กดยกเลิกได้',
+  ],
   '10.22.1261': [
     'เพิ่มปุ่มยกเลิกการสแกนในภาพนักเรียนและรายการย้อนหลังบนจอแสดงผล พร้อมรอซิงก์ที่กำลังทำงานให้เสร็จก่อนลบรายการ',
   ],

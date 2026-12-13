@@ -294,17 +294,30 @@ export function renderPrayerFaceOverlays(container, detectedFaces, video) {
   const frameWidth = Number(video?.videoWidth)
   const frameHeight = Number(video?.videoHeight)
   if (!frameWidth || !frameHeight) return
+  const containerRect = container.getBoundingClientRect()
+  const videoRect = video.getBoundingClientRect()
+  if (!containerRect.width || !containerRect.height || !videoRect.width || !videoRect.height) return
+  const fit = getComputedStyle(video).objectFit
+  const scale = fit === 'cover'
+    ? Math.max(videoRect.width / frameWidth, videoRect.height / frameHeight)
+    : Math.min(videoRect.width / frameWidth, videoRect.height / frameHeight)
+  const renderedWidth = frameWidth * scale
+  const renderedHeight = frameHeight * scale
+  const offsetX = videoRect.left - containerRect.left + (videoRect.width - renderedWidth) / 2
+  const offsetY = videoRect.top - containerRect.top + (videoRect.height - renderedHeight) / 2
   for (const face of detectedFaces ?? []) {
     const [x, y, width, height] = Array.isArray(face.box) ? face.box.map(Number) : []
     if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) continue
-    const left = Math.max(0, Math.min(100, x / frameWidth * 100))
-    const top = Math.max(0, Math.min(96, y / frameHeight * 100))
+    const left = Math.max(0, Math.min(containerRect.width, offsetX + x * scale))
+    const top = Math.max(0, Math.min(containerRect.height, offsetY + y * scale))
+    const right = Math.max(left, Math.min(containerRect.width, offsetX + (x + width) * scale))
+    const bottom = Math.max(top, Math.min(containerRect.height, offsetY + (y + height) * scale))
     const box = document.createElement('div')
     box.className = 'absolute'
-    box.style.left = `${left}%`
-    box.style.top = `${top}%`
-    box.style.width = `${Math.max(2, Math.min(100 - left, width / frameWidth * 100))}%`
-    box.style.height = `${Math.max(2, Math.min(100 - top, height / frameHeight * 100))}%`
+    box.style.left = `${left}px`
+    box.style.top = `${top}px`
+    box.style.width = `${Math.max(2, right - left)}px`
+    box.style.height = `${Math.max(2, bottom - top)}px`
     const frame = document.createElement('div')
     frame.className = 'absolute inset-0 rounded-lg border-2 border-emerald-300 shadow-[0_0_0_1px_rgba(15,23,42,.55)]'
     box.append(frame)
