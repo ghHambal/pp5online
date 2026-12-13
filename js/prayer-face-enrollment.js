@@ -108,11 +108,11 @@ export async function renderPrayerFaceEnrollment(root) {
         list.innerHTML = students.length ? students.map(s=>`<button type="button" data-student="${s.id}" class="flex w-full items-center gap-3 rounded-xl border border-gray-100 p-3 text-left hover:border-emerald-300 hover:bg-emerald-50">
           ${s.image_url ? `<img src="${esc(s.image_url)}" alt="" class="h-12 w-10 rounded-lg object-cover">` : '<span class="grid h-12 w-10 place-items-center rounded-lg bg-gray-100">👤</span>'}
           <span class="min-w-0 flex-1"><b class="block truncate text-sm text-gray-800">${esc(s.full_name)}</b><span class="text-xs text-gray-500">${esc(s.student_code)} · ${esc(s.main_room || '—')}</span></span>
-          <span class="rounded-full px-2 py-1 text-[11px] font-bold ${s.has_template ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}">${s.has_template ? 'ลงทะเบียนแล้ว' : 'ยังไม่มีแม่แบบ'}</span>
+          <span class="rounded-full px-2 py-1 text-[11px] font-bold ${s.has_current_template ? 'bg-emerald-100 text-emerald-800' : s.has_template ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}">${s.has_current_template ? 'พร้อมใช้' : s.has_template ? 'ลงทะเบียนใหม่' : 'ยังไม่มีแม่แบบ'}</span>
         </button>`).join('') : '<p class="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">ไม่พบนักเรียนในห้องที่คุณได้รับสิทธิ์</p>'
         list.querySelectorAll('[data-student]').forEach(button => button.addEventListener('click', () => {
           selectedStudent = students.find(s => Number(s.id) === Number(button.dataset.student))
-          if (selectedStudent.has_template) showVerification()
+          if (selectedStudent.has_current_template) showVerification()
           else showCapture()
         }))
       } catch (error) { list.innerHTML = `<p class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">ค้นหาไม่สำเร็จ: ${esc(error.message)}</p>` }
@@ -126,7 +126,7 @@ export async function renderPrayerFaceEnrollment(root) {
     const target = root.querySelector('#prayer-face-capture')
     target.innerHTML = `<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
       <div class="flex items-start justify-between gap-3"><div><h3 class="font-extrabold text-gray-900">ลงทะเบียน · ${esc(selectedStudent.full_name)}</h3><p class="mt-1 text-xs text-gray-600">${esc(selectedStudent.student_code)} · ห้อง ${esc(selectedStudent.main_room || selectedStudent.religion_room || '—')}</p></div><button type="button" id="prayer-face-cancel" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold">ยกเลิก</button></div>
-      ${selectedStudent.has_template ? '<p class="mt-3 rounded-xl bg-amber-100 p-3 text-xs font-semibold text-amber-900">นักเรียนคนนี้มีแม่แบบแล้ว การบันทึกใหม่จะแทนที่แม่แบบเดิม</p>' : ''}
+      ${selectedStudent.has_template ? '<p class="mt-3 rounded-xl bg-amber-100 p-3 text-xs font-semibold text-amber-900">ระบบเปลี่ยนมาใช้ YuNet + SFace แล้ว แม่แบบเดิมใช้กับรุ่นใหม่นี้ไม่ได้ กรุณาลงทะเบียนใหม่ ระบบจะแทนที่แม่แบบเดิม</p>' : '<p class="mt-3 rounded-xl bg-slate-100 p-3 text-xs text-slate-700">ใช้ YuNet ตรวจจับและ SFace สร้างแม่แบบในเครื่อง ภาพจากกล้องไม่ถูกบันทึก</p>'}
       <div id="prayer-face-camera-box" class="relative mt-3 hidden aspect-[4/5] max-h-[68svh] overflow-hidden rounded-2xl bg-slate-950 sm:aspect-[4/3]">
         <video id="prayer-face-video" autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video>
         <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
@@ -137,7 +137,7 @@ export async function renderPrayerFaceEnrollment(root) {
           <span class="absolute bottom-3 rounded-full bg-slate-950/70 px-3 py-1.5 text-xs font-semibold text-white">จัดใบหน้าให้อยู่ในเส้นประ</span>
         </div>
       </div>
-      <p id="prayer-face-status" class="mt-3 text-sm text-gray-700">ถ่ายตัวอย่าง 3 มุม: หน้าตรง, หันซ้ายเล็กน้อย, หันขวาเล็กน้อย ระบบจะสร้างแม่แบบในเครื่องและไม่เก็บภาพ โดยตรวจ liveness ตอนสแกนเช็กชื่อ</p>
+      <p id="prayer-face-status" class="mt-3 text-sm text-gray-700">ถ่ายตัวอย่าง 3 มุม: หน้าตรง, หันซ้ายเล็กน้อย, หันขวาเล็กน้อย ระบบจะสร้างเวกเตอร์ SFace ในเครื่องและไม่เก็บภาพ โดยตรวจ liveness ตอนสแกนเช็กชื่อ · โหลดโมเดลครั้งแรกอาจใช้เวลาสักครู่</p>
       <div class="mt-3 flex flex-wrap gap-2"><button type="button" id="prayer-face-start" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white">เปิดกล้อง</button><button type="button" id="prayer-face-sample" class="hidden rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white">ถ่ายตัวอย่าง 1/3 · หน้าตรง</button></div>
       <label class="mt-4 flex items-start gap-2 rounded-xl border border-white bg-white p-3 text-xs leading-relaxed text-gray-700"><input type="checkbox" id="prayer-face-confirmed" class="mt-0.5"><span>ยืนยันว่าได้รับอนุญาตและได้แจ้งวัตถุประสงค์การใช้แม่แบบใบหน้าเพื่อสแกนการเข้าร่วมละหมาดแล้ว</span></label>
       <button type="button" id="prayer-face-save" class="mt-3 hidden w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-50" disabled>บันทึกแม่แบบใบหน้า</button>
@@ -189,7 +189,7 @@ export async function renderPrayerFaceEnrollment(root) {
           p_student_id: Number(selectedStudent.id), p_embedding: embedding,
           p_model_version: PRAYER_FACE_MODEL_VERSION, p_enrollment_confirmed: confirm.checked,
         })
-        selectedStudent = { ...selectedStudent, has_template: true }
+        selectedStudent = { ...selectedStudent, has_template: true, has_current_template: true }
         releaseCamera()
         toast('ลงทะเบียนใบหน้าแล้ว ใช้ได้ทั้งดุฮรีและอัศรี', 'success')
         showVerification()

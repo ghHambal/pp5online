@@ -1,41 +1,93 @@
-const MODEL_VERSION = 'human-3.3.6-faceres-raw-v2'
+const MODEL_VERSION = 'opencv-yunet-sface-int8-2021dec-v1'
 const MIN_FACE_CONFIDENCE = 0.6
-let humanPromise
+const MIN_LIVENESS_SCORE = 0.6
+const MIN_FACE_EDGE = 64
+let modelPromise
+
+function waitForOpenCv() {
+  if (window.cv?.FaceDetectorYN) return Promise.resolve(window.cv)
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now()
+    const check = () => {
+      if (window.cv?.FaceDetectorYN && window.cv?.readNetFromONNX && window.cv?.FS_createDataFile) {
+        resolve(window.cv)
+      } else if (Date.now() - startedAt > 120_000) {
+        reject(new Error('โหลด OpenCV สำหรับสแกนใบหน้าไม่สำเร็จ กรุณาลองใหม่'))
+      } else setTimeout(check, 50)
+    }
+    check()
+  })
+}
+
+async function loadOpenCv() {
+  if (!window.cv?.FaceDetectorYN) {
+    const script = document.createElement('script')
+    script.src = `${import.meta.env.BASE_URL || '/'}opencv-face/opencv.js`
+    script.async = true
+    const loaded = new Promise((resolve, reject) => {
+      script.onload = resolve
+      script.onerror = () => reject(new Error('โหลด OpenCV.js ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'))
+    })
+    document.head.append(script)
+    await loaded
+  }
+  return waitForOpenCv()
+}
+
+async function loadHumanLiveness() {
+  const { Human } = await import('@vladmandic/human')
+  const base = `${import.meta.env.BASE_URL || '/'}prayer-face-models/`
+  const human = new Human({
+    modelBasePath: base,
+    cacheModels: true,
+    face: {
+      enabled: true,
+      detector: { enabled: true, modelPath: 'blazeface.json', rotation: true, minConfidence: MIN_FACE_CONFIDENCE, maxDetected: 12 },
+      mesh: { enabled: false },
+      description: { enabled: false },
+      iris: { enabled: false },
+      emotion: { enabled: false },
+      gear: { enabled: false },
+      antispoof: { enabled: true, modelPath: 'antispoof.json' },
+      liveness: { enabled: true, modelPath: 'liveness.json' },
+    },
+    body: { enabled: false },
+    hand: { enabled: false },
+    object: { enabled: false },
+    segmentation: { enabled: false },
+    gesture: { enabled: false },
+  })
+  await human.load()
+  return human
+}
+
+async function loadModel() {
+  const [cv, human] = await Promise.all([loadOpenCv(), loadHumanLiveness()])
+  const base = `${import.meta.env.BASE_URL || '/'}opencv-face/`
+  const [yunetResponse, sfaceResponse] = await Promise.all([
+    fetch(`${base}yunet.onnx`, { cache: 'force-cache' }),
+    fetch(`${base}sface-int8.onnx`, { cache: 'force-cache' }),
+  ])
+  if (!yunetResponse.ok || !sfaceResponse.ok) throw new Error('ดาวน์โหลดโมเดล YuNet/SFace ไม่สำเร็จ กรุณาลองใหม่')
+  const [yunetBytes, sfaceBytes] = await Promise.all([yunetResponse.arrayBuffer(), sfaceResponse.arrayBuffer()])
+  for (const path of ['/prayer-yunet.onnx', '/prayer-sface-int8.onnx']) {
+    try { cv.FS_unlink(path) } catch {}
+  }
+  cv.FS_createDataFile('/', 'prayer-yunet.onnx', new Uint8Array(yunetBytes), true, false, false)
+  cv.FS_createDataFile('/', 'prayer-sface-int8.onnx', new Uint8Array(sfaceBytes), true, false, false)
+  const detector = new cv.FaceDetectorYN('/prayer-yunet.onnx', '', new cv.Size(320, 320), 0.8, 0.3, 5000)
+  const recognizer = cv.readNetFromONNX('/prayer-sface-int8.onnx')
+  return { cv, detector, recognizer, human }
+}
 
 export async function getPrayerFaceModel() {
-  if (!humanPromise) {
-    humanPromise = (async () => {
-      // Keep the large face-recognition runtime out of the prayer pages' initial chunk.
-      const { Human } = await import('@vladmandic/human')
-      const base = `${import.meta.env.BASE_URL || '/'}prayer-face-models/`
-      const human = new Human({
-        modelBasePath: base,
-        cacheModels: true,
-        face: {
-          enabled: true,
-          detector: { enabled: true, modelPath: 'blazeface.json', rotation: true, minConfidence: MIN_FACE_CONFIDENCE, maxDetected: 12 },
-          mesh: { enabled: true, modelPath: 'facemesh.json' },
-          description: { enabled: true, modelPath: 'faceres.json', minConfidence: MIN_FACE_CONFIDENCE },
-          iris: { enabled: false },
-          emotion: { enabled: false },
-          gear: { enabled: false },
-          antispoof: { enabled: true, modelPath: 'antispoof.json' },
-          liveness: { enabled: true, modelPath: 'liveness.json' },
-        },
-        body: { enabled: false },
-        hand: { enabled: false },
-        object: { enabled: false },
-        segmentation: { enabled: false },
-        gesture: { enabled: false },
-      })
-      await human.load()
-      return human
-    })().catch(error => {
-      humanPromise = null
+  if (!modelPromise) {
+    modelPromise = loadModel().catch(error => {
+      modelPromise = null
       throw error
     })
   }
-  return humanPromise
+  return modelPromise
 }
 
 export async function startPrayerFaceCamera(video) {
@@ -57,28 +109,153 @@ export function stopPrayerFaceCamera(video, stream) {
   }
 }
 
-export async function getPrayerFaceEmbedding(human, source, { requireLiveness = true } = {}) {
-  const result = await human.detect(source)
-  const detected = result.face ?? []
-  if (detected.length > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
-  const face = detected[0]
-  if (!face) throw new Error('กล้องยังจับใบหน้าไม่ได้ ลองจัดหน้าให้อยู่ในเส้นประและเพิ่มแสง')
-  const confidence = Number(face.score)
-  if (!(confidence >= MIN_FACE_CONFIDENCE)) throw new Error('จับใบหน้าได้แต่ภาพยังไม่ชัดพอ ลองหันหน้าตรงและถือกล้องให้นิ่ง')
-  if (!Array.isArray(face.embedding) || face.embedding.length < 64) throw new Error('อ่านรายละเอียดใบหน้าไม่สำเร็จ ลองถ่ายอีกครั้ง')
-  if (requireLiveness && (!(Number(face.real) >= MIN_FACE_CONFIDENCE) || !(Number(face.live) >= MIN_FACE_CONFIDENCE))) {
-    throw new Error('ระบบยังยืนยันใบหน้าจริงไม่ได้ กรุณามองกล้องและลองถ่ายอีกครั้ง')
+function similarityTransform(cv, landmarks) {
+  const target = [
+    [38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
+    [41.5493, 92.3655], [70.7299, 92.2041],
+  ]
+  const sourceX = landmarks.map(point => point[0])
+  const sourceY = landmarks.map(point => point[1])
+  const meanSourceX = sourceX.reduce((sum, value) => sum + value, 0) / 5
+  const meanSourceY = sourceY.reduce((sum, value) => sum + value, 0) / 5
+  const meanTargetX = target.reduce((sum, point) => sum + point[0], 0) / 5
+  const meanTargetY = target.reduce((sum, point) => sum + point[1], 0) / 5
+  let denominator = 0
+  let coefficientA = 0
+  let coefficientB = 0
+  for (let index = 0; index < 5; index += 1) {
+    const sx = sourceX[index] - meanSourceX
+    const sy = sourceY[index] - meanSourceY
+    const tx = target[index][0] - meanTargetX
+    const ty = target[index][1] - meanTargetY
+    denominator += sx * sx + sy * sy
+    coefficientA += sx * tx + sy * ty
+    coefficientB += sx * ty - sy * tx
   }
-  return { embedding: face.embedding.map(Number), box: face.box, confidence }
+  if (denominator <= 0) throw new Error('จัดตำแหน่งใบหน้าไม่สำเร็จ ลองถ่ายอีกครั้ง')
+  coefficientA /= denominator
+  coefficientB /= denominator
+  const translateX = meanTargetX - coefficientA * meanSourceX + coefficientB * meanSourceY
+  const translateY = meanTargetY - coefficientB * meanSourceX - coefficientA * meanSourceY
+  return cv.matFromArray(2, 3, cv.CV_32FC1, [
+    coefficientA, -coefficientB, translateX,
+    coefficientB, coefficientA, translateY,
+  ])
 }
 
-export async function getPrayerFaceEmbeddings(human, source) {
-  const result = await human.detect(source)
-  const faces = (result.face ?? []).filter(face =>
-    Array.isArray(face.embedding) && face.embedding.length >= 64 && Number(face.score) >= MIN_FACE_CONFIDENCE
-    && Number(face.real) >= MIN_FACE_CONFIDENCE && Number(face.live) >= MIN_FACE_CONFIDENCE
-  )
-  return faces.map(face => ({ embedding: face.embedding.map(Number), box: face.box, confidence: Number(face.score) }))
+function openCvImage(cv, source) {
+  const width = Number(source?.videoWidth || source?.naturalWidth || source?.width)
+  const height = Number(source?.videoHeight || source?.naturalHeight || source?.height)
+  if (!width || !height) throw new Error('กล้องยังไม่พร้อม กรุณารอสักครู่แล้วลองใหม่')
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.drawImage(source, 0, 0, width, height)
+  const rgba = cv.imread(canvas)
+  const bgr = new cv.Mat()
+  cv.cvtColor(rgba, bgr, cv.COLOR_RGBA2BGR)
+  rgba.delete()
+  return bgr
+}
+
+function l2Normalize(values) {
+  const length = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0))
+  if (!Number.isFinite(length) || length < 1e-8) throw new Error('สร้างแม่แบบ SFace ไม่สำเร็จ ลองถ่ายอีกครั้ง')
+  return values.map(value => value / length)
+}
+
+function extractSFaceEmbedding(model, image, detectorRow) {
+  const { cv, recognizer } = model
+  const row = Array.from(detectorRow)
+  const face = {
+    box: row.slice(0, 4),
+    confidence: Number(row[14]),
+    landmarks: Array.from({ length: 5 }, (_, index) => [Number(row[4 + index * 2]), Number(row[5 + index * 2])]),
+  }
+  const transform = similarityTransform(cv, face.landmarks)
+  const aligned = new cv.Mat()
+  let blob
+  let output
+  try {
+    cv.warpAffine(image, aligned, transform, new cv.Size(112, 112), cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(0, 0, 0, 0))
+    blob = cv.blobFromImage(aligned, 1, new cv.Size(112, 112), new cv.Scalar(0, 0, 0, 0), true, false, cv.CV_32F)
+    recognizer.setInput(blob)
+    output = recognizer.forward()
+    face.embedding = l2Normalize(Array.from(output.data32F, Number))
+    return face
+  } finally {
+    transform.delete()
+    aligned.delete()
+    blob?.delete()
+    output?.delete()
+  }
+}
+
+function intersectionOverUnion(left, right) {
+  const [lx, ly, lw, lh] = left.map(Number)
+  const [rx, ry, rw, rh] = right.map(Number)
+  const width = Math.max(0, Math.min(lx + lw, rx + rw) - Math.max(lx, rx))
+  const height = Math.max(0, Math.min(ly + lh, ry + rh) - Math.max(ly, ry))
+  const overlap = width * height
+  return overlap / Math.max(1, lw * lh + rw * rh - overlap)
+}
+
+async function getLiveFaces(model, source) {
+  const result = await model.human.detect(source)
+  return (result.face ?? []).map(face => ({
+    box: Array.isArray(face.box) ? face.box.map(Number) : [],
+    real: Number(face.real),
+    live: Number(face.live),
+  }))
+}
+
+function hasLiveMatch(face, liveFaces) {
+  const closest = liveFaces.reduce((best, candidate) =>
+    intersectionOverUnion(face.box, candidate.box) > intersectionOverUnion(face.box, best?.box ?? [0, 0, 0, 0])
+      ? candidate : best, null)
+  return closest
+    && intersectionOverUnion(face.box, closest.box) >= 0.35
+    && closest.real >= MIN_LIVENESS_SCORE
+    && closest.live >= MIN_LIVENESS_SCORE
+}
+
+async function detectSFaceEmbeddings(model, source, { requireLiveness = true } = {}) {
+  const image = openCvImage(model.cv, source)
+  const output = new model.cv.Mat()
+  try {
+    model.detector.setInputSize(new model.cv.Size(image.cols, image.rows))
+    model.detector.detect(image, output)
+    const faces = []
+    for (let index = 0; index < output.rows; index += 1) {
+      const row = output.row(index)
+      let face
+      try { face = extractSFaceEmbedding(model, image, row) } finally { row.delete() }
+      if (face.confidence < MIN_FACE_CONFIDENCE || face.box[2] < MIN_FACE_EDGE || face.box[3] < MIN_FACE_EDGE) continue
+      faces.push(face)
+    }
+    if (!requireLiveness || !faces.length) return faces
+    const liveFaces = await getLiveFaces(model, source)
+    return faces.filter(face => hasLiveMatch(face, liveFaces))
+  } finally {
+    output.delete()
+    image.delete()
+  }
+}
+
+export async function getPrayerFaceEmbedding(model, source, { requireLiveness = true } = {}) {
+  const result = await detectSFaceEmbeddings(model, source, { requireLiveness })
+  if (result.length > 1) throw new Error('ในภาพมีหลายใบหน้า กรุณาให้มีนักเรียนอยู่หน้ากล้องทีละคน')
+  const face = result[0]
+  if (!face) {
+    if (requireLiveness) throw new Error('ระบบยังยืนยันใบหน้าจริงไม่ได้ จัดหน้าให้อยู่ในกรอบและมองกล้องอีกครั้ง')
+    throw new Error('กล้องยังจับใบหน้าไม่ได้ ลองจัดหน้าให้อยู่ในเส้นประและเพิ่มแสง')
+  }
+  return face
+}
+
+export async function getPrayerFaceEmbeddings(model, source) {
+  return detectSFaceEmbeddings(model, source, { requireLiveness: true })
 }
 
 export function renderPrayerFaceOverlays(container, detectedFaces, video) {
@@ -106,9 +283,7 @@ export function renderPrayerFaceOverlays(container, detectedFaces, video) {
       label.className = 'absolute bottom-full left-0 mb-0.5 max-w-[min(15rem,75vw)] truncate rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-extrabold leading-tight text-white shadow'
       label.textContent = `${face.student.student_code} · ${face.student.full_name}`
       box.append(label)
-    } else {
-      frame.classList.replace('border-emerald-300', 'border-amber-300')
-    }
+    } else frame.classList.replace('border-emerald-300', 'border-amber-300')
     container.append(box)
   }
 }
@@ -116,14 +291,12 @@ export function renderPrayerFaceOverlays(container, detectedFaces, video) {
 export function averagePrayerFaceEmbeddings(embeddings) {
   if (!Array.isArray(embeddings) || embeddings.length < 2) throw new Error('ต้องเก็บตัวอย่างใบหน้าอย่างน้อย 2 มุม')
   const size = embeddings[0]?.length
-  if (!Number.isInteger(size) || size < 64 || embeddings.some(vector => !Array.isArray(vector) || vector.length !== size)) {
-    throw new Error('ขนาดแม่แบบใบหน้าไม่ถูกต้อง')
+  if (!Number.isInteger(size) || size !== 128 || embeddings.some(vector => !Array.isArray(vector) || vector.length !== size)) {
+    throw new Error('ขนาดแม่แบบ SFace ไม่ถูกต้อง')
   }
-  const average = Array.from({ length: size }, (_, index) =>
+  return l2Normalize(Array.from({ length: size }, (_, index) =>
     embeddings.reduce((sum, vector) => sum + Number(vector[index]), 0) / embeddings.length
-  )
-  // FaceRes descriptors are raw model outputs; preserve their scale for Human.match-compatible distances.
-  return average
+  ))
 }
 
 export { MODEL_VERSION as PRAYER_FACE_MODEL_VERSION }
