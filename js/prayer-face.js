@@ -1,8 +1,119 @@
 const MODEL_VERSION = 'opencv-yunet-sface-int8-2021dec-v1'
 const MIN_FACE_CONFIDENCE = 0.6
 const MIN_LIVENESS_SCORE = 0.6
+const PRAYER_FACE_MATCH_THRESHOLD = 0.363
+const PRAYER_FACE_MATCH_MARGIN = 0.08
+export const PRAYER_FACE_MATCH_MODE_KEY = 'prayer_face_match_mode'
 let modelPromise
 let livenessPromise
+
+export async function loadPrayerFaceMatchTemplates(supabase, onProgress) {
+  const pageSize = 500
+  const templates = []
+  for (let offset = 0; ; offset += pageSize) {
+    reportProgress(onProgress, `กำลังโหลดแม่แบบใบหน้าในเครื่อง ${templates.length} คน…`)
+    const { data, error } = await supabase.rpc('prayer_face_get_match_templates', {
+      p_offset: offset,
+      p_limit: pageSize,
+    })
+    if (error) throw error
+    const page = Array.isArray(data) ? data : []
+    templates.push(...page.map(row => ({
+      student: {
+        id: Number(row.student_id),
+        student_code: row.student_code,
+        full_name: row.full_name,
+        main_room: row.main_room,
+        image_url: row.image_url,
+      },
+      embedding: Float32Array.from(Array.isArray(row.embedding) ? row.embedding : []),
+    })).filter(row => Number.isFinite(row.student.id) && row.embedding.length === 128))
+    if (page.length < pageSize) break
+  }
+  if (!templates.length) throw new Error('ยังไม่มีแม่แบบใบหน้าที่พร้อมใช้งาน')
+  return templates
+}
+
+export function matchPrayerFaceEmbeddingsLocally(embeddings, templates) {
+  const usedIds = new Set()
+  return embeddings.map((embedding, faceIndex) => {
+    if (!Array.isArray(embedding) && !(embedding instanceof Float32Array)) {
+      return { face_index: faceIndex, matched: false, reason: 'invalid_embedding' }
+    }
+    let best = null
+    let second = null
+    for (const template of templates) {
+      const id = Number(template.student?.id)
+      const candidate = template.embedding
+      if (!Number.isFinite(id) || candidate?.length !== 128) continue
+      let similarity = 0
+      for (let i = 0; i < 128; i += 1) similarity += Number(embedding[i]) * Number(candidate[i])
+      if (!Number.isFinite(similarity)) continue
+      similarity = Math.max(-1, Math.min(1, similarity))
+      const match = { id, student: template.student, similarity }
+      if (!best || similarity > best.similarity) { second = best; best = match }
+      else if (!second || similarity > second.similarity) second = match
+    }
+    const margin = best && second ? best.similarity - second.similarity : Infinity
+    if (!best || best.similarity < PRAYER_FACE_MATCH_THRESHOLD || margin < PRAYER_FACE_MATCH_MARGIN || usedIds.has(best.id)) {
+      return {
+        face_index: faceIndex,
+        matched: false,
+        similarity: best?.similarity ?? null,
+        reason: !best ? 'no_templates' : best.similarity < PRAYER_FACE_MATCH_THRESHOLD ? 'low_similarity' : 'ambiguous',
+      }
+    }
+    usedIds.add(best.id)
+    return {
+      face_index: faceIndex,
+      matched: true,
+      student: best.student,
+      similarity: best.similarity,
+    }
+  })
+}
+
+export function matchRecentPrayerFaceTracks(detectedFaces, recentMatches) {
+  const usedIds = new Set()
+  return detectedFaces.map((face, faceIndex) => {
+    const box = face.box?.map(Number)
+    if (!box || box.length < 4 || !face.embedding) return { face_index: faceIndex, matched: false }
+    const [x, y, width, height] = box
+    const centerX = x + width / 2
+    const centerY = y + height / 2
+    let best = null
+    let second = null
+    for (const template of recentMatches) {
+      const id = Number(template.student?.id)
+      const previousBox = template.box?.map(Number)
+      const previousEmbedding = template.embedding
+      if (!Number.isFinite(id) || usedIds.has(id) || previousBox?.length < 4 || previousEmbedding?.length !== 128) continue
+      const [oldX, oldY, oldWidth, oldHeight] = previousBox
+      const overlapWidth = Math.max(0, Math.min(x + width, oldX + oldWidth) - Math.max(x, oldX))
+      const overlapHeight = Math.max(0, Math.min(y + height, oldY + oldHeight) - Math.max(y, oldY))
+      const intersection = overlapWidth * overlapHeight
+      const union = width * height + oldWidth * oldHeight - intersection
+      const iou = union > 0 ? intersection / union : 0
+      const oldCenterX = oldX + oldWidth / 2
+      const oldCenterY = oldY + oldHeight / 2
+      const size = Math.max(width, height, oldWidth, oldHeight)
+      const centerDistance = Math.hypot(centerX - oldCenterX, centerY - oldCenterY)
+      if (iou < 0.12 && centerDistance > size * 0.65) continue
+      let similarity = 0
+      for (let i = 0; i < 128; i += 1) similarity += Number(face.embedding[i]) * Number(previousEmbedding[i])
+      if (!Number.isFinite(similarity)) continue
+      similarity = Math.max(-1, Math.min(1, similarity))
+      const candidate = { id, student: template.student, similarity }
+      if (!best || similarity > best.similarity) { second = best; best = candidate }
+      else if (!second || similarity > second.similarity) second = candidate
+    }
+    if (!best || best.similarity < 0.68 || (second && best.similarity - second.similarity < PRAYER_FACE_MATCH_MARGIN)) {
+      return { face_index: faceIndex, matched: false, similarity: best?.similarity ?? null, reason: 'low_similarity' }
+    }
+    usedIds.add(best.id)
+    return { face_index: faceIndex, matched: true, student: best.student, similarity: best.similarity }
+  })
+}
 
 function withTimeout(promise, timeoutMs, message) {
   let timer

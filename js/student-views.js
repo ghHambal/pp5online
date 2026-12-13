@@ -33,14 +33,14 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1266'
+import { APP_VERSION } from './version.js?v=10.22.1267'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
 import { openMyCertificatesModal } from './student-certificates-modal.js'
 import { startPrayerCamera } from './prayer-camera.js?v=10.22.1127'
 import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1230'
-import { getPrayerFaceEmbeddings, getPrayerFaceModel, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 import { academicTermKey, collectAcademicTerms, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { renderRegradeMenuCta, startRegradeMenuCountdowns } from './regrade-menu-window.js'
 
@@ -4345,7 +4345,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1266')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1267')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -4485,8 +4485,12 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   let prayerFaceStream = null, prayerFaceTimer = null, prayerFaceModel = null, prayerFaceBusy = false
   let prayerFaceStartRequestId = 0
   let prayerFaceHasDetection = false, prayerFaceMatchRejected = false
+  let prayerFaceActiveMatchMode = 'server-cache'
+  let prayerFaceTemplates = []
   let prayerFaceFullscreenPlaceholder = null, prayerFaceFullscreenOriginalStyle = null, prayerFaceOriginalBodyOverflow = '', prayerFaceOriginalResultPopupZIndex = ''
   const prayerFaceCandidates = new Map(), prayerFaceProcessedIds = new Set(), prayerFaceCancelledIds = new Set(), prayerFaceCancelledMisses = new Map(), prayerFaceSuccesses = new Map(), prayerFaceSuccessTimers = new Map()
+  const prayerFaceRecentMatches = new Map()
+  const savedFaceMatchMode = localStorage.getItem(PRAYER_FACE_MATCH_MODE_KEY) === 'local' ? 'local' : 'server-cache'
   let scannerResultColumns = localStorage.getItem('prayer_scan_result_columns') === 'one' ? 'one' : 'two'
   const scannerAmanahPosterUrl = `${import.meta.env.BASE_URL || '/'}prayer-scanner-amanah.png`
 
@@ -4709,9 +4713,17 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         </div>
       </div>
 
-      <div id="prayer-face-camera-controls" class="mx-auto mb-4 flex w-full max-w-sm gap-2 ${inputMode === 'camera' ? '' : 'hidden'}">
+      <div id="prayer-face-camera-controls" class="mx-auto mb-4 w-full max-w-sm ${inputMode === 'camera' ? '' : 'hidden'}">
+        <label for="prayer-face-match-mode" class="mb-1.5 block text-[11px] font-bold text-gray-500">วิธีเทียบใบหน้า</label>
+        <select id="prayer-face-match-mode" class="mb-2 min-h-10 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700">
+          <option value="server-cache" ${savedFaceMatchMode === 'server-cache' ? 'selected' : ''}>เทียบผ่านฐานข้อมูล · จำผลที่จับคู่แล้วชั่วคราว</option>
+          <option value="local" ${savedFaceMatchMode === 'local' ? 'selected' : ''}>ทดลองเทียบในเครื่อง · โหลดแม่แบบตอนเริ่มสแกน</option>
+        </select>
+        <p class="mb-2 text-[10px] leading-relaxed text-gray-400">โหมดในเครื่องโหลดเฉพาะเวกเตอร์แม่แบบผ่านสิทธิ์ผู้สแกน เก็บไว้ระหว่างเปิดกล้อง และล้างเมื่อหยุดสแกน</p>
+        <div class="flex gap-2">
         <button type="button" id="prayer-face-start" class="min-h-11 flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-bold text-white">สแกนด้วยใบหน้า</button>
         <button type="button" id="prayer-face-stop" class="hidden min-h-11 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-bold text-gray-700">กลับไปสแกน QR</button>
+        </div>
       </div>
 
       <style>
@@ -4810,6 +4822,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       setInputMode('gun')
     })
     document.getElementById('prayer-face-start')?.addEventListener('click', startPrayerFaceMode)
+    document.getElementById('prayer-face-match-mode')?.addEventListener('change', event => {
+      const mode = event.currentTarget.value === 'local' ? 'local' : 'server-cache'
+      localStorage.setItem(PRAYER_FACE_MATCH_MODE_KEY, mode)
+    })
     document.getElementById('prayer-face-stop')?.addEventListener('click', () => stopPrayerFaceMode())
     document.getElementById('prayer-face-fullscreen-exit')?.addEventListener('click', () => stopPrayerFaceMode())
 
@@ -5225,6 +5241,24 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       if (requestId !== prayerFaceStartRequestId) return
       await preparePrayerFaceLiveness(report)
       if (requestId !== prayerFaceStartRequestId) return
+      prayerFaceActiveMatchMode = document.getElementById('prayer-face-match-mode')?.value === 'local' ? 'local' : 'server-cache'
+      prayerFaceRecentMatches.clear()
+      prayerFaceTemplates = []
+      if (prayerFaceActiveMatchMode === 'local') {
+        try {
+          prayerFaceTemplates = await loadPrayerFaceMatchTemplates(supabase, report)
+          if (requestId !== prayerFaceStartRequestId) { prayerFaceTemplates = []; return }
+          report(`โหลดแม่แบบใบหน้า ${prayerFaceTemplates.length} คนแล้ว · กำลังเปิดกล้องสแกน`)
+        } catch (error) {
+          if (requestId !== prayerFaceStartRequestId) return
+          console.warn('Local face templates unavailable; using server matching:', error)
+          prayerFaceActiveMatchMode = 'server-cache'
+          const modeSelect = document.getElementById('prayer-face-match-mode')
+          if (modeSelect) modeSelect.value = 'server-cache'
+          localStorage.setItem(PRAYER_FACE_MATCH_MODE_KEY, 'server-cache')
+          showToast('โหลดแม่แบบในเครื่องไม่สำเร็จ · กลับไปใช้การเทียบผ่านฐานข้อมูล', 'warning')
+        }
+      }
       startScannerGun()
       if (start) start.classList.add('hidden')
       stop?.classList.remove('hidden')
@@ -5238,15 +5272,45 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             prayerFaceMatchRejected = false
             renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], video)
             prayerFaceCandidates.clear()
+            prayerFaceRecentMatches.clear()
             for (const id of prayerFaceProcessedIds) if (!prayerFaceCancelledIds.has(id)) prayerFaceProcessedIds.delete(id)
             updateCancelledFacePresence(new Set())
             showPrayerFaceMatches()
             return
           }
-          const { data, error } = await supabase.rpc('prayer_face_match_candidates', { p_embeddings: detected.map(face => face.embedding), p_prayer_period: 'dhuhr' })
-          if (error) throw error
+          const embeddings = detected.map(face => face.embedding)
+          let data
+          if (prayerFaceActiveMatchMode === 'local') {
+            data = matchPrayerFaceEmbeddingsLocally(embeddings, prayerFaceTemplates)
+          } else {
+            const cached = matchRecentPrayerFaceTracks(detected, [...prayerFaceRecentMatches.values()])
+            const unresolved = cached.map((row, index) => row.matched ? -1 : index).filter(index => index >= 0)
+            const remoteRows = new Map()
+            if (unresolved.length) {
+              const { data: remoteData, error } = await supabase.rpc('prayer_face_match_candidates', {
+                p_embeddings: unresolved.map(index => embeddings[index]),
+                p_prayer_period: 'dhuhr',
+              })
+              if (error) throw error
+              for (const row of remoteData ?? []) {
+                const originalIndex = unresolved[Number(row.face_index)]
+                if (originalIndex !== undefined) remoteRows.set(originalIndex, { ...row, face_index: originalIndex })
+              }
+            }
+            const cachedIds = new Set(cached.filter(row => row.matched).map(row => Number(row.student?.id)))
+            const assignedIds = new Set()
+            data = cached.map((row, index) => {
+              let result = row.matched ? row : (remoteRows.get(index) ?? { face_index: index, matched: false })
+              const id = Number(result.student?.id)
+              if (result.matched && Number.isFinite(id)) {
+                if (assignedIds.has(id) || (!row.matched && cachedIds.has(id))) result = { face_index: index, matched: false, similarity: result.similarity, reason: 'ambiguous' }
+                else assignedIds.add(id)
+              }
+              return { ...result, face_index: index }
+            })
+          }
           prayerFaceHasDetection = true
-          prayerFaceMatchRejected = !(data ?? []).some(row => row.matched && row.student)
+          prayerFaceMatchRejected = !data.some(row => row.matched && row.student)
           const results = new Map((data ?? []).map(row => [Number(row.face_index), row]))
           const matches = new Map((data ?? []).filter(row => row.matched && row.student).map(row => [Number(row.face_index), row]))
           renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), detected.map((face, index) => ({ ...face, matchResult: results.get(index), student: matches.get(index)?.student })), video)
@@ -5258,6 +5322,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             const previous = prayerFaceCandidates.get(id)
             const count = previous ? previous.count + 1 : 1
             prayerFaceCandidates.set(id, { student: row.student, similarity: row.similarity, count, seenAt: Date.now() })
+            prayerFaceRecentMatches.set(id, { student: row.student, embedding: Float32Array.from(embeddings[row.face_index] ?? []), box: detected[row.face_index]?.box })
             if (count >= 2 && !prayerFaceProcessedIds.has(id) && !prayerFaceCancelledIds.has(id)) {
               prayerFaceProcessedIds.add(id)
               const recorded = await processCheckIn(row.student.student_code, { inputMethod: 'face' })
@@ -5271,6 +5336,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
               if (!prayerFaceCancelledIds.has(id)) prayerFaceProcessedIds.delete(id)
             }
           }
+          for (const id of prayerFaceRecentMatches.keys()) if (!seenIds.has(id)) prayerFaceRecentMatches.delete(id)
           updateCancelledFacePresence(seenIds)
           showPrayerFaceMatches()
         } catch (error) {
@@ -5301,6 +5367,9 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     stopPrayerFaceCamera(document.getElementById('prayer-face-video'), prayerFaceStream)
     prayerFaceStream = null
     prayerFaceCandidates.clear()
+    prayerFaceRecentMatches.clear()
+    prayerFaceTemplates = []
+    prayerFaceActiveMatchMode = 'server-cache'
     prayerFaceProcessedIds.clear()
     prayerFaceCancelledIds.clear()
     prayerFaceCancelledMisses.clear()

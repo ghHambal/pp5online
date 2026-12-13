@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { startPrayerCamera } from './prayer-camera.js?v=10.22.1230'
-import { getPrayerFaceEmbeddings, getPrayerFaceModel, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const bangkokDate = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date())
@@ -486,7 +486,7 @@ function renderScannerSection(access) {
         </div>
         <div id="asr-qr-overlay" class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center overflow-hidden"><div class="absolute inset-0 bg-black/35"></div><div class="relative flex h-56 w-56 items-center justify-center overflow-hidden rounded-3xl border-2 border-white/20 bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.4)]"><div class="absolute left-0 top-0 h-6 w-6 rounded-tl-md border-l-[3.5px] border-t-[3.5px] border-emerald-400"></div><div class="absolute right-0 top-0 h-6 w-6 rounded-tr-md border-r-[3.5px] border-t-[3.5px] border-emerald-400"></div><div class="absolute bottom-0 left-0 h-6 w-6 rounded-bl-md border-b-[3.5px] border-l-[3.5px] border-emerald-400"></div><div class="absolute bottom-0 right-0 h-6 w-6 rounded-br-md border-b-[3.5px] border-r-[3.5px] border-emerald-400"></div><div class="absolute top-0 h-[2.5px] w-full animate-laser-move bg-emerald-400 opacity-90 shadow-[0_0_8px_rgba(52,211,153,0.85)]"></div></div></div>
       </div>
-      <div class="space-y-2"><button id="asr-camera-start" class="w-full rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-bold text-white">เปิดกล้องสแกน QR</button><button id="asr-camera-stop" class="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600">ปิดกล้อง</button><button id="asr-face-start" class="w-full rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white">เปิดกล้องสแกนใบหน้า</button><button id="asr-face-stop" class="hidden w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">หยุดสแกนใบหน้า</button>
+      <div class="space-y-2"><button id="asr-camera-start" class="w-full rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-bold text-white">เปิดกล้องสแกน QR</button><button id="asr-camera-stop" class="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600">ปิดกล้อง</button><label for="asr-face-match-mode" class="block pt-1 text-[11px] font-bold text-gray-500">วิธีเทียบใบหน้า</label><select id="asr-face-match-mode" class="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700"><option value="server-cache">เทียบผ่านฐานข้อมูล · จำผลที่จับคู่แล้วชั่วคราว</option><option value="local">ทดลองเทียบในเครื่อง · โหลดแม่แบบตอนเริ่มสแกน</option></select><p class="text-[10px] leading-relaxed text-gray-400">โหมดในเครื่องโหลดเฉพาะเวกเตอร์แม่แบบผ่านสิทธิ์ผู้สแกน เก็บไว้ระหว่างเปิดกล้อง และล้างเมื่อหยุดสแกน</p><button id="asr-face-start" class="w-full rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white">เปิดกล้องสแกนใบหน้า</button><button id="asr-face-stop" class="hidden w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">หยุดสแกนใบหน้า</button>
         <p class="text-[11px] leading-relaxed text-gray-500">ภาพประมวลผลบนอุปกรณ์ · เปิดกล้องใบหน้าแล้วใช้เครื่องยิง QR ได้ต่อเนื่อง · ระบบจะบันทึกอัตโนมัติเมื่อจับคู่ใบหน้าต่อเนื่อง</p>
         <form id="asr-code-form"><label for="asr-student-code" class="text-xs font-semibold text-gray-500">หรือใช้เครื่องยิงรหัส/กรอกรหัส</label><input id="asr-student-code" autocomplete="off" inputmode="numeric" placeholder="รหัสนักเรียน" class="mt-1 w-full rounded-xl border border-gray-200 px-3 py-2.5 font-mono text-sm"><button class="mt-2 w-full rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-bold text-white">บันทึกผลสแกน</button></form>
       </div>
@@ -500,6 +500,8 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   root.innerHTML='<div class="py-16 text-center text-sm text-gray-400">กำลังโหลดระบบติดตามละหมาดอัซรี…</div>'
   let access, data=null, dashboard=null, selectedDate=bangkokDate(), dashboardMode='day', managerLoaded=false, dashboardRequestId=0
   let reportFilters={room:'',color:'',dorm:''}, camera=null, timer=null, faceStream=null, faceTimer=null, faceHuman=null, faceBusy=false, faceDetectedCount=0, faceStartRequestId=0
+  let faceActiveMatchMode='server-cache', faceTemplates=[]
+  const faceRecentMatches=new Map()
   let faceFullscreenPlaceholder=null, faceFullscreenStyle=null, faceOriginalBodyOverflow=''
   const faceCandidates=new Map(),faceProcessedIds=new Set(),faceCancelledIds=new Set(),faceCancelledMisses=new Map(),faceSuccesses=new Map(),faceSuccessTimers=new Map()
   const asrElement=id=>document.getElementById(id)
@@ -529,7 +531,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
     asrElement('asr-face-video')?.classList.replace('object-cover','object-contain')
   }
   const faceStatus=message=>{const status=asrElement('asr-face-status');if(status)status.textContent=message}
-  const stopFace=()=>{faceStartRequestId++;if(faceTimer)clearInterval(faceTimer);faceTimer=null;for(const timeout of faceSuccessTimers.values())clearTimeout(timeout);faceSuccessTimers.clear();stopPrayerFaceCamera(asrElement('asr-face-video'),faceStream);faceStream=null;faceDetectedCount=0;faceCandidates.clear();faceProcessedIds.clear();faceCancelledIds.clear();faceCancelledMisses.clear();faceSuccesses.clear();renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],null);exitFaceFullscreen();asrElement('asr-camera-reader')?.classList.remove('hidden');asrElement('asr-qr-overlay')?.classList.remove('hidden');asrElement('asr-scanner-view')?.classList.replace('aspect-[4/3]','aspect-square');asrElement('asr-face-video')?.classList.add('hidden');asrElement('asr-face-match-result')?.classList.add('hidden');asrElement('asr-face-stop')?.classList.add('hidden');focusScannerGun();const start=asrElement('asr-face-start');if(start){start.disabled=false;start.textContent='เปิดกล้องสแกนใบหน้า'}}
+  const stopFace=()=>{faceStartRequestId++;if(faceTimer)clearInterval(faceTimer);faceTimer=null;for(const timeout of faceSuccessTimers.values())clearTimeout(timeout);faceSuccessTimers.clear();stopPrayerFaceCamera(asrElement('asr-face-video'),faceStream);faceStream=null;faceDetectedCount=0;faceCandidates.clear();faceRecentMatches.clear();faceTemplates=[];faceActiveMatchMode='server-cache';faceProcessedIds.clear();faceCancelledIds.clear();faceCancelledMisses.clear();faceSuccesses.clear();renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],null);exitFaceFullscreen();asrElement('asr-camera-reader')?.classList.remove('hidden');asrElement('asr-qr-overlay')?.classList.remove('hidden');asrElement('asr-scanner-view')?.classList.replace('aspect-[4/3]','aspect-square');asrElement('asr-face-video')?.classList.add('hidden');asrElement('asr-face-match-result')?.classList.add('hidden');asrElement('asr-face-stop')?.classList.add('hidden');focusScannerGun();const start=asrElement('asr-face-start');if(start){start.disabled=false;start.textContent='เปิดกล้องสแกนใบหน้า'}}
   const cleanup=()=>{if(timer)clearInterval(timer);timer=null;stopFace();if(camera){camera.stop().catch(()=>{});camera.clear().catch(()=>{});camera=null}if(window._activePrayerScannerState?.asrMode)window._activePrayerScannerState=null}
   window._activeAsrPrayerCleanup=cleanup
   const load=async()=>{
@@ -580,6 +582,11 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
     ${scanner?`<section id="asr-scanner-panel" class="hidden">${scanner}</section>`:''}
     ${canManage?'<section id="asr-manager-panel" class="hidden"></section>':''}
   </div>`
+  const faceMatchModeSelect=root.querySelector('#asr-face-match-mode')
+  if(faceMatchModeSelect){
+    faceMatchModeSelect.value=localStorage.getItem(PRAYER_FACE_MATCH_MODE_KEY)==='local'?'local':'server-cache'
+    faceMatchModeSelect.addEventListener('change',()=>localStorage.setItem(PRAYER_FACE_MATCH_MODE_KEY,faceMatchModeSelect.value==='local'?'local':'server-cache'))
+  }
   root.querySelector('#asr-back')?.addEventListener('click',()=>{cleanup();onBack?.()})
   drawDashboard()
   root.querySelector('#asr-dashboard-content')?.addEventListener('click',async event=>{
@@ -728,6 +735,23 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
       if(requestId!==faceStartRequestId)return
       await preparePrayerFaceLiveness(faceStatus)
       if(requestId!==faceStartRequestId)return
+      faceActiveMatchMode=asrElement('asr-face-match-mode')?.value==='local'?'local':'server-cache'
+      faceRecentMatches.clear();faceTemplates=[]
+      if(faceActiveMatchMode==='local'){
+        try{
+          faceTemplates=await loadPrayerFaceMatchTemplates(supabase,faceStatus)
+          if(requestId!==faceStartRequestId){faceTemplates=[];return}
+          faceStatus(`โหลดแม่แบบใบหน้า ${faceTemplates.length} คนแล้ว · กำลังเปิดกล้องสแกน`)
+        }catch(error){
+          if(requestId!==faceStartRequestId)return
+          console.warn('Local face templates unavailable; using server matching:',error)
+          faceActiveMatchMode='server-cache'
+          const modeSelect=asrElement('asr-face-match-mode')
+          if(modeSelect)modeSelect.value='server-cache'
+          localStorage.setItem(PRAYER_FACE_MATCH_MODE_KEY,'server-cache')
+          showToast('โหลดแม่แบบในเครื่องไม่สำเร็จ · กลับไปใช้การเทียบผ่านฐานข้อมูล','warning')
+        }
+      }
       asrElement('asr-scanner-view')?.classList.replace('aspect-square','aspect-[4/3]')
       asrElement('asr-face-stop')?.classList.remove('hidden');focusScannerGun();showToast('เปิดกล้องสแกนใบหน้าอัศรีแล้ว','success')
       faceTimer=setInterval(async()=>{
@@ -736,9 +760,32 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
         try{
           const detected=await getPrayerFaceEmbeddings(faceHuman,video)
           faceDetectedCount=detected.length
-          if(!detected.length){renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],video);faceCandidates.clear();updateCancelledFacePresence(new Set());showFaceMatches();return}
-          const {data,error}=await supabase.rpc('prayer_face_match_candidates',{p_embeddings:detected.map(face=>face.embedding),p_prayer_period:'asr'})
-          if(error)throw error
+          if(!detected.length){renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],video);faceCandidates.clear();faceRecentMatches.clear();updateCancelledFacePresence(new Set());showFaceMatches();return}
+          const embeddings=detected.map(face=>face.embedding)
+          let data
+          if(faceActiveMatchMode==='local'){
+            data=matchPrayerFaceEmbeddingsLocally(embeddings,faceTemplates)
+          }else{
+            const cached=matchRecentPrayerFaceTracks(detected,[...faceRecentMatches.values()])
+            const unresolved=cached.map((row,index)=>row.matched?-1:index).filter(index=>index>=0)
+            const remoteRows=new Map()
+            if(unresolved.length){
+              const {data:remoteData,error}=await supabase.rpc('prayer_face_match_candidates',{p_embeddings:unresolved.map(index=>embeddings[index]),p_prayer_period:'asr'})
+              if(error)throw error
+              for(const row of remoteData??[]){const originalIndex=unresolved[Number(row.face_index)];if(originalIndex!==undefined)remoteRows.set(originalIndex,{...row,face_index:originalIndex})}
+            }
+            const cachedIds=new Set(cached.filter(row=>row.matched).map(row=>Number(row.student?.id)))
+            const assignedIds=new Set()
+            data=cached.map((row,index)=>{
+              let result=row.matched?row:(remoteRows.get(index)??{face_index:index,matched:false})
+              const id=Number(result.student?.id)
+              if(result.matched&&Number.isFinite(id)){
+                if(assignedIds.has(id)||(!row.matched&&cachedIds.has(id)))result={face_index:index,matched:false,similarity:result.similarity,reason:'ambiguous'}
+                else assignedIds.add(id)
+              }
+              return {...result,face_index:index}
+            })
+          }
           const results=new Map((data??[]).map(row=>[Number(row.face_index),row]))
           const matches=new Map((data??[]).filter(row=>row.matched&&row.student).map(row=>[Number(row.face_index),row]))
           renderPrayerFaceOverlays(asrElement('asr-face-overlays'),detected.map((face,index)=>({...face,matchResult:results.get(index),student:matches.get(index)?.student})),video)
@@ -748,6 +795,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
             const id=Number(row.student.id);seenIds.add(id)
             const previous=faceCandidates.get(id),count=previous?previous.count+1:1
             faceCandidates.set(id,{student:row.student,similarity:row.similarity,count,seenAt:Date.now()})
+            faceRecentMatches.set(id,{student:row.student,embedding:Float32Array.from(embeddings[row.face_index]??[]),box:detected[row.face_index]?.box})
             if(count>=2&&!faceProcessedIds.has(id)&&!faceCancelledIds.has(id)){
               faceProcessedIds.add(id)
               const saved=await processCode(row.student.student_code,{fromFace:true})
@@ -756,6 +804,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
             }
           }
           for(const [id,item] of faceCandidates){if(!seenIds.has(id)||Date.now()-item.seenAt>=8000){faceCandidates.delete(id);if(!faceCancelledIds.has(id))faceProcessedIds.delete(id)}}
+          for(const id of faceRecentMatches.keys())if(!seenIds.has(id))faceRecentMatches.delete(id)
           updateCancelledFacePresence(seenIds);showFaceMatches()
         }catch(error){renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],video);faceStatus(getFriendlyErrorMessage(error));showFaceMatches()}finally{faceBusy=false}
       },1400)
