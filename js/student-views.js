@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1259'
+import { APP_VERSION } from './version.js?v=10.22.1260'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -5147,8 +5147,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             } else prayerFaceCandidates.set(id, { student: row.student, similarity: row.similarity, count, seenAt: Date.now() })
           }
           for (const [id, item] of prayerFaceCandidates) {
-            if (!seenIds.has(id)) item.count = 0
-            if (Date.now() - item.seenAt >= 8000 || item.count < 2) { prayerFaceCandidates.delete(id); prayerFaceSelected.delete(id) }
+            if (!seenIds.has(id) || Date.now() - item.seenAt >= 8000) {
+              prayerFaceCandidates.delete(id)
+              prayerFaceSelected.delete(id)
+            }
           }
           showPrayerFaceMatches()
         } catch { renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], video); showPrayerFaceMatches() }

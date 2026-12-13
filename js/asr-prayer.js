@@ -681,7 +681,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
           renderPrayerFaceOverlays(root.querySelector('#asr-face-overlays'),detected.map((face,index)=>({...face,student:matches.get(index)?.student})),video)
           const seenIds=new Set()
           for(const row of data??[]){if(!row.matched||!row.student)continue;const id=Number(row.student.id);seenIds.add(id);const previous=faceCandidates.get(id);const count=previous?previous.count+1:1;faceCandidates.set(id,{student:row.student,similarity:row.similarity,count,seenAt:Date.now()});if(count===2)faceSelected.add(id)}
-          for(const [id,item] of faceCandidates){if(!seenIds.has(id))item.count=0;if(Date.now()-item.seenAt>=8000||item.count<2){faceCandidates.delete(id);faceSelected.delete(id)}}
+          for(const [id,item] of faceCandidates){if(!seenIds.has(id)||Date.now()-item.seenAt>=8000){faceCandidates.delete(id);faceSelected.delete(id)}}
           showFaceMatches()
         }catch{renderPrayerFaceOverlays(root.querySelector('#asr-face-overlays'),[],video);showFaceMatches()}finally{faceBusy=false}
       },1400)
