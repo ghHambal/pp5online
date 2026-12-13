@@ -728,8 +728,9 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
           if(!detected.length){renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],video);faceCandidates.clear();updateCancelledFacePresence(new Set());showFaceMatches();return}
           const {data,error}=await supabase.rpc('prayer_face_match_candidates',{p_embeddings:detected.map(face=>face.embedding),p_prayer_period:'asr'})
           if(error)throw error
+          const results=new Map((data??[]).map(row=>[Number(row.face_index),row]))
           const matches=new Map((data??[]).filter(row=>row.matched&&row.student).map(row=>[Number(row.face_index),row]))
-          renderPrayerFaceOverlays(asrElement('asr-face-overlays'),detected.map((face,index)=>({...face,student:matches.get(index)?.student})),video)
+          renderPrayerFaceOverlays(asrElement('asr-face-overlays'),detected.map((face,index)=>({...face,matchResult:results.get(index),student:matches.get(index)?.student})),video)
           const seenIds=new Set()
           for(const row of data??[]){
             if(!row.matched||!row.student)continue

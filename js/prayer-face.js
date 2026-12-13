@@ -318,15 +318,20 @@ export function renderPrayerFaceOverlays(container, detectedFaces, video) {
     box.style.top = `${top}px`
     box.style.width = `${Math.max(2, right - left)}px`
     box.style.height = `${Math.max(2, bottom - top)}px`
+    const isMatched = Boolean(face.matchResult?.matched || face.student)
     const frame = document.createElement('div')
-    frame.className = 'absolute inset-0 rounded-lg border-2 border-emerald-300 shadow-[0_0_0_1px_rgba(15,23,42,.55)]'
+    frame.className = `absolute inset-0 rounded-lg border-2 ${isMatched ? 'border-emerald-300' : face.matchResult ? 'border-rose-400' : 'border-amber-300'} shadow-[0_0_0_1px_rgba(15,23,42,.55)]`
     box.append(frame)
-    if (face.student) {
+    if (isMatched || face.matchResult) {
       const label = document.createElement('span')
-      label.className = 'absolute bottom-full left-0 mb-0.5 max-w-[min(15rem,75vw)] truncate rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-extrabold leading-tight text-white shadow'
-      label.textContent = `${face.student.student_code} · ${face.student.full_name}`
+      label.className = `absolute bottom-full left-0 mb-0.5 max-w-[min(18rem,80vw)] truncate rounded-md ${isMatched ? 'bg-emerald-700' : 'bg-rose-700'} px-2 py-1 text-[11px] font-extrabold leading-tight text-white shadow`
+      const score = Number(face.matchResult?.similarity ?? face.student?.similarity)
+      const scoreLabel = Number.isFinite(score) ? ` · คล้าย ${Math.round(Math.max(0, Math.min(1, score)) * 100)}%` : ''
+      label.textContent = isMatched
+        ? `${face.student.student_code} · ${face.student.full_name}${scoreLabel}`
+        : `ยังยืนยันไม่ได้${scoreLabel}${face.matchResult?.reason === 'ambiguous' ? ' · ผลกำกวม' : face.matchResult?.reason === 'low_similarity' ? ' · คะแนนต่ำ' : ''}`
       box.append(label)
-    } else frame.classList.replace('border-emerald-300', 'border-amber-300')
+    }
     container.append(box)
   }
 }

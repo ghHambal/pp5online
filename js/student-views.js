@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1263'
+import { APP_VERSION } from './version.js?v=10.22.1264'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -4345,7 +4345,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1263')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1264')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -5212,8 +5212,9 @@ export async function renderStudentPrayerScanner(student, options = {}) {
           if (error) throw error
           prayerFaceHasDetection = true
           prayerFaceMatchRejected = !(data ?? []).some(row => row.matched && row.student)
+          const results = new Map((data ?? []).map(row => [Number(row.face_index), row]))
           const matches = new Map((data ?? []).filter(row => row.matched && row.student).map(row => [Number(row.face_index), row]))
-          renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), detected.map((face, index) => ({ ...face, student: matches.get(index)?.student })), video)
+          renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), detected.map((face, index) => ({ ...face, matchResult: results.get(index), student: matches.get(index)?.student })), video)
           const seenIds = new Set()
           for (const row of data ?? []) {
             if (!row.matched || !row.student) continue

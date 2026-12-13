@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1263'
+import { APP_VERSION } from './version.js?v=10.22.1264'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1264': [
+    'แสดงคะแนนความคล้ายและกรอบเขียว/แดงตามผลจับคู่ใบหน้า ทั้งหน้าสแกนดุฮรีและอัศรี',
+  ],
   '10.22.1263': [
     'ปรับสแกนใบหน้าดุฮรีและอัศรีให้เต็มจอ บันทึกอัตโนมัติเมื่อจับคู่ต่อเนื่อง และยกเลิกรายการได้จากป๊อปอัพ',
   ],
