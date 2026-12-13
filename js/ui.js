@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1258'
+import { APP_VERSION } from './version.js?v=10.22.1259'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1259': [
+    'แก้การดาวน์โหลดโมเดลใบหน้าที่อาจล้มด้วย offset is out of bounds เมื่อขนาดข้อมูลจริงมากกว่า Content-Length',
+  ],
   '10.22.1258': [
     'ย้าย OpenCV.js และการตรวจจับ/สร้างแม่แบบใบหน้าไปทำงานเบื้องหลัง ป้องกันหน้าจอค้างระหว่างเตรียมโมเดล',
   ],

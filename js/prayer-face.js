@@ -120,24 +120,26 @@ async function readModelResponse(response, label, onProgress) {
   }
   const total = Number(response.headers.get('content-length'))
   const reader = response.body.getReader()
-  const buffer = total > 0 ? new Uint8Array(total) : null
-  const chunks = buffer ? null : []
+  // Fetch may expose a decompressed stream while Content-Length still reflects
+  // the encoded response size. Grow as bytes arrive instead of trusting it.
+  let buffer = new Uint8Array(Number.isSafeInteger(total) && total > 0 ? Math.min(total, 1_048_576) : 65_536)
   let loaded = 0
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
-    if (buffer) buffer.set(value, loaded)
-    else chunks.push(value)
+    const required = loaded + value.byteLength
+    if (required > buffer.byteLength) {
+      const capacity = Math.max(required, buffer.byteLength * 2)
+      const expanded = new Uint8Array(capacity)
+      expanded.set(buffer.subarray(0, loaded))
+      buffer = expanded
+    }
+    buffer.set(value, loaded)
     loaded += value.byteLength
     const size = `${(loaded / 1_048_576).toFixed(1)} MB`
-    const progress = total > 0 ? ` (${Math.min(100, Math.round(loaded / total * 100))}%)` : ''
-    reportProgress(onProgress, `กำลังดาวน์โหลด ${label} ${size}${progress}…`)
+    reportProgress(onProgress, `กำลังดาวน์โหลด ${label} ${size}…`)
   }
-  if (buffer) return loaded === buffer.byteLength ? buffer.buffer : buffer.slice(0, loaded).buffer
-  const bytes = new Uint8Array(loaded)
-  let offset = 0
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
-  return bytes.buffer
+  return buffer.slice(0, loaded).buffer
 }
 
 async function fetchRecognitionModels(base, onProgress) {
