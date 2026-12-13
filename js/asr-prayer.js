@@ -479,7 +479,7 @@ function renderScannerSection(access) {
         <div id="asr-camera-reader" class="h-full w-full overflow-hidden rounded-2xl"></div>
         <video id="asr-face-video" autoplay playsinline muted class="absolute inset-0 hidden h-full w-full object-cover"></video>
         <div id="asr-face-overlays" class="pointer-events-none absolute inset-0 z-10 overflow-hidden"></div>
-        <div id="asr-face-match-result" class="absolute inset-x-3 bottom-3 z-20 hidden max-h-[45%] overflow-auto rounded-xl bg-white/95 p-3 shadow-lg"></div>
+        <div id="asr-face-match-result" class="pointer-events-none absolute right-3 top-[4.5rem] z-20 hidden max-h-[calc(100dvh-5.5rem)] w-[min(24rem,calc(100vw-2rem))] space-y-2 overflow-y-auto"></div>
         <div id="asr-face-toolbar" class="pointer-events-none absolute inset-x-4 top-4 z-30 hidden flex items-start justify-between gap-3">
           <div id="asr-face-status" class="rounded-xl bg-slate-950/75 px-4 py-3 text-sm font-bold text-white shadow-lg">กำลังเตรียมกล้อง…</div>
           <button type="button" id="asr-face-exit" class="pointer-events-auto flex h-12 shrink-0 items-center gap-2 rounded-xl border border-white/30 bg-slate-950/80 px-4 text-sm font-extrabold text-white shadow-lg">× ปิดกล้อง</button>
@@ -501,7 +501,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   let access, data=null, dashboard=null, selectedDate=bangkokDate(), dashboardMode='day', managerLoaded=false, dashboardRequestId=0
   let reportFilters={room:'',color:'',dorm:''}, camera=null, timer=null, faceStream=null, faceTimer=null, faceHuman=null, faceBusy=false, faceDetectedCount=0, faceStartRequestId=0
   let faceFullscreenPlaceholder=null, faceFullscreenStyle=null, faceOriginalBodyOverflow=''
-  const faceCandidates=new Map(),faceProcessedIds=new Set(),faceCancelledIds=new Set(),faceCancelledMisses=new Map(),faceSuccesses=new Map()
+  const faceCandidates=new Map(),faceProcessedIds=new Set(),faceCancelledIds=new Set(),faceCancelledMisses=new Map(),faceSuccesses=new Map(),faceSuccessTimers=new Map()
   const asrElement=id=>document.getElementById(id)
   const focusScannerGun=()=>{const input=root.querySelector('#asr-student-code');if(!input)return;input.inputMode=(faceStream||camera)?'none':'numeric';input.focus({preventScroll:true})}
   const exitFaceFullscreen=()=>{
@@ -514,7 +514,6 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
     faceOriginalBodyOverflow=''
     asrElement('asr-face-toolbar')?.classList.add('hidden')
     const result=asrElement('asr-face-match-result')
-    result?.classList.add('inset-x-3','bottom-3','max-h-[45%]')
     if(result)result.removeAttribute('style')
     asrElement('asr-face-video')?.classList.replace('object-contain','object-cover')
   }
@@ -526,12 +525,11 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
     document.body.style.overflow='hidden'
     asrElement('asr-face-toolbar')?.classList.remove('hidden')
     const result=asrElement('asr-face-match-result')
-    result?.classList.remove('inset-x-3','bottom-3','max-h-[45%]')
     if(result)Object.assign(result.style,{top:'4.5rem',right:'1rem',bottom:'auto',left:'auto',width:'min(24rem, calc(100vw - 2rem))',maxHeight:'calc(100dvh - 5.5rem)'})
     asrElement('asr-face-video')?.classList.replace('object-cover','object-contain')
   }
   const faceStatus=message=>{const status=asrElement('asr-face-status');if(status)status.textContent=message}
-  const stopFace=()=>{faceStartRequestId++;if(faceTimer)clearInterval(faceTimer);faceTimer=null;stopPrayerFaceCamera(asrElement('asr-face-video'),faceStream);faceStream=null;faceDetectedCount=0;faceCandidates.clear();faceProcessedIds.clear();faceCancelledIds.clear();faceCancelledMisses.clear();faceSuccesses.clear();renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],null);exitFaceFullscreen();asrElement('asr-camera-reader')?.classList.remove('hidden');asrElement('asr-qr-overlay')?.classList.remove('hidden');asrElement('asr-scanner-view')?.classList.replace('aspect-[4/3]','aspect-square');asrElement('asr-face-video')?.classList.add('hidden');asrElement('asr-face-match-result')?.classList.add('hidden');asrElement('asr-face-stop')?.classList.add('hidden');focusScannerGun();const start=asrElement('asr-face-start');if(start){start.disabled=false;start.textContent='เปิดกล้องสแกนใบหน้า'}}
+  const stopFace=()=>{faceStartRequestId++;if(faceTimer)clearInterval(faceTimer);faceTimer=null;for(const timeout of faceSuccessTimers.values())clearTimeout(timeout);faceSuccessTimers.clear();stopPrayerFaceCamera(asrElement('asr-face-video'),faceStream);faceStream=null;faceDetectedCount=0;faceCandidates.clear();faceProcessedIds.clear();faceCancelledIds.clear();faceCancelledMisses.clear();faceSuccesses.clear();renderPrayerFaceOverlays(asrElement('asr-face-overlays'),[],null);exitFaceFullscreen();asrElement('asr-camera-reader')?.classList.remove('hidden');asrElement('asr-qr-overlay')?.classList.remove('hidden');asrElement('asr-scanner-view')?.classList.replace('aspect-[4/3]','aspect-square');asrElement('asr-face-video')?.classList.add('hidden');asrElement('asr-face-match-result')?.classList.add('hidden');asrElement('asr-face-stop')?.classList.add('hidden');focusScannerGun();const start=asrElement('asr-face-start');if(start){start.disabled=false;start.textContent='เปิดกล้องสแกนใบหน้า'}}
   const cleanup=()=>{if(timer)clearInterval(timer);timer=null;stopFace();if(camera){camera.stop().catch(()=>{});camera.clear().catch(()=>{});camera=null}if(window._activePrayerScannerState?.asrMode)window._activePrayerScannerState=null}
   window._activeAsrPrayerCleanup=cleanup
   const load=async()=>{
@@ -681,20 +679,33 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   }
   const showFaceMatches=()=>{
     const result=asrElement('asr-face-match-result');if(!result)return
-    const successes=[...faceSuccesses.values()].sort((a,b)=>b.recordedAt-a.recordedAt)
-    if(!successes.length){result.classList.add('hidden');faceStatus(faceCancelledIds.size?'ยกเลิกแล้ว · ให้นักเรียนออกจากภาพก่อนสแกนซ้ำ':faceDetectedCount?'พบใบหน้า · กำลังจับคู่กับแม่แบบที่ลงทะเบียน…':'กำลังค้นหาใบหน้าที่ลงทะเบียน…');return}
+    const successes=[...faceSuccesses.values()].sort((a,b)=>a.recordedAt-b.recordedAt)
+    if(!successes.length){result.classList.add('hidden');result.dataset.renderKey='';faceStatus(faceCancelledIds.size?'ยกเลิกแล้ว · ให้นักเรียนออกจากภาพก่อนสแกนซ้ำ':faceDetectedCount?'พบใบหน้า · กำลังจับคู่กับแม่แบบที่ลงทะเบียน…':'กำลังค้นหาใบหน้าที่ลงทะเบียน…');return}
     result.classList.remove('hidden')
-    faceStatus(`บันทึกแล้ว ${successes.length} คน · กด × ข้างชื่อเพื่อยกเลิก`)
-    result.innerHTML=`<div class="mb-2 flex items-center justify-between gap-2"><p class="text-sm font-extrabold text-emerald-900">สแกนอัศรีสำเร็จ · ${successes.length} คน</p><span class="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">บันทึกอัตโนมัติ</span></div><div class="max-h-[calc(100dvh-9rem)] space-y-2 overflow-y-auto">${successes.map(item=>`<div class="flex items-center gap-3 rounded-xl border border-emerald-100 bg-white p-3"><div class="min-w-0 flex-1"><p class="truncate text-sm font-extrabold text-slate-900">${esc(item.student.full_name)}</p><p class="mt-0.5 truncate text-xs text-slate-600">${esc(item.student.student_code)} · ${esc(item.student.main_room||'')}</p></div><button type="button" data-asr-face-undo="${esc(item.student.id)}" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-rose-200 bg-rose-50 text-2xl font-bold leading-none text-rose-700 hover:bg-rose-100 disabled:opacity-50" aria-label="ยกเลิกการสแกน ${esc(item.student.full_name)}">×</button></div>`).join('')}</div>`
+    faceStatus(`บันทึกแล้ว ${successes.length} คน · กด × ภายใน 3 วินาทีเพื่อยกเลิก`)
+    const renderKey=successes.map(item=>`${item.student.id}:${item.recordedAt}`).join('|')
+    if(result.dataset.renderKey===renderKey)return
+    const previousTops=new Map([...result.children].map(card=>[card.dataset.asrFaceCard,card.getBoundingClientRect().top]))
+    result.dataset.renderKey=renderKey
+    result.innerHTML=successes.map(item=>{
+      const name=esc(item.student.full_name||'นักเรียน')
+      const photo=item.student.image_url?`<img src="${esc(item.student.image_url)}" alt="รูป${name}" class="h-14 w-14 shrink-0 rounded-xl border border-white/40 object-cover object-top">`:`<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-xl font-extrabold text-emerald-800">${name.charAt(0)||'น'}</div>`
+      return `<div data-asr-face-card="${item.student.id}" class="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-emerald-700 p-2.5 text-white shadow-lg shadow-emerald-950/20">${photo}<div class="min-w-0 flex-1"><p class="truncate text-sm font-extrabold">${name}</p><p class="mt-0.5 truncate text-[11px] text-emerald-50">${esc(item.student.student_code)} · ${esc(item.student.main_room||'')}</p></div><span class="rounded-full bg-white/20 px-2 py-1 text-[10px] font-bold text-white">สำเร็จ</span><button type="button" data-asr-face-undo="${esc(item.student.id)}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/95 text-2xl font-bold leading-none text-rose-700 shadow-sm hover:bg-white disabled:opacity-60" aria-label="ยกเลิกการสแกน ${name}">×</button></div>`
+    }).join('')
+    for(const card of result.children){const previousTop=previousTops.get(card.dataset.asrFaceCard);if(previousTop==null)continue;const offset=previousTop-card.getBoundingClientRect().top;if(offset&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)card.animate([{transform:`translateY(${offset}px)`},{transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)'})}
     result.querySelectorAll('[data-asr-face-undo]').forEach(button=>button.addEventListener('click',async event=>{
       const cancelButton=event.currentTarget,id=Number(cancelButton.dataset.asrFaceUndo)
+      const item=faceSuccesses.get(id);if(!item)return
+      clearTimeout(faceSuccessTimers.get(id));faceSuccessTimers.delete(id)
       cancelButton.disabled=true;cancelButton.textContent='…'
       const {error}=await supabase.rpc('asr_prayer_cancel_checkin',{p_student_id:id})
-      if(error){showToast(getFriendlyErrorMessage(error),'error');showFaceMatches();return}
+      if(error){showToast(getFriendlyErrorMessage(error),'error');faceSuccessTimers.set(id,setTimeout(()=>removeFaceSuccess(id,item),3000));showFaceMatches();return}
       faceSuccesses.delete(id);faceCancelledIds.add(id);faceCancelledMisses.delete(id);showToast('ยกเลิกบันทึกอัศรีแล้ว','success');showFaceMatches()
       if(selectedDate===bangkokDate())void fetchDashboard()
     }))
   }
+  const removeFaceSuccess=(id,item)=>{faceSuccessTimers.delete(id);if(faceSuccesses.get(id)!==item)return;faceSuccesses.delete(id);showFaceMatches()}
+  const addFaceSuccess=(id,student)=>{clearTimeout(faceSuccessTimers.get(id));const item={student,recordedAt:Date.now()};faceSuccesses.set(id,item);faceSuccessTimers.set(id,setTimeout(()=>removeFaceSuccess(id,item),3000));showFaceMatches()}
   root.querySelector('#asr-code-form')?.addEventListener('submit',event=>{event.preventDefault();processCode(root.querySelector('#asr-student-code')?.value)})
   root.querySelector('#asr-camera-start')?.addEventListener('click',async event=>{
     const button=event.currentTarget;button.disabled=true;button.textContent='กำลังเปิดกล้อง…'
@@ -740,7 +751,7 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
             if(count>=2&&!faceProcessedIds.has(id)&&!faceCancelledIds.has(id)){
               faceProcessedIds.add(id)
               const saved=await processCode(row.student.student_code,{fromFace:true})
-              if(saved?.status==='saved')faceSuccesses.set(id,{student:row.student,recordedAt:Date.now()})
+              if(saved?.status==='saved')addFaceSuccess(id,row.student)
               else if(!saved)faceProcessedIds.delete(id)
             }
           }

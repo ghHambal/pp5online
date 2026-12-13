@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1264'
+import { APP_VERSION } from './version.js?v=10.22.1265'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -4345,7 +4345,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1264')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1265')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })
@@ -4485,7 +4485,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
   let prayerFaceStartRequestId = 0
   let prayerFaceHasDetection = false, prayerFaceMatchRejected = false
   let prayerFaceFullscreenPlaceholder = null, prayerFaceFullscreenOriginalStyle = null, prayerFaceOriginalBodyOverflow = '', prayerFaceOriginalResultPopupZIndex = ''
-  const prayerFaceCandidates = new Map(), prayerFaceProcessedIds = new Set(), prayerFaceCancelledIds = new Set(), prayerFaceCancelledMisses = new Map(), prayerFaceSuccesses = new Map()
+  const prayerFaceCandidates = new Map(), prayerFaceProcessedIds = new Set(), prayerFaceCancelledIds = new Set(), prayerFaceCancelledMisses = new Map(), prayerFaceSuccesses = new Map(), prayerFaceSuccessTimers = new Map()
   let scannerResultColumns = localStorage.getItem('prayer_scan_result_columns') === 'one' ? 'one' : 'two'
   const scannerAmanahPosterUrl = `${import.meta.env.BASE_URL || '/'}prayer-scanner-amanah.png`
 
@@ -4685,7 +4685,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         <div id="camera-reader" class="w-full h-full rounded-2xl overflow-hidden"></div>
         <video id="prayer-face-video" autoplay playsinline muted class="absolute inset-0 hidden h-full w-full object-cover"></video>
         <div id="prayer-face-overlays" class="pointer-events-none absolute inset-0 z-10 overflow-hidden"></div>
-        <div id="prayer-face-match-result" class="absolute inset-x-3 bottom-3 z-20 hidden max-h-[45%] overflow-auto rounded-xl bg-white/95 p-3 shadow-lg"></div>
+        <div id="prayer-face-match-result" class="pointer-events-none absolute right-3 top-[4.5rem] z-20 hidden max-h-[calc(100dvh-5.5rem)] w-[min(24rem,calc(100vw-2rem))] space-y-2 overflow-y-auto"></div>
         <div id="prayer-face-fullscreen-toolbar" class="pointer-events-none absolute inset-x-4 top-4 z-30 hidden flex items-start justify-between gap-3">
           <div id="prayer-face-fullscreen-status" class="rounded-xl bg-slate-950/75 px-4 py-3 text-sm font-bold text-white shadow-lg">กำลังเตรียมกล้อง…</div>
           <button type="button" id="prayer-face-fullscreen-exit" class="pointer-events-auto flex h-12 shrink-0 items-center gap-2 rounded-xl border border-white/30 bg-slate-950/80 px-4 text-sm font-extrabold text-white shadow-lg">× ปิดกล้อง</button>
@@ -5082,7 +5082,6 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     if (qrResultPopup) qrResultPopup.style.zIndex = '120'
     document.getElementById('prayer-face-fullscreen-toolbar')?.classList.remove('hidden')
     const result = document.getElementById('prayer-face-match-result')
-    result?.classList.remove('inset-x-3', 'bottom-3', 'max-h-[45%]')
     if (result) Object.assign(result.style, {
       top: '4.5rem', right: '1rem', bottom: 'auto', left: 'auto',
       width: 'min(24rem, calc(100vw - 2rem))', maxHeight: 'calc(100dvh - 5.5rem)',
@@ -5106,7 +5105,6 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     prayerFaceOriginalResultPopupZIndex = ''
     document.getElementById('prayer-face-fullscreen-toolbar')?.classList.add('hidden')
     const result = document.getElementById('prayer-face-match-result')
-    result?.classList.add('inset-x-3', 'bottom-3', 'max-h-[45%]')
     if (result) result.removeAttribute('style')
     document.getElementById('prayer-face-video')?.classList.replace('object-contain', 'object-cover')
   }
@@ -5132,9 +5130,10 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     const result = document.getElementById('prayer-face-match-result')
     if (!result) return
     const status = document.getElementById('prayer-face-fullscreen-status')
-    const successes = [...prayerFaceSuccesses.values()].sort((left, right) => right.recordedAt - left.recordedAt)
+    const successes = [...prayerFaceSuccesses.values()].sort((left, right) => left.recordedAt - right.recordedAt)
     if (!successes.length) {
       result.classList.add('hidden')
+      result.dataset.renderKey = ''
       if (status) status.textContent = prayerFaceCancelledIds.size
         ? 'รายการยกเลิกแล้ว · ให้นักเรียนออกจากภาพก่อนสแกนต่อ'
         : prayerFaceHasDetection && prayerFaceMatchRejected
@@ -5143,13 +5142,31 @@ export async function renderStudentPrayerScanner(student, options = {}) {
       return
     }
     result.classList.remove('hidden')
-    if (status) status.textContent = `บันทึกแล้ว ${successes.length} คน · กด × ข้างชื่อเพื่อยกเลิกรายการได้`
-    result.innerHTML = `<div class="mb-2 flex items-center justify-between"><p class="text-sm font-extrabold text-emerald-900">สแกนสำเร็จ · ${successes.length} คน</p><span class="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">บันทึกอัตโนมัติ</span></div><div class="max-h-[calc(100dvh-9rem)] space-y-2 overflow-y-auto">${successes.map(item => `<div class="flex items-center gap-3 rounded-xl border border-emerald-100 bg-white p-3"><div class="min-w-0 flex-1"><p class="truncate text-sm font-extrabold text-slate-900">${_htmlEsc(item.student.full_name)}</p><p class="mt-0.5 truncate text-xs text-slate-600">${_htmlEsc(item.student.student_code)} · ${_roomDisplay(item.student.main_room)}</p></div><button type="button" data-prayer-face-undo="${_htmlEsc(item.student.id)}" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-rose-200 bg-rose-50 text-2xl font-bold leading-none text-rose-700 hover:bg-rose-100 disabled:opacity-50" aria-label="ยกเลิกการสแกน ${_htmlEsc(item.student.full_name)}">×</button></div>`).join('')}</div>`
+    if (status) status.textContent = `บันทึกแล้ว ${successes.length} คน · กด × ภายใน 3 วินาทีเพื่อยกเลิก`
+    const renderKey = successes.map(item => `${item.student.id}:${item.recordedAt}`).join('|')
+    if (result.dataset.renderKey === renderKey) return
+    const previousTops = new Map([...result.children].map(card => [card.dataset.prayerFaceCard, card.getBoundingClientRect().top]))
+    result.dataset.renderKey = renderKey
+    result.innerHTML = successes.map(item => {
+      const name = _htmlEsc(item.student.full_name || 'นักเรียน')
+      const photo = item.student.image_url
+        ? `<img src="${_htmlEsc(item.student.image_url)}" alt="รูป${name}" class="h-14 w-14 shrink-0 rounded-xl border border-white/40 object-cover object-top">`
+        : `<div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-xl font-extrabold text-emerald-800">${name.charAt(0) || 'น'}</div>`
+      return `<div data-prayer-face-card="${item.student.id}" class="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-emerald-700 p-2.5 text-white shadow-lg shadow-emerald-950/20">${photo}<div class="min-w-0 flex-1"><p class="truncate text-sm font-extrabold">${name}</p><p class="mt-0.5 truncate text-[11px] text-emerald-50">${_htmlEsc(item.student.student_code)} · ${_roomDisplay(item.student.main_room)}</p></div><span class="rounded-full bg-white/20 px-2 py-1 text-[10px] font-bold text-white">สำเร็จ</span><button type="button" data-prayer-face-undo="${_htmlEsc(item.student.id)}" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/95 text-2xl font-bold leading-none text-rose-700 shadow-sm hover:bg-white disabled:opacity-60" aria-label="ยกเลิกการสแกน ${name}">×</button></div>`
+    }).join('')
+    for (const card of result.children) {
+      const previousTop = previousTops.get(card.dataset.prayerFaceCard)
+      if (previousTop == null) continue
+      const offset = previousTop - card.getBoundingClientRect().top
+      if (offset && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) card.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }], { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' })
+    }
     result.querySelectorAll('[data-prayer-face-undo]').forEach(button => button.addEventListener('click', async event => {
       const cancelButton = event.currentTarget
       const id = Number(cancelButton.dataset.prayerFaceUndo)
       const item = prayerFaceSuccesses.get(id)
       if (!item) return
+      clearTimeout(prayerFaceSuccessTimers.get(id))
+      prayerFaceSuccessTimers.delete(id)
       cancelButton.disabled = true
       cancelButton.textContent = '…'
       const cancelled = await undoScan(id, item.student.full_name)
@@ -5157,9 +5174,26 @@ export async function renderStudentPrayerScanner(student, options = {}) {
         prayerFaceSuccesses.delete(id)
         prayerFaceCancelledIds.add(id)
         prayerFaceCancelledMisses.delete(id)
+      } else {
+        prayerFaceSuccessTimers.set(id, setTimeout(() => removePrayerFaceSuccess(id, item), 3000))
       }
       showPrayerFaceMatches()
     }))
+  }
+
+  function removePrayerFaceSuccess(id, item) {
+    prayerFaceSuccessTimers.delete(id)
+    if (prayerFaceSuccesses.get(id) !== item) return
+    prayerFaceSuccesses.delete(id)
+    showPrayerFaceMatches()
+  }
+
+  function addPrayerFaceSuccess(id, student, similarity) {
+    clearTimeout(prayerFaceSuccessTimers.get(id))
+    const item = { student, similarity, recordedAt: Date.now() }
+    prayerFaceSuccesses.set(id, item)
+    prayerFaceSuccessTimers.set(id, setTimeout(() => removePrayerFaceSuccess(id, item), 3000))
+    showPrayerFaceMatches()
   }
 
   async function startPrayerFaceMode() {
@@ -5226,7 +5260,7 @@ export async function renderStudentPrayerScanner(student, options = {}) {
             if (count >= 2 && !prayerFaceProcessedIds.has(id) && !prayerFaceCancelledIds.has(id)) {
               prayerFaceProcessedIds.add(id)
               const recorded = await processCheckIn(row.student.student_code, { inputMethod: 'face' })
-              if (recorded) prayerFaceSuccesses.set(id, { student: row.student, similarity: row.similarity, recordedAt: Date.now() })
+              if (recorded) addPrayerFaceSuccess(id, row.student, row.similarity)
               else prayerFaceFullscreenStatus('รายการนี้บันทึกไม่ได้หรือสแกนไปแล้ว · ตรวจสอบสถานะก่อนลองใหม่')
             }
           }
@@ -5269,6 +5303,8 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     prayerFaceProcessedIds.clear()
     prayerFaceCancelledIds.clear()
     prayerFaceCancelledMisses.clear()
+    for (const timeout of prayerFaceSuccessTimers.values()) clearTimeout(timeout)
+    prayerFaceSuccessTimers.clear()
     prayerFaceSuccesses.clear()
     renderPrayerFaceOverlays(document.getElementById('prayer-face-overlays'), [], null)
     document.getElementById('camera-reader')?.classList.remove('hidden')
