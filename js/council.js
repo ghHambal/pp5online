@@ -1703,8 +1703,8 @@ function renderYlaAttendanceModal() {
   modal.querySelector('[data-yla-scan]').addEventListener('click', () => {
     collectNotes()
     state.session = modal.querySelector('[data-yla-session]').value.trim() || 'กิจกรรมหลัก'
-    const scannerMembers = participants.map(participant => ({ id: participant.id, student_id: participant.student_id, students: participant.students }))
-    openCouncilCheckinScanner({ mode: 'duty', activityTitle: `${state.event.title} · ${state.session}`, members: scannerMembers, initialStatus: 'present', onDutyScanned: async ({ member, status }) => {
+    const scannerMembers = participants.filter(participant => participant.status === 'registered').map(participant => ({ id: participant.id, student_id: participant.student_id, students: participant.students }))
+    openCouncilCheckinScanner({ mode: 'duty', activityTitle: `${state.event.title} · ${state.session}`, members: scannerMembers, initialStatus: 'present', faceScan: { purpose: 'council_yla_attendance', contextKind: 'council_yla_event', contextKey: state.event.id }, onDutyScanned: async ({ member, status }) => {
       const attendanceState = { present: 'present', late: 'late', absent: 'unexcused_absence', excused: 'excused_leave' }[status] || 'present'
       await saveCouncilYlaAttendance({ eventId: Number(state.event.id), studentId: Number(member.student_id), sessionLabel: state.session, attendanceState, note: state.notes[member.student_id] || '', recordedByTeacherId: ctx.teacher?.id })
       state.statuses[member.student_id] = attendanceState
@@ -4459,6 +4459,7 @@ function wireCouncilAttendanceDayModal() {
       mode: 'duty',
       activityTitle: `${dateFromKey(scanDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })} · ${({ assembly: 'กิจกรรมเข้าแถว', dhuhr: 'เวรช่วงละหมาดดุฮรี', asr: 'เวรช่วงละหมาดอัศรี' })[scanType]}`,
       members: councilDutyDayVisibleMembers(),
+      faceScan: { purpose: 'council_attendance', contextKind: 'council_term', contextKey: selectedCouncilTermId },
       onDutyScanned: async ({ member, status }) => {
         const membershipId = Number(member.id)
         const note = String(current.notesByType[scanType]?.[membershipId] || '').trim() || null
@@ -4532,6 +4533,7 @@ function wireCouncilAttendanceDayModal() {
       && (!requiredStudentIds || requiredStudentIds.has(Number(member.student_id))))
     openCouncilCheckinScanner({
       activityId: activity.id, activityTitle: activity.title, members: activityMembers,
+      faceScan: { purpose: 'council_attendance', contextKind: 'council_term', contextKey: selectedCouncilTermId },
       alreadyChecked: dutyCalendarActivityAttendance[activity.id] || new Set(),
       onCheckedIn: studentId => { (dutyCalendarActivityAttendance[activity.id] ||= new Set()).add(studentId) },
       onUndo: studentId => { dutyCalendarActivityAttendance[activity.id]?.delete(studentId) },
@@ -6823,6 +6825,7 @@ function wireContentEvents() {
     if (!scanMembers.length) { showToast('ไม่พบสมาชิกสภาในวาระนี้', 'warning'); return }
     openCouncilCheckinScanner({
       mode: 'lookup', activityTitle: 'สแกน QR เพื่อเลือกสมาชิกออมเงิน', members: scanMembers,
+      faceScan: { purpose: 'council_savings', contextKind: 'council_term', contextKey: selectedCouncilTermId, students: scanMembers.map(member => member.students).filter(student => student?.id) },
       onLookupScanned: member => {
         councilSavingsSelectedMemberId = member.id
         councilSavingsMemberSearch = ''
@@ -8421,6 +8424,7 @@ function wireActivitiesEvents() {
       openCouncilCheckinScanner({
         activityId, activityTitle: btn.dataset.title, openToGeneral: !!btn.dataset.openGeneral,
         members: eligibleMembers, alreadyChecked: attendanceByActivity[activityId],
+        faceScan: { purpose: 'council_attendance', contextKind: 'council_term', contextKey: selectedCouncilTermId },
         onCheckedIn: studentId => { attendanceByActivity[activityId]?.add(studentId); render() },
         onUndo: studentId => { attendanceByActivity[activityId]?.delete(studentId); render() },
       })

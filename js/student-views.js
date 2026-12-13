@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1267'
+import { APP_VERSION } from './version.js?v=10.22.1269'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -3254,6 +3254,9 @@ export async function renderStudentProfile(student, onLogout, navigationToken) {
           <span class="text-center text-[9px] font-semibold leading-tight sm:text-[11px]">ขอบัตร QR</span>
         </button>
       </div>
+      <button id="btn-stu-face-enrollment" type="button" class="flex w-full items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-left text-indigo-950 shadow-sm transition hover:bg-indigo-100 active:scale-[0.99]">
+        <span class="flex min-w-0 items-center gap-3"><span class="text-2xl" aria-hidden="true">🧑‍🦱</span><span><span class="block text-sm font-bold">ลงทะเบียน / จัดการใบหน้า</span><span class="mt-0.5 block text-xs text-indigo-800">ใช้ยืนยันการเข้าร่วมละหมาด · ภาพจากกล้องไม่ถูกบันทึก</span></span></span><span class="text-xl" aria-hidden="true">›</span>
+      </button>
       <div id="stu-prayer-equipment-slot"></div>
       <button id="btn-stu-attendance-checkin" type="button"
         class="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]">
@@ -3384,6 +3387,16 @@ export async function renderStudentProfile(student, onLogout, navigationToken) {
   }).catch(() => {})
 
   document.getElementById('btn-stu-my-certificates-profile')?.addEventListener('click', () => openMyCertificatesModal(student))
+  document.getElementById('btn-stu-face-enrollment')?.addEventListener('click', async event => {
+    const button = event.currentTarget
+    button.disabled = true
+    try {
+      const { openPrayerFaceEnrollmentFlow } = await import('./prayer-face-enrollment-flow.js')
+      await openPrayerFaceEnrollmentFlow(student, { source: 'student_profile' })
+    } catch (error) {
+      showToast(error.message || 'เปิดหน้าลงทะเบียนใบหน้าไม่สำเร็จ', 'error')
+    } finally { if (profileIsCurrent()) button.disabled = false }
+  })
   const openProfileEditButton = document.getElementById('btn-stu-edit-profile')
   const closeProfileEditor = () => {
     profileEditModal?.classList.add('hidden')
@@ -4345,7 +4358,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1267')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1269')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })

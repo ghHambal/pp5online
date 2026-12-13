@@ -1,0 +1,303 @@
+import { supabase } from './supabase.js'
+import { showToast } from './ui.js'
+import {
+  averagePrayerFaceEmbeddings,
+  getPrayerFaceEmbedding,
+  getPrayerFaceModel,
+  PRAYER_FACE_MODEL_VERSION,
+  startPrayerFaceCamera,
+  stopPrayerFaceCamera,
+} from './prayer-face.js'
+
+const CONSENT_VERSION = '2026-12-face-consent-v2'
+const CONSENT_TEXT = 'ยินยอมให้ระบบสร้างและใช้แม่แบบตัวเลขจากใบหน้า เพื่อระบุตัวนักเรียนในวัตถุประสงค์ที่เลือก ได้แก่ เช็คชื่อและบันทึกการมาเรียน, ตรวจการออกนอกห้อง, เลือกรายชื่อก่อนบันทึกคะแนน, เช็คชื่อกิจกรรมสภาและ YLA, เช็คชื่อกิจกรรมและกีฬา, บันทึกหรือค้นหารายการชำระเงิน/เงินออม และเช็คอินกีฬา/ฟุตซอล ระบบประมวลผลภาพจากกล้องบนอุปกรณ์และไม่เก็บภาพหรือวิดีโอ ใช้แม่แบบเฉพาะในขอบเขตรายชื่อและสิทธิ์ของงานนั้น ไม่ใช้แทนการยืนยันคะแนนหรือรายการเงิน หากไม่ยินยอมยังใช้ QR Code หรือวิธีบันทึกอื่นได้ ถอนความยินยอมได้จากโปรไฟล์หรือแจ้งครูที่ปรึกษา แม่แบบจะใช้เฉพาะวัตถุประสงค์ที่เลือกและเก็บตราบที่ความยินยอมยังมีผล ส่วนประวัติการให้/ถอนเก็บตามระยะเวลาที่โรงเรียนกำหนดเพื่อการตรวจสอบ'
+const PURPOSES = [
+  ['prayer_attendance', 'เช็คชื่อเข้าร่วมละหมาดดุฮรีและอัศรี'],
+  ['class_attendance', 'เช็คชื่อเข้าเรียนรายคาบ'],
+  ['room_leave', 'ตรวจตัวตนเมื่อขอออกนอกห้อง'],
+  ['grade_selection', 'ค้นหานักเรียนเพื่อเลือกรายชื่อก่อนกรอกคะแนน'],
+  ['sports_attendance', 'เช็คชื่อกิจกรรม/กีฬาสีและบันทึกการเข้าร่วม'],
+  ['sports_transactions', 'ค้นหานักเรียนก่อนบันทึกการชำระเงิน/ค่าบำรุง'],
+  ['council_attendance', 'เช็คชื่อกิจกรรมและเวรสภานักเรียน'],
+  ['council_savings', 'ค้นหาสมาชิกก่อนบันทึกเงินออม'],
+  ['council_yla_attendance', 'เช็คชื่อผู้เข้าร่วมกิจกรรม YLA'],
+  ['futsal_attendance', 'เช็คอินกิจกรรม/รายงานตัวฟุตซอล'],
+  ['futsal_match_attendance', 'รายงานตัวก่อนแข่งขันฟุตซอล'],
+  ['futsal_event_attendance', 'เช็คอินเข้าจุดลงทะเบียนฟุตซอล'],
+]
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
+const rpc = async (name, args) => {
+  const { data, error } = await supabase.rpc(name, args)
+  if (error) throw error
+  return data
+}
+
+export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor', onChange = null } = {}) {
+  if (!student?.id) return
+  const root = document.createElement('div')
+  root.className = 'fixed inset-0 z-[10020] flex items-center justify-center bg-slate-950/65 p-3 sm:p-5'
+  root.innerHTML = `<section role="dialog" aria-modal="true" aria-labelledby="prayer-face-flow-title" class="max-h-[94svh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
+    <div id="prayer-face-flow-content"></div>
+  </section>`
+  document.body.append(root)
+
+  let stream = null
+  let model = null
+  let samples = []
+  let sampleIndex = 0
+  let busy = false
+  let closed = false
+  let status = null
+  const body = root.querySelector('#prayer-face-flow-content')
+  const videoId = 'prayer-face-flow-video'
+  const close = () => {
+    if (closed) return
+    closed = true
+    stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream)
+    stream = null
+    root.remove()
+  }
+  root.addEventListener('click', event => { if (event.target === root) close() })
+  root.addEventListener('keydown', event => { if (event.key === 'Escape') close() })
+  const attachHistory = () => {
+    const button = body.querySelector('[data-history]')
+    const panel = body.querySelector('[data-history-panel]')
+    button?.addEventListener('click', async () => {
+      panel.classList.toggle('hidden')
+      if (panel.dataset.loaded === 'true' || panel.classList.contains('hidden')) return
+      panel.textContent = 'กำลังโหลดประวัติ…'
+      try {
+        const entries = await rpc('prayer_face_consent_history', { p_student_id: Number(student.id) })
+        if (closed) return
+        panel.dataset.loaded = 'true'
+        panel.innerHTML = entries.length ? `<div class="space-y-2">${entries.map(entry => {
+          const detail = entry.details || {}
+          const date = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(entry.created_at))
+          const purposeLabels = (detail.purpose_scopes || []).map(key => PURPOSES.find(([value]) => value === key)?.[1] || key)
+          return `<article class="rounded-lg border border-slate-200 bg-white p-3 text-xs"><p class="font-bold text-slate-800">${entry.action === 'consent_granted' ? 'ให้ความยินยอม' : 'ถอนความยินยอม'} · ${esc(date)}</p><p class="mt-1 text-slate-600">ผู้บันทึก: ${esc(entry.actor_name)} · ${esc(detail.actor_type || '—')} · รุ่นข้อความ ${esc(entry.consent_version)}</p>${purposeLabels.length ? `<p class="mt-1 text-slate-600">วัตถุประสงค์ที่เลือก: ${esc(purposeLabels.join(' / '))}</p>` : ''}${detail.guardian_name ? `<p class="mt-1 text-slate-600">ผู้ปกครอง: ${esc(detail.guardian_name)} (${esc(detail.guardian_relationship)})</p>` : ''}${detail.evidence_method ? `<p class="text-slate-600">หลักฐาน: ${esc(detail.evidence_method)} ${esc(detail.evidence_reference || '')}</p>` : ''}<details class="mt-2"><summary class="cursor-pointer font-semibold text-indigo-700">ดูข้อความที่บันทึก</summary><p class="mt-2 leading-relaxed text-slate-600">${esc(entry.consent_text)}</p></details></article>`
+        }).join('')}</div>` : '<p class="rounded-lg bg-white p-3 text-xs text-slate-500">ยังไม่มีประวัติความยินยอม</p>'
+      } catch (error) { panel.innerHTML = `<p class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">โหลดประวัติไม่สำเร็จ: ${esc(error.message)}</p>` }
+    })
+  }
+
+  const renderConsent = ({ amend = false } = {}) => {
+    const staff = source !== 'student_profile'
+    body.innerHTML = `<header class="flex items-start justify-between gap-3">
+      <div><h2 id="prayer-face-flow-title" class="text-lg font-extrabold text-slate-900">ลงทะเบียนใบหน้า · ${esc(student.full_name)}</h2>
+        <p class="mt-1 text-xs text-slate-500">${esc(student.student_code || '')} · ห้อง ${esc(student.main_room || student.religion_room || '—')}</p></div>
+      <button type="button" data-close class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-2xl text-slate-500 hover:bg-slate-100" aria-label="ปิด">×</button>
+    </header>
+    <div class="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm leading-relaxed text-emerald-950">
+      <h3 class="font-bold">อ่านรายละเอียดก่อนให้ความยินยอม</h3>
+      <p class="mt-2">${esc(CONSENT_TEXT)}</p>
+      <ul class="mt-3 list-disc space-y-1 pl-5 text-xs">
+        <li>ภาพจากกล้องใช้ประมวลผลในอุปกรณ์ ระบบเก็บเฉพาะแม่แบบตัวเลขใบหน้า ไม่เก็บภาพหรือวิดีโอ</li>
+        <li>แม่แบบจะจับคู่เฉพาะงานที่เลือกและเฉพาะรายชื่อที่ผู้สแกนมีสิทธิ์ดูแล ไม่ส่งแม่แบบใบหน้าไปยังอุปกรณ์สแกนงานทั่วไป</li>
+        <li>การจับคู่ช่วยระบุตัวนักเรียนเท่านั้น ครูยังตรวจและยืนยันการลงคะแนนหรือรายการเงินด้วยตนเอง</li>
+        <li>หากไม่ยินยอม นักเรียนยังใช้ QR Code หรือวิธีเช็คชื่ออื่นได้</li>
+        <li>ถอนความยินยอมได้ภายหลัง ระบบจะลบแม่แบบออกจากการจับคู่ แต่คงประวัติการให้/ถอนเพื่อการตรวจสอบ</li>
+      </ul>
+    </div>
+    <fieldset class="mt-4 space-y-2"><legend class="text-sm font-bold text-slate-800">เลือกวัตถุประสงค์ที่ยินยอม</legend>
+      <p class="text-xs text-slate-500">เลือกได้เฉพาะงานที่อนุญาตให้ใช้ใบหน้า หากไม่เลือก งานนั้นยังใช้ QR หรือวิธีเดิมได้</p>
+      ${PURPOSES.map(([key,label]) => `<label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm"><input type="checkbox" name="face-purpose" value="${key}" class="mt-1" ${status?.purpose_scopes?.includes(key) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('')}
+    </fieldset>
+    <fieldset class="mt-4 space-y-2">
+      <legend class="text-sm font-bold text-slate-800">ฐานความยินยอม</legend>
+      <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm"><input type="radio" name="face-basis" value="adult_self" class="mt-1"><span>นักเรียนอายุครบ 20 ปี หรือมีความสามารถตามกฎหมายในการให้ความยินยอมด้วยตนเอง</span></label>
+      <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm"><input type="radio" name="face-basis" value="minor_guardian" class="mt-1"><span>นักเรียนยังเป็นผู้เยาว์ ต้องได้รับความยินยอมจากผู้ใช้อำนาจปกครองด้วย</span></label>
+    </fieldset>
+    <div data-guardian-fields class="mt-3 hidden space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+      <p class="text-xs leading-relaxed text-amber-950">${staff ? 'บันทึกเฉพาะเมื่อโรงเรียนได้รับความยินยอมโดยชัดแจ้งแล้ว และใส่ข้อมูลอ้างอิงหลักฐานที่ตรวจสอบย้อนกลับได้' : 'ให้ผู้ปกครองอ่านรายละเอียดและเป็นผู้ยืนยันในขณะนี้ โดยใช้บัญชีนักเรียนเพื่อบันทึกเวลาและผู้ดำเนินการ'}</p>
+      <label class="block text-xs font-semibold text-slate-700">ชื่อผู้ปกครอง / ผู้ใช้อำนาจปกครอง<input data-guardian-name maxlength="120" class="mt-1 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" autocomplete="name"></label>
+      <label class="block text-xs font-semibold text-slate-700">ความสัมพันธ์กับนักเรียน<input data-guardian-relation maxlength="80" class="mt-1 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" placeholder="เช่น บิดา มารดา ผู้ปกครอง"></label>
+      ${staff ? `<label class="block text-xs font-semibold text-slate-700">หลักฐานที่โรงเรียนตรวจสอบ<select data-evidence-method class="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option value="signed_school_form">แบบยินยอมลงนามที่โรงเรียนเก็บ</option><option value="school_channel">ข้อความ/ช่องทางติดต่อที่โรงเรียนตรวจสอบได้</option></select></label>
+        <label class="block text-xs font-semibold text-slate-700">เลขที่เอกสาร วันที่ หรือข้อมูลอ้างอิง<input data-evidence-reference maxlength="240" class="mt-1 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-sm" placeholder="เช่น แบบฟอร์มเลขที่… ลงวันที่…"></label>` : ''}
+      <label class="flex items-start gap-2 rounded-lg bg-white p-3 text-xs leading-relaxed text-slate-700"><input data-guardian-confirmed type="checkbox" class="mt-0.5"><span>${staff ? 'ข้าพเจ้ายืนยันว่าได้รับและตรวจสอบหลักฐานความยินยอมจากผู้ใช้อำนาจปกครองแล้ว' : 'ข้าพเจ้าเป็นผู้ปกครอง/ผู้ใช้อำนาจปกครอง ได้อ่านรายละเอียดและยินยอมให้ใช้ข้อมูลตามวัตถุประสงค์ข้างต้น'}</span></label>
+    </div>
+    <label class="mt-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-700"><input data-student-assent type="checkbox" class="mt-0.5"><span>${staff ? 'นักเรียนได้รับคำอธิบายและแสดงความยินยอมโดยชัดแจ้ง (หากกฎหมายกำหนดให้ผู้ปกครองเป็นผู้ให้ความยินยอม นักเรียนยังได้รับคำอธิบายตามวัย)' : 'นักเรียนได้อ่านคำอธิบายและยินยอมให้ใช้แม่แบบใบหน้าตามวัตถุประสงค์นี้'}</span></label>
+    <p data-consent-error class="mt-3 hidden rounded-lg bg-rose-50 p-3 text-xs text-rose-700" role="alert"></p>
+    <button type="button" data-history class="mt-3 min-h-10 rounded-lg px-2 text-xs font-semibold text-indigo-700 underline">ดูประวัติความยินยอม</button><div data-history-panel class="hidden mt-2 rounded-xl bg-slate-50 p-3"></div>
+    <div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" data-close class="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">ยกเลิก</button><button type="button" data-consent-submit class="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-50">บันทึกความยินยอมและดำเนินการ</button></div>`
+    body.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
+    attachHistory()
+    const guardianFields = body.querySelector('[data-guardian-fields]')
+    body.querySelectorAll('[name="face-basis"]').forEach(radio => radio.addEventListener('change', () => {
+      guardianFields.classList.toggle('hidden', radio.value !== 'minor_guardian' || !radio.checked)
+    }))
+    body.querySelector('[data-consent-submit]').addEventListener('click', async event => {
+      const button = event.currentTarget
+      const basis = body.querySelector('[name="face-basis"]:checked')?.value
+      const purposeScopes = [...body.querySelectorAll('[name="face-purpose"]:checked')].map(input => input.value)
+      const studentAssent = body.querySelector('[data-student-assent]').checked
+      const guardianConfirmed = body.querySelector('[data-guardian-confirmed]')?.checked === true
+      const guardianName = body.querySelector('[data-guardian-name]')?.value.trim() || ''
+      const guardianRelationship = body.querySelector('[data-guardian-relation]')?.value.trim() || ''
+      const evidenceMethod = basis === 'minor_guardian'
+        ? (staff ? (body.querySelector('[data-evidence-method]')?.value || null) : 'guardian_present_student_profile')
+        : null
+      const evidenceReference = basis === 'minor_guardian' ? (body.querySelector('[data-evidence-reference]')?.value.trim() || null) : null
+      const errorBox = body.querySelector('[data-consent-error]')
+      let message = ''
+      if (!purposeScopes.length) message = 'เลือกอย่างน้อยหนึ่งวัตถุประสงค์ หรือยกเลิกหากไม่ต้องการใช้ใบหน้า'
+      else if (!basis) message = 'เลือกฐานความยินยอมก่อน'
+      else if (basis === 'adult_self' && !studentAssent) message = 'กรุณายืนยันความยินยอมของนักเรียน'
+      else if (basis === 'minor_guardian' && (!guardianConfirmed || !guardianName || !guardianRelationship)) message = 'กรอกชื่อและความสัมพันธ์ พร้อมยืนยันความยินยอมของผู้ปกครอง'
+      else if (staff && basis === 'minor_guardian' && !evidenceReference) message = 'ใส่ข้อมูลอ้างอิงหลักฐานที่โรงเรียนตรวจสอบได้'
+      if (message) { errorBox.textContent = message; errorBox.classList.remove('hidden'); return }
+      button.disabled = true
+      button.textContent = 'กำลังบันทึกหลักฐาน…'
+      try {
+        await rpc('prayer_face_record_consent_v2', {
+          p_student_id: Number(student.id),
+          p_consent_version: CONSENT_VERSION,
+          p_purpose_scopes: purposeScopes,
+          p_subject_basis: basis,
+          p_student_assent: studentAssent,
+          p_guardian_confirmed: guardianConfirmed,
+          p_guardian_name: guardianName || null,
+          p_guardian_relationship: guardianRelationship || null,
+          p_evidence_method: evidenceMethod,
+          p_evidence_reference: evidenceReference,
+        })
+        if (closed) return
+        status = await rpc('prayer_face_enrollment_status', { p_student_id: Number(student.id) })
+        onChange?.(status)
+        renderCapture()
+      } catch (error) {
+        errorBox.textContent = error.message || 'บันทึกความยินยอมไม่สำเร็จ'
+        errorBox.classList.remove('hidden')
+        button.disabled = false
+        button.textContent = 'บันทึกความยินยอมและดำเนินการ'
+      }
+    })
+  }
+
+  const renderCapture = () => {
+    stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream)
+    stream = null
+    samples = []
+    sampleIndex = 0
+    body.innerHTML = `<header class="flex items-start justify-between gap-3"><div><h2 id="prayer-face-flow-title" class="text-lg font-extrabold text-slate-900">ลงทะเบียนใบหน้า · ${esc(student.full_name)}</h2><p class="mt-1 text-xs text-slate-500">${esc(student.student_code || '')} · แม่แบบใช้ได้ทั้งดุฮรีและอัศรี</p></div><button type="button" data-close class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-2xl text-slate-500 hover:bg-slate-100" aria-label="ปิด">×</button></header>
+      <p class="mt-3 rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-950">บันทึกความยินยอมแล้ว · วัตถุประสงค์: ${esc((status?.purpose_scopes || []).map(key => PURPOSES.find(([value]) => value === key)?.[1] || key).join(' / '))} · ถ่ายตัวอย่าง 3 มุม ระบบสร้างเวกเตอร์บนอุปกรณ์และไม่เก็บภาพจากกล้อง</p>
+      <div class="relative mt-3 hidden aspect-[4/5] max-h-[62svh] overflow-hidden rounded-2xl bg-slate-950" data-camera-box><video id="${videoId}" autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video><div class="pointer-events-none absolute inset-0 grid place-items-center"><svg viewBox="0 0 300 420" class="h-[88%] w-[72%] drop-shadow"><path d="M150 28 C91 28 55 74 55 145 C55 235 93 326 150 354 C207 326 245 235 245 145 C245 74 209 28 150 28Z" fill="none" stroke="white" stroke-width="4" stroke-dasharray="10 8"/><path d="M91 166 Q118 150 139 165 M161 165 Q183 150 209 166 M150 166 L145 218 Q150 225 158 218 M124 258 Q150 272 176 258" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/></svg><span class="absolute bottom-3 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white">จัดใบหน้าให้อยู่ในเส้นประ</span></div></div>
+      <p data-status class="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" role="status" aria-live="polite">ถ่ายหน้าตรง หันซ้ายเล็กน้อย และหันขวาเล็กน้อย</p>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="button" data-camera-start class="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white">เปิดกล้อง</button><button type="button" data-sample class="hidden min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white">ถ่ายตัวอย่าง 1/3 · หน้าตรง</button><button type="button" data-save class="hidden min-h-11 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white">บันทึกแม่แบบใบหน้า</button>${status?.consent_active ? '<button type="button" data-amend-consent class="min-h-11 rounded-xl border border-indigo-200 px-4 text-sm font-semibold text-indigo-700">เลือกวัตถุประสงค์ใหม่</button>' : ''}${source === 'student_profile' && status?.consent_active ? '<button type="button" data-withdraw class="min-h-11 rounded-xl border border-rose-200 px-4 text-sm font-semibold text-rose-700">ถอนความยินยอมและลบแม่แบบ</button>' : ''}</div>
+      <button type="button" data-history class="mt-3 min-h-10 rounded-lg px-2 text-xs font-semibold text-indigo-700 underline">ดูประวัติความยินยอม</button><div data-history-panel class="hidden mt-2 rounded-xl bg-slate-50 p-3"></div>
+      <button type="button" data-close class="mt-4 min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">เสร็จ</button>`
+    body.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
+    attachHistory()
+    body.querySelector('[data-amend-consent]')?.addEventListener('click', () => renderConsent({ amend: true }))
+    const startButton = body.querySelector('[data-camera-start]')
+    const sampleButton = body.querySelector('[data-sample]')
+    const saveButton = body.querySelector('[data-save]')
+    const message = body.querySelector('[data-status]')
+    startButton.addEventListener('click', async () => {
+      if (busy) return
+      busy = true; startButton.disabled = true; message.textContent = 'กำลังเตรียมโมเดลและกล้อง…'
+      try {
+        model = model || await getPrayerFaceModel({ onProgress: text => { message.textContent = text } })
+        if (closed) return
+        const video = root.querySelector(`#${videoId}`)
+        const nextStream = await startPrayerFaceCamera(video)
+        if (closed) { stopPrayerFaceCamera(video, nextStream); return }
+        stream = nextStream
+        body.querySelector('[data-camera-box]').classList.remove('hidden')
+        startButton.classList.add('hidden')
+        sampleButton.classList.remove('hidden')
+        message.textContent = 'กล้องพร้อม · จัดหน้าให้อยู่ในกรอบและถือกล้องให้นิ่ง'
+      } catch (error) {
+        message.textContent = error.message || 'เปิดกล้องไม่สำเร็จ'
+        startButton.disabled = false
+      } finally { busy = false }
+    })
+    sampleButton.addEventListener('click', async () => {
+      if (busy) return
+      busy = true; sampleButton.disabled = true; message.textContent = 'กำลังประมวลผลภาพในเครื่อง…'
+      try {
+        const result = await getPrayerFaceEmbedding(model, root.querySelector(`#${videoId}`), { requireLiveness: false })
+        if (closed) return
+        samples[sampleIndex++] = result.embedding
+        if (sampleIndex < 3) {
+          sampleButton.textContent = `ถ่ายตัวอย่าง ${sampleIndex + 1}/3 · ${['หน้าตรง', 'หันซ้ายเล็กน้อย', 'หันขวาเล็กน้อย'][sampleIndex]}`
+          message.textContent = `บันทึกตัวอย่าง ${sampleIndex}/3 แล้ว`
+          sampleButton.disabled = false
+        } else {
+          stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream); stream = null
+          body.querySelector('[data-camera-box]').classList.add('hidden')
+          sampleButton.classList.add('hidden'); saveButton.classList.remove('hidden')
+          message.textContent = 'ครบ 3 มุมแล้ว · กดบันทึกเพื่อสร้างแม่แบบตัวเลข'
+        }
+      } catch (error) {
+        message.textContent = error.message || 'อ่านใบหน้าไม่สำเร็จ'
+        sampleButton.disabled = false
+      } finally { busy = false }
+    })
+    saveButton.addEventListener('click', async () => {
+      if (busy || samples.length !== 3) return
+      busy = true; saveButton.disabled = true; saveButton.textContent = 'กำลังบันทึก…'
+      try {
+        await rpc('prayer_face_save_template', {
+          p_student_id: Number(student.id),
+          p_embedding: averagePrayerFaceEmbeddings(samples),
+          p_model_version: PRAYER_FACE_MODEL_VERSION,
+          p_enrollment_confirmed: true,
+        })
+        status = await rpc('prayer_face_enrollment_status', { p_student_id: Number(student.id) })
+        onChange?.(status)
+        showToast('ลงทะเบียนใบหน้าแล้ว ใช้ได้ทั้งดุฮรีและอัศรี', 'success')
+        body.innerHTML = `<div class="py-6 text-center"><div class="text-4xl">✅</div><h2 id="prayer-face-flow-title" class="mt-3 text-lg font-extrabold text-emerald-900">ลงทะเบียนสำเร็จ</h2><p class="mt-2 text-sm text-slate-600">${esc(student.full_name)} · แม่แบบถูกผูกกับบัญชีนักเรียนแล้ว</p><button type="button" data-done class="mt-5 min-h-11 rounded-xl bg-emerald-700 px-6 text-sm font-bold text-white">เสร็จ</button></div>`
+        body.querySelector('[data-done]').addEventListener('click', close)
+      } catch (error) {
+        message.textContent = error.message || 'บันทึกแม่แบบไม่สำเร็จ'
+        saveButton.disabled = false; saveButton.textContent = 'ลองบันทึกอีกครั้ง'
+      } finally { busy = false }
+    })
+    body.querySelector('[data-withdraw]')?.addEventListener('click', async event => {
+      const trigger = event.currentTarget
+      let panel = body.querySelector('[data-withdraw-panel]')
+      if (panel) { panel.remove(); trigger.textContent = 'ถอนความยินยอมและลบแม่แบบ'; return }
+      trigger.textContent = 'ยกเลิกการถอน'
+      panel = document.createElement('div')
+      panel.dataset.withdrawPanel = ''
+      panel.className = 'mt-3 space-y-3 rounded-xl border border-rose-200 bg-rose-50 p-3'
+      panel.innerHTML = `<p class="text-sm font-bold text-rose-900">ยืนยันถอนความยินยอม</p><p class="text-xs leading-relaxed text-rose-900">เมื่อยืนยัน ระบบจะลบแม่แบบออกจากการจับคู่ และยังเช็คชื่อด้วย QR Code ได้ตามปกติ</p>
+        <label class="flex items-start gap-2 rounded-lg bg-white p-3 text-xs"><input data-withdraw-student type="checkbox" class="mt-0.5"><span>ขอยืนยันการถอนความยินยอมสำหรับข้อมูลใบหน้าของฉัน</span></label>
+        ${status?.subject_basis === 'minor_guardian' ? `<div class="space-y-2 rounded-lg bg-white p-3"><p class="text-xs font-semibold text-slate-800">เนื่องจากลงทะเบียนโดยความยินยอมของผู้ปกครอง กรุณาให้ผู้ปกครองยืนยันการถอนด้วย</p><input data-withdraw-guardian-name maxlength="120" class="min-h-10 w-full rounded-lg border border-slate-200 px-3 text-sm" placeholder="ชื่อผู้ปกครอง"><input data-withdraw-guardian-relation maxlength="80" class="min-h-10 w-full rounded-lg border border-slate-200 px-3 text-sm" placeholder="ความสัมพันธ์กับนักเรียน"><label class="flex items-start gap-2 text-xs"><input data-withdraw-guardian-confirmed type="checkbox" class="mt-0.5"><span>ผู้ปกครองยืนยันให้ถอนความยินยอม</span></label></div>` : ''}
+        <p data-withdraw-error class="hidden rounded-lg bg-white p-2 text-xs text-rose-700" role="alert"></p><button type="button" data-withdraw-submit class="min-h-10 rounded-lg bg-rose-700 px-4 text-sm font-bold text-white">ยืนยันถอนและลบแม่แบบ</button>`
+      trigger.insertAdjacentElement('afterend', panel)
+      panel.querySelector('[data-withdraw-submit]').addEventListener('click', async submitEvent => {
+        const submit = submitEvent.currentTarget
+        const guardianName = panel.querySelector('[data-withdraw-guardian-name]')?.value.trim() || null
+        const guardianRelationship = panel.querySelector('[data-withdraw-guardian-relation]')?.value.trim() || null
+        const guardianConfirmed = panel.querySelector('[data-withdraw-guardian-confirmed]')?.checked === true
+        const error = panel.querySelector('[data-withdraw-error]')
+        if (!panel.querySelector('[data-withdraw-student]').checked) { error.textContent = 'กรุณายืนยันการถอนความยินยอม'; error.classList.remove('hidden'); return }
+        if (status?.subject_basis === 'minor_guardian' && (!guardianConfirmed || !guardianName || !guardianRelationship)) { error.textContent = 'กรุณากรอกชื่อและความสัมพันธ์ พร้อมให้ผู้ปกครองยืนยัน'; error.classList.remove('hidden'); return }
+        submit.disabled = true
+      try {
+        await rpc('prayer_face_withdraw_consent', {
+          p_student_id: Number(student.id),
+          p_guardian_confirmed: guardianConfirmed,
+          p_guardian_name: guardianName,
+          p_guardian_relationship: guardianRelationship,
+        })
+        showToast('ถอนความยินยอมและลบแม่แบบแล้ว', 'success')
+        onChange?.({ ...status, consent_active: false, has_current_template: false, has_template: false })
+        close()
+        } catch (requestError) { error.textContent = requestError.message || 'ถอนความยินยอมไม่สำเร็จ'; error.classList.remove('hidden'); submit.disabled = false }
+      })
+    })
+  }
+
+  body.innerHTML = '<div class="py-8 text-center text-sm text-slate-500">กำลังตรวจสอบสิทธิ์และสถานะความยินยอม…</div>'
+  try {
+    status = await rpc('prayer_face_enrollment_status', { p_student_id: Number(student.id) })
+    if (closed) return
+    if (status.consent_active) renderCapture()
+    else renderConsent()
+  } catch (error) {
+    body.innerHTML = `<div class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><h2 class="font-bold">ยังเปิดการลงทะเบียนไม่ได้</h2><p class="mt-2">${esc(error.message || 'ตรวจสอบสิทธิ์ไม่สำเร็จ')}</p><button data-close class="mt-4 min-h-11 rounded-xl bg-white px-4 font-semibold">ปิด</button></div>`
+    body.querySelector('[data-close]')?.addEventListener('click', close)
+  }
+}

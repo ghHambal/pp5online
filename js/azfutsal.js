@@ -6,6 +6,7 @@ import { loadConfetti, fireConfetti } from './confetti-loader.js'
 import { openFutsalCertificatePrint, buildFutsalCertificateFragment } from './azfutsal-certificate.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
 import { getWorkloadState, watchWorkload } from './workload-scheduler.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 
 let azfutsalLiveAllowed = false
 let azfutsalWorkloadWatcher = null
@@ -1621,6 +1622,7 @@ function openCheckinScanner(level, code) {
           </div>
         </div>
       </div>
+      <button id="az-ci-face-scan" type="button" style="width:100%;padding:10px;border-radius:12px;border:1px solid #047857;background:#064e3b;color:#a7f3d0;font-weight:700;font-size:12px;cursor:pointer">หรือสลับไปสแกนใบหน้า</button>
       <div id="az-ci-feedback" style="background:#151a26;border:1px solid #232838;border-radius:14px;padding:12px;text-align:center;font-size:12px;color:#94a3b8">ยกกล้องส่อง QR ของนักกีฬาเพื่อรายงานตัว</div>
       <div style="background:#151a26;border:1px solid #232838;border-radius:14px;padding:12px">
         <div style="font-size:10.5px;color:#94a3b8;font-weight:800;margin-bottom:8px">ไม่มี QR? กรอกรหัสนักเรียนแทนได้</div>
@@ -1722,6 +1724,26 @@ function openCheckinScanner(level, code) {
     checkedIds.add(player.id)
     renderList()
   }
+
+  overlay.querySelector('#az-ci-face-scan').addEventListener('click', async () => {
+    if (html5Qrcode) { try { await html5Qrcode.stop() } catch {}; html5Qrcode = null }
+    try {
+      await openStudentFaceScan({
+        purpose: 'futsal_match_attendance', contextKind: 'azfutsal_match', contextKey: `${level}|${code}`,
+        students: allRoster.map(player => player.students).filter(student => student?.id),
+        title: `สแกนใบหน้า · รายงานตัวฟุตซอล · ${code}`,
+        onMatch: student => processScan(student.student_code),
+        onClose: async () => {
+          if (!document.body.contains(overlay)) return
+          try {
+            const Scanner = await _azLoadHtml5Qrcode()
+            html5Qrcode = new Scanner('az-ci-reader')
+            await html5Qrcode.start({ facingMode: 'environment' }, { fps: 25, aspectRatio: 1 }, processScan, () => {})
+          } catch (error) { azToast('เปิดกล้อง QR ต่อไม่สำเร็จ: ' + getFriendlyErrorMessage(error)) }
+        },
+      })
+    } catch (error) { azToast(getFriendlyErrorMessage(error)) }
+  })
 
   const manualInput = overlay.querySelector('#az-ci-manual-code')
   const submitManualCode = () => {
@@ -1856,6 +1878,7 @@ function openEventCheckinScanner(day) {
           </div>
         </div>
       </div>
+      <button id="az-evci-face-scan" type="button" style="width:100%;padding:10px;border-radius:12px;border:1px solid #047857;background:#064e3b;color:#a7f3d0;font-weight:700;font-size:12px;cursor:pointer">หรือสลับไปสแกนใบหน้า</button>
       <div id="az-evci-feedback" style="background:#151a26;border:1px solid #232838;border-radius:14px;padding:12px;text-align:center;font-size:12px;color:#94a3b8">ยกกล้องส่อง QR ของนักกีฬาเพื่อเช็คอินเข้างาน</div>
       <div style="background:#151a26;border:1px solid #232838;border-radius:14px;padding:12px">
         <div style="font-size:10.5px;color:#94a3b8;font-weight:800;margin-bottom:8px">ไม่มี QR? กรอกรหัสนักเรียนแทนได้</div>
@@ -2012,6 +2035,26 @@ function openEventCheckinScanner(day) {
 
     await finalizeStaffCheckin(player, false, false)
   }
+
+  overlay.querySelector('#az-evci-face-scan').addEventListener('click', async () => {
+    if (html5Qrcode) { try { await html5Qrcode.stop() } catch {}; html5Qrcode = null }
+    try {
+      await openStudentFaceScan({
+        purpose: 'futsal_event_attendance', contextKind: 'azfutsal_event', contextKey: String(day),
+        students: allRoster.map(player => player.students).filter(student => student?.id),
+        title: `สแกนใบหน้า · เช็คอินฟุตซอล · ${scheduleDateLabel(day)}`,
+        onMatch: student => processScan(student.student_code),
+        onClose: async () => {
+          if (!document.body.contains(overlay)) return
+          try {
+            const Scanner = await _azLoadHtml5Qrcode()
+            html5Qrcode = new Scanner('az-evci-reader')
+            await html5Qrcode.start({ facingMode: 'environment' }, { fps: 25, aspectRatio: 1 }, processScan, () => {})
+          } catch (error) { azToast('เปิดกล้อง QR ต่อไม่สำเร็จ: ' + getFriendlyErrorMessage(error)) }
+        },
+      })
+    } catch (error) { azToast(getFriendlyErrorMessage(error)) }
+  })
 
   const evciManualInput = overlay.querySelector('#az-evci-manual-code')
   const submitEvciManualCode = () => {

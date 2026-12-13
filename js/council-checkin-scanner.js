@@ -6,6 +6,7 @@
 // มาไว้ล่วงหน้าเพราะมีเป็นพันคน — ค้นแบบ on-demand ทีละคนตอนสแกนเจอ)
 import { checkInAttendance, undoCheckInAttendance, searchStudentsForCouncil } from './council-api.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 function _playScanBeep(type = 'success') {
   try {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)()
@@ -53,6 +54,7 @@ export function openCouncilCheckinScanner(opts) {
   const onDutyScanned = opts.onDutyScanned
   const onLookupScanned = opts.onLookupScanned
   const onClose = opts.onClose
+  const faceScan = opts.faceScan
   const dutyStatuses = [
     ['present', 'มา', 'bg-emerald-500 text-white'],
     ['late', 'สาย', 'bg-amber-400 text-white'],
@@ -104,6 +106,7 @@ export function openCouncilCheckinScanner(opts) {
         <input id="ccs-manual-code" type="text" inputmode="numeric" placeholder="หรือพิมพ์รหัสนักเรียนแล้วกด Enter" class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500" />
         <button type="submit" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex-shrink-0">${dutyMode ? 'บันทึกสถานะ' : 'เช็คอิน'}</button>
       </form>
+      ${faceScan ? '<button type="button" id="ccs-face-scan" class="w-full rounded-xl border border-emerald-700/50 bg-emerald-950/60 px-3 py-2.5 text-xs font-bold text-emerald-300">หรือสแกนใบหน้า</button>' : ''}
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
         <div class="flex items-center justify-between gap-2 mb-2">
           <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">${dutyMode ? 'บันทึกแล้วรอบนี้' : 'เช็คอินแล้วรอบนี้'}</p>
@@ -279,7 +282,27 @@ export function openCouncilCheckinScanner(opts) {
     onClose?.()
   })
 
-  ;(async () => {
+  overlay.querySelector('#ccs-face-scan')?.addEventListener('click', async () => {
+    if (html5Qrcode) { try { await html5Qrcode.stop() } catch {} html5Qrcode = null }
+    try {
+      await openStudentFaceScan({
+        ...faceScan,
+        students: faceScan.students ?? members.map(member => member.students).filter(student => student?.id),
+        title: faceScan.title ?? activityTitle ?? 'สแกนใบหน้าเช็คชื่อ',
+        onMatch: student => processCode(student.student_code),
+        onClose: async () => {
+          if (!document.body.contains(overlay)) return
+          try { await startQrCamera() }
+          catch (error) { showToast('เปิดกล้อง QR ต่อไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error') }
+        },
+      })
+    } catch (error) {
+      showToast(getFriendlyErrorMessage(error), 'error')
+      if (document.body.contains(overlay)) { try { await startQrCamera() } catch {} }
+    }
+  })
+
+  async function startQrCamera() {
     try {
       const Html5Qrcode = await _loadHtml5Qrcode()
       html5Qrcode = new Html5Qrcode('ccs-camera-reader')
@@ -298,5 +321,6 @@ export function openCouncilCheckinScanner(opts) {
       overlay.remove()
       onClose?.()
     }
-  })()
+  }
+  startQrCamera()
 }

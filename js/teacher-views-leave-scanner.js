@@ -1,12 +1,14 @@
-import { getActiveLeavePermission, closeLeavePermission, getStudentByCode, getTeacherByCode, createLeavePermissionByAnyTeacher } from './api.js'
+import { getActiveLeavePermission, closeLeavePermission, getStudentByCode, getTeacherByCode, createLeavePermissionByAnyTeacher, getMyClasses, getClassStudents } from './api.js'
 import { renderLeaveMonitorWidget } from './leave-monitor.js?v=10.18.25'
 import { formatLeaveCountdown } from './leave-time.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { setContent, setTitle, setActiveNav, _htmlEsc } from './teacher-views-utils.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 
 let html5QrcodeScanner = null
 let scannerTimerInterval = null
 let isProcessingLeaveCheck = false
+let leaveFaceResume = null
 
 const CAMERA_ICON_SM = `
   <svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -64,6 +66,7 @@ function pauseLeaveScannerForModal() {
 function resumeLeaveScannerAfterModal() {
   try {
     if (html5QrcodeScanner?.resume) html5QrcodeScanner.resume()
+    else if (leaveFaceResume) { const resume = leaveFaceResume; leaveFaceResume = null; void resume() }
   } catch (err) {
     console.warn('Resume scanner error:', err)
   }
@@ -569,6 +572,10 @@ export async function renderStudentLeaveScanner(teacher) {
             🔍 ตรวจสอบ
           </button>
         </div>
+        <div class="flex gap-2">
+          <select id="leave-face-class" class="min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs"><option value="">เลือกห้องเรียนก่อนสแกนใบหน้า</option></select>
+          <button id="btn-leave-face-scan" type="button" class="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white">สแกนใบหน้า</button>
+        </div>
       </div>
 
       <!-- พื้นที่แสดงผลลัพธ์การตรวจสอบ -->
@@ -593,6 +600,28 @@ export async function renderStudentLeaveScanner(teacher) {
   const scannerPanel = document.getElementById('leave-scanner-panel')
   const monitorPanel = document.getElementById('leave-monitor-panel')
   const monitorWidget = document.getElementById('leave-monitor-widget')
+
+  const faceClassSelect = document.getElementById('leave-face-class')
+  try {
+    const classes = await getMyClasses(teacher?.id ?? null)
+    faceClassSelect.innerHTML = `<option value="">เลือกห้องเรียนก่อนสแกนใบหน้า</option>${classes.map(item => `<option value="${Number(item.id)}">${_htmlEsc(item.class_name || item.name || `ห้อง ${item.id}`)}</option>`).join('')}`
+  } catch { faceClassSelect.innerHTML = '<option value="">โหลดรายชื่อห้องไม่สำเร็จ</option>' }
+  document.getElementById('btn-leave-face-scan').addEventListener('click', async () => {
+    const classId = Number(faceClassSelect.value)
+    if (!classId) { showToast('เลือกห้องเรียนก่อนสแกนใบหน้า', 'warning'); return }
+    let students = []
+    try { students = await getClassStudents(classId) } catch (error) { showToast(getFriendlyErrorMessage(error), 'error'); return }
+    if (html5QrcodeScanner) { try { await html5QrcodeScanner.stop() } catch {}; html5QrcodeScanner = null; isScanning = false }
+    leaveFaceResume = () => startScanner()
+    try {
+      await openStudentFaceScan({
+        purpose: 'room_leave', contextKind: 'class', contextKey: classId, students,
+        title: 'สแกนใบหน้า · ตรวจสอบใบอนุญาตออกนอกห้อง', closeAfterMatch: true,
+        onMatch: student => processLeaveCheck(student.student_code),
+        onClose: () => { if (!isProcessingLeaveCheck && scannerPanel && !scannerPanel.classList.contains('hidden')) resumeLeaveScannerAfterModal() },
+      })
+    } catch (error) { showToast(getFriendlyErrorMessage(error), 'error') }
+  })
 
   searchBtn.addEventListener('click', () => {
     const code = searchInput.value.trim()
@@ -744,6 +773,7 @@ async function processLeaveCheck(studentCode) {
 export function cleanupLeaveScanner() {
   document.getElementById('leave-scan-modal')?.remove()
   isProcessingLeaveCheck = false
+  leaveFaceResume = null
 
   if (scannerTimerInterval) {
     clearInterval(scannerTimerInterval)

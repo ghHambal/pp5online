@@ -108,12 +108,16 @@ export async function renderPrayerFaceEnrollment(root) {
         list.innerHTML = students.length ? students.map(s=>`<button type="button" data-student="${s.id}" class="flex w-full items-center gap-3 rounded-xl border border-gray-100 p-3 text-left hover:border-emerald-300 hover:bg-emerald-50">
           ${s.image_url ? `<img src="${esc(s.image_url)}" alt="" class="h-12 w-10 rounded-lg object-cover">` : '<span class="grid h-12 w-10 place-items-center rounded-lg bg-gray-100">👤</span>'}
           <span class="min-w-0 flex-1"><b class="block truncate text-sm text-gray-800">${esc(s.full_name)}</b><span class="text-xs text-gray-500">${esc(s.student_code)} · ${esc(s.main_room || '—')}</span></span>
-          <span class="rounded-full px-2 py-1 text-[11px] font-bold ${s.has_current_template ? 'bg-emerald-100 text-emerald-800' : s.has_template ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}">${s.has_current_template ? 'พร้อมใช้' : s.has_template ? 'ลงทะเบียนใหม่' : 'ยังไม่มีแม่แบบ'}</span>
+          <span class="rounded-full px-2 py-1 text-[11px] font-bold ${!s.has_consent ? 'bg-amber-100 text-amber-800' : s.has_current_template ? 'bg-emerald-100 text-emerald-800' : s.has_template ? 'bg-sky-100 text-sky-800' : 'bg-gray-100 text-gray-600'}">${!s.has_consent ? 'รอความยินยอม' : s.has_current_template ? 'พร้อมใช้' : s.has_template ? 'ลงทะเบียนใหม่' : 'ยังไม่มีแม่แบบ'}</span>
         </button>`).join('') : '<p class="rounded-xl bg-gray-50 p-4 text-center text-sm text-gray-500">ไม่พบนักเรียนในห้องที่คุณได้รับสิทธิ์</p>'
-        list.querySelectorAll('[data-student]').forEach(button => button.addEventListener('click', () => {
-          selectedStudent = students.find(s => Number(s.id) === Number(button.dataset.student))
-          if (selectedStudent.has_current_template) showVerification()
-          else showCapture()
+        list.querySelectorAll('[data-student]').forEach(button => button.addEventListener('click', async () => {
+          button.disabled = true
+          try {
+            selectedStudent = students.find(s => Number(s.id) === Number(button.dataset.student))
+            const { openPrayerFaceEnrollmentFlow } = await import('./prayer-face-enrollment-flow.js')
+            await openPrayerFaceEnrollmentFlow(selectedStudent, { source: 'advisor', onChange: () => search() })
+          } catch (error) { toast(error.message || 'เปิดหน้าลงทะเบียนใบหน้าไม่สำเร็จ', 'error') }
+          finally { button.disabled = false }
         }))
       } catch (error) { list.innerHTML = `<p class="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">ค้นหาไม่สำเร็จ: ${esc(error.message)}</p>` }
     }

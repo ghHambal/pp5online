@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js'
 import { getFriendlyErrorMessage } from './ui.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 
 const PW = 'azreg26'
 const ALL_CHECKIN_CODE = 'azreg2026'
@@ -338,6 +339,7 @@ function renderApp(data, { fromCache = false } = {}) {
               <input id="ci-manual-code" placeholder="หรือพิมพ์รหัสนักเรียน" class="min-w-0 flex-1 border border-slate-300 rounded-xl px-3 py-2.5 text-sm">
               <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold whitespace-nowrap">รายงานตัว</button>
             </form>
+            <button type="button" id="ci-face-scan" class="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-800">หรือสลับไปสแกนใบหน้า</button>
             <div class="text-center text-[11px] text-slate-400">ครั้งแรกให้กด “อนุญาต” เมื่อเบราว์เซอร์ถาม และเลือกใช้กล้องหลังของมือถือ</div>
           </div>
         </div>
@@ -355,6 +357,22 @@ function renderApp(data, { fromCache = false } = {}) {
     wrap.querySelector('#ci-scanner-modal').addEventListener('click', e => { if (e.target.id === 'ci-scanner-modal') void closeScanner() })
     feedback = { text: 'กำลังขออนุญาตใช้กล้อง… หากเบราว์เซอร์ถาม ให้กด “อนุญาต”', tone: 'pending', retryCamera: false }
     updateFeedback()
+    wrap.querySelector('#ci-face-scan').onclick = async () => {
+      await stopCamera()
+      const roster = scannerSportId ? competitionRoster(scannerSportId) : rosterForDate()
+      const studentsForScan = roster.map(row => row.student).filter(student => student?.id)
+      try {
+        await openStudentFaceScan({
+          purpose: 'futsal_attendance', contextKind: 'sports_event', contextKey: DEFAULT_EVENT,
+          students: studentsForScan, title: sportId ? 'สแกนใบหน้า · รายงานตัวกีฬา' : 'สแกนใบหน้า · รายงานตัวการแข่งขัน',
+          onMatch: student => tryCheckin(student.student_code),
+          onClose: () => { if (showScanner) void startCamera(cameraSession) },
+        })
+      } catch (error) {
+        feedback = { text: getFriendlyErrorMessage(error), tone: 'error' }; updateFeedback()
+        if (showScanner) void startCamera(cameraSession)
+      }
+    }
     void startCamera(session)
   }
 

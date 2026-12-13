@@ -1,5 +1,6 @@
 import { renderAwardsStaff } from './sports-awards-admin.js'
 import { supabase } from './supabase.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 import { getFriendlyErrorMessage } from './ui.js'
 import { getSystemConfig } from './api.js'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1106'
@@ -743,7 +744,10 @@ async function _renderAdvisorListTab(body,teacher,rooms,roomNames,category) {
               <b class="text-sm">${esc(s.full_name)}</b>
               <p class="text-xs text-gray-500">${esc(s.student_code)} · ${esc(category==='ศาสนา'?s.religion_room:s.main_room)}${s.profile_id?'':' · <span class="text-amber-500">ยังไม่เปิดบัญชี</span>'}</p>
             </div>
-            <button data-advisor-remove="${s.id}" data-name="${esc(s.full_name)}" class="px-3 py-1.5 border border-red-100 text-red-500 rounded-lg text-xs font-semibold hover:bg-red-50 transition flex-shrink-0">🗑️ ลบออกจากห้อง</button>
+            <div class="flex flex-shrink-0 flex-col gap-1.5">
+              <button data-advisor-face-enroll="${s.id}" data-name="${esc(s.full_name)}" class="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-left text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">🧑‍🦱 ลงทะเบียนใบหน้า</button>
+              <button data-advisor-remove="${s.id}" data-name="${esc(s.full_name)}" class="rounded-lg border border-red-100 px-3 py-1.5 text-left text-xs font-semibold text-red-500 transition hover:bg-red-50">🗑️ ลบออกจากห้อง</button>
+            </div>
           </div>`
         }).join('') || '<p class="p-8 text-center text-gray-400">ไม่พบนักเรียนในห้องนี้</p>'}
       </div>`
@@ -751,6 +755,18 @@ async function _renderAdvisorListTab(body,teacher,rooms,roomNames,category) {
     body.querySelectorAll('[data-shortcut]').forEach(b=>b.addEventListener('click',()=>{
       const fn = window[b.dataset.shortcut]
       if (typeof fn === 'function') fn(roomNames[0])
+    }))
+
+    body.querySelectorAll('[data-advisor-face-enroll]').forEach(button=>button.addEventListener('click',async()=>{
+      button.disabled=true
+      try {
+        const student=(students||[]).find(item=>Number(item.id)===Number(button.dataset.advisorFaceEnroll))
+        const { openPrayerFaceEnrollmentFlow } = await import('./prayer-face-enrollment-flow.js')
+        await openPrayerFaceEnrollmentFlow(student,{source:'advisor',onChange:status=>{
+          button.textContent=status?.has_current_template?'✅ ลงทะเบียนแล้ว · แก้ไข':'🧑‍🦱 ลงทะเบียนใบหน้า'
+        }})
+      } catch(error) { toast(error.message||'เปิดหน้าลงทะเบียนใบหน้าไม่สำเร็จ','error') }
+      finally { button.disabled=false }
     }))
 
     body.querySelectorAll('[data-advisor-remove]').forEach(b=>b.addEventListener('click',async()=>{
@@ -910,6 +926,7 @@ async function _renderAdvisorShirtPaymentTab(body,teacher,rooms,roomNames,select
           <div class="rounded-2xl bg-slate-900 p-4 space-y-3">
             <div id="advisor-shirt-pay-camera" class="w-full aspect-square rounded-xl overflow-hidden bg-black/40" style="display:none"></div>
             <button type="button" id="advisor-shirt-pay-camera-toggle" ${bothZero?'disabled':''} class="w-full py-3 rounded-xl bg-pink-600 hover:bg-pink-700 disabled:bg-gray-400 text-white text-sm font-bold">📷 เปิดกล้องสแกน QR</button>
+            <button type="button" id="advisor-shirt-pay-face" ${bothZero?'disabled':''} class="w-full rounded-xl border border-emerald-700/50 bg-emerald-950/60 px-3 py-2.5 text-xs font-bold text-emerald-300 disabled:opacity-50">หรือสแกนใบหน้าเพื่อค้นหานักเรียน</button>
             <div id="advisor-shirt-pay-feedback"></div>
           </div>
           <div class="rounded-2xl bg-gray-50 border border-gray-200 p-4 space-y-4">
@@ -1006,6 +1023,11 @@ async function _renderAdvisorShirtPaymentTab(body,teacher,rooms,roomNames,select
       if(scanning){await stopScanner();reader.style.display='none';btn.textContent='📷 เปิดกล้องสแกน QR';return}
       try{const Html5Qrcode=await _loadHtml5QrcodeAtt();reader.style.display='block';html5Qrcode=new Html5Qrcode('advisor-shirt-pay-camera');let lastCode=null,lastTime=0;await html5Qrcode.start({facingMode:'environment'},{fps:15,aspectRatio:1},decodedText=>{if(decodedText===lastCode&&Date.now()-lastTime<2000)return;lastCode=decodedText;lastTime=Date.now();let code=decodedText;if(code.startsWith('SQ:'))code=code.split(':')[1];commitPayment(students.find(s=>s.student_code===code),'qr')});scanning=true;btn.textContent='⏹ ปิดกล้อง'}catch(e){feedback(false,'เปิดกล้องไม่สำเร็จ',e.message);await stopScanner();reader.style.display='none'}
     }
+    body.querySelector('#advisor-shirt-pay-face').onclick=async()=>{
+      await stopScanner();body.querySelector('#advisor-shirt-pay-camera').style.display='none';body.querySelector('#advisor-shirt-pay-camera-toggle').textContent='📷 เปิดกล้องสแกน QR'
+      try{await openStudentFaceScan({purpose:'sports_transactions',contextKind:'advisor_room',contextKey:room,students,title:`สแกนใบหน้า · รับชำระค่าเสื้อ · ${room}`,onMatch:student=>commitPayment(student,'face')})}
+      catch(e){feedback(false,'เปิดสแกนใบหน้าไม่สำเร็จ',getFriendlyErrorMessage(e))}
+    }
     body.querySelector('#advisor-shirt-pay-csv').onclick=()=>{const unpaid=students.filter(s=>!paidOf(s.id));const rows=['รหัส,ชื่อ-สกุล,ห้องสามัญ,ห้องศาสนา,สี,ไซซ์เสื้อ,ยอดที่ต้องชำระ',...unpaid.map(s=>[s.student_code,s.full_name,s.main_room,s.religion_room,s.house_color,s.sports_shirt_size,amountFor(s)].map(x=>`"${String(x||'').replaceAll('"','""')}"`).join(','))];const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\n')],{type:'text/csv'}));a.download=`ยังไม่ชำระค่าเสื้อ-${room}.csv`;a.click();URL.revokeObjectURL(a.href)}
     renderSummary();renderList();renderRecent()
   }catch(e){console.error(e);body.innerHTML=`<div class="p-8 text-center text-red-500">โหลดข้อมูลค่าเสื้อไม่สำเร็จ: ${esc(getFriendlyErrorMessage(e))}</div>`}
@@ -1069,6 +1091,7 @@ async function _renderAdvisorCheckinTab(body,teacher,rooms,roomNames) {
           <div class="rounded-2xl bg-slate-900 p-4 space-y-3">
             <div id="advisor-checkin-camera" class="w-full aspect-square rounded-xl overflow-hidden bg-black/40" style="display:none"></div>
             <button type="button" id="advisor-checkin-camera-toggle" ${active?'':'disabled'} class="w-full py-3 rounded-xl bg-pink-600 hover:bg-pink-700 disabled:bg-gray-400 text-white text-sm font-bold">📷 เปิดกล้องสแกน QR</button>
+            <button type="button" id="advisor-checkin-face" ${active?'':'disabled'} class="w-full rounded-xl border border-emerald-700/50 bg-emerald-950/60 px-3 py-2.5 text-xs font-bold text-emerald-300 disabled:opacity-50">หรือสแกนใบหน้าเพื่อเช็คชื่อ</button>
             <div id="advisor-checkin-feedback"></div>
           </div>
           <div class="rounded-2xl bg-gray-50 border border-gray-200 p-4 space-y-4">
@@ -1145,6 +1168,7 @@ async function _renderAdvisorCheckinTab(body,teacher,rooms,roomNames) {
       sessionDate=e.target.value
       active=backfillEnabled?true:(isScheduledToday && sessionDate===todayStr)
       body.querySelector('#advisor-checkin-camera-toggle').disabled=!active
+      body.querySelector('#advisor-checkin-face').disabled=!active
       body.querySelector('#advisor-checkin-code').disabled=!active
       body.querySelector('#advisor-checkin-submit').disabled=!active
       renderBanner();renderSummary();renderList()
@@ -1156,6 +1180,12 @@ async function _renderAdvisorCheckinTab(body,teacher,rooms,roomNames) {
       const btn=body.querySelector('#advisor-checkin-camera-toggle'),reader=body.querySelector('#advisor-checkin-camera')
       if(scanning){await stopScanner();reader.style.display='none';btn.textContent='📷 เปิดกล้องสแกน QR';return}
       try{const Html5Qrcode=await _loadHtml5QrcodeAtt();reader.style.display='block';html5Qrcode=new Html5Qrcode('advisor-checkin-camera');let lastCode=null,lastTime=0;await html5Qrcode.start({facingMode:'environment'},{fps:15,aspectRatio:1},decodedText=>{if(decodedText===lastCode&&Date.now()-lastTime<2000)return;lastCode=decodedText;lastTime=Date.now();let code=decodedText;if(code.startsWith('SQ:'))code=code.split(':')[1];const student=students.find(s=>s.student_code===code);_playScanBeepAtt(!!student);commitCheckin(student,'qr')});scanning=true;btn.textContent='⏹ ปิดกล้อง'}catch(e){feedback(false,'เปิดกล้องไม่สำเร็จ',e.message);await stopScanner();reader.style.display='none'}
+    }
+    body.querySelector('#advisor-checkin-face').onclick=async()=>{
+      if(!active)return
+      await stopScanner();body.querySelector('#advisor-checkin-camera').style.display='none';body.querySelector('#advisor-checkin-camera-toggle').textContent='📷 เปิดกล้องสแกน QR'
+      try{await openStudentFaceScan({purpose:'sports_attendance',contextKind:'advisor_room',contextKey:room,students,title:`สแกนใบหน้า · เช็คชื่อเข้าสี · ${room}`,onMatch:student=>commitCheckin(student,'face')})}
+      catch(e){feedback(false,'เปิดสแกนใบหน้าไม่สำเร็จ',getFriendlyErrorMessage(e))}
     }
     renderBanner();renderSummary();renderList();renderRecent()
   } catch(e) { console.error(e); body.innerHTML=`<div class="p-8 text-center text-red-500">โหลดข้อมูลเช็คชื่อเข้าสีวันแรกไม่สำเร็จ: ${esc(getFriendlyErrorMessage(e))}</div>` }

@@ -4,6 +4,7 @@
 import { getClassStudents, getScoreColumns, getStudentScores, saveStudentScore, getMyClasses, getLifeSkillColumns, getSystemConfig, getClassByIdFull } from './api.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { isLifeSkillGroup } from './skill-groups.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 // สำคัญ: ชื่อคอลัมน์อัตโนมัติ (เช่น "การมาเรียน") เป็นวลีธรรมดาที่ครูวิชาอื่นอาจตั้งชื่อคอลัมน์ของตัวเอง
 // ซ้ำกันได้โดยบังเอิญ — ห้าม exclude แบบ global ตามชื่ออย่างเดียว ต้องเช็คบริบทห้อง (skill_group/subject_group)
 // ก่อนเสมอ ว่าห้องนี้เป็นห้องศาสนา/ทักษะชีวิตจริงไหม ถึงจะ exclude ชื่อกลุ่มนั้น (ดู _buildExcludedNames)
@@ -187,6 +188,7 @@ function _renderScannerOverlay({ classId, className, students, eligibleCols, cur
           ยกกล้องส่อง QR ของนักเรียนเพื่อบันทึกคะแนน
         </div>
       </div>
+      <button id="sqs-face-scan" type="button" class="w-full rounded-xl border border-emerald-700/50 bg-emerald-950/50 px-3 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-900/60">หรือสแกนใบหน้าเพื่อเลือกรายชื่อนักเรียน</button>
 
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
         <div class="flex items-center justify-between gap-2 mb-2">
@@ -245,7 +247,10 @@ function _renderScannerOverlay({ classId, className, students, eligibleCols, cur
   if (colSelect) colSelect.addEventListener('change', e => { currentColumnId = parseInt(e.target.value) })
 
   async function pauseCamera() { if (html5Qrcode) { try { await html5Qrcode.pause(true) } catch {} } }
-  async function resumeCamera() { if (html5Qrcode) { try { html5Qrcode.resume() } catch {} } }
+  async function resumeCamera() {
+    if (html5Qrcode) { try { html5Qrcode.resume(); return } catch {} }
+    if (document.body.contains(overlay)) await startQrCamera()
+  }
 
   function openScorePopup(student) {
     popupOpen = true
@@ -336,28 +341,41 @@ function _renderScannerOverlay({ classId, className, students, eligibleCols, cur
     openScorePopup(student)
   }
 
+  async function startQrCamera() {
+    try {
+      const Html5Qrcode = await _loadHtml5Qrcode()
+      html5Qrcode = new Html5Qrcode('sqs-camera-reader')
+      await html5Qrcode.start({ facingMode: 'environment' }, { fps: 25, aspectRatio: 1.0 }, decodedText => {
+        if (decodedText === lastCode && Date.now() - lastTime < 2000) return
+        lastCode = decodedText; lastTime = Date.now()
+        processScan(decodedText)
+      }, () => {})
+    } catch (err) {
+      showToast('ไม่สามารถเปิดกล้อง QR ได้: ' + getFriendlyErrorMessage(err), 'error')
+    }
+  }
+
+  overlay.querySelector('#sqs-face-scan').addEventListener('click', async () => {
+    if (popupOpen) return
+    if (html5Qrcode) { try { await html5Qrcode.stop() } catch {} html5Qrcode = null }
+    try {
+      await openStudentFaceScan({
+        purpose: 'grade_selection', contextKind: 'class', contextKey: classId, students,
+        title: `เลือกนักเรียนก่อนบันทึกคะแนน · ${className}`,
+        closeAfterMatch: true,
+        onMatch: student => processScan(student.student_code),
+        onClose: () => { if (!popupOpen && document.body.contains(overlay)) startQrCamera() },
+      })
+    } catch (err) {
+      showToast(getFriendlyErrorMessage(err), 'error')
+      startQrCamera()
+    }
+  })
+
   overlay.querySelector('#sqs-close').addEventListener('click', async () => {
     if (html5Qrcode) { try { await html5Qrcode.stop() } catch {} }
     overlay.remove()
   })
 
-  ;(async () => {
-    try {
-      const Html5Qrcode = await _loadHtml5Qrcode()
-      html5Qrcode = new Html5Qrcode('sqs-camera-reader')
-      await html5Qrcode.start(
-        { facingMode: 'environment' },
-        { fps: 25, aspectRatio: 1.0 },
-        (decodedText) => {
-          if (decodedText === lastCode && Date.now() - lastTime < 2000) return
-          lastCode = decodedText; lastTime = Date.now()
-          processScan(decodedText)
-        },
-        () => {},
-      )
-    } catch (err) {
-      showToast('ไม่สามารถเปิดกล้องได้: ' + (getFriendlyErrorMessage(err)), 'error')
-      overlay.remove()
-    }
-  })()
+  startQrCamera()
 }

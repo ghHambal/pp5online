@@ -20,6 +20,7 @@ import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { formatLeaveCountdown } from './leave-time.js'
 import { openAttendanceAIAssistant } from './attendance-ai.js'
+import { openStudentFaceScan } from './student-face-scan.js'
 import { showToast, showDangerConfirm, showSuccessModal, getFriendlyErrorMessage } from './ui.js'
 import {
   setContent, setTitle, setActiveNav, _htmlEsc, _fmtDate, _parseDateOnly,
@@ -2139,6 +2140,7 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
             </div>
           </div>
         </div>
+        <button id="btn-att-face-scan" type="button" class="w-full mb-3 rounded-xl border border-emerald-700/50 bg-emerald-950/60 px-3 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-900">หรือสลับไปสแกนใบหน้า</button>
 
         <!-- Feedback Panel (Dynamic) -->
         <div id="scan-feedback-panel" class="mb-4 min-h-[100px]">
@@ -2262,6 +2264,31 @@ function _openAttFormModal(teacher, classData, students, attMap, sessN, date, sa
     try {
       const Html5Qrcode = await _loadHtml5Qrcode()
       html5Qrcode = new Html5Qrcode("att-camera-reader")
+
+      overlay.querySelector('#btn-att-face-scan').addEventListener('click', async () => {
+        if (html5Qrcode) { try { await html5Qrcode.stop() } catch {} html5Qrcode = null }
+        try {
+          await openStudentFaceScan({
+            purpose: 'class_attendance', contextKind: 'class', contextKey: saveClassId, students,
+            title: `สแกนใบหน้าเช็คชื่อ · ${classData.class_name}`,
+            onMatch: student => processScan(student.student_code),
+            onClose: async () => {
+              if (!document.body.contains(overlay)) return
+              try {
+                const Scanner = await _loadHtml5Qrcode()
+                html5Qrcode = new Scanner('att-camera-reader')
+                await html5Qrcode.start({ facingMode: 'environment' }, { fps: 25, aspectRatio: 1.0 }, decodedText => processScan(decodedText), () => {})
+              } catch (error) { showToast('เปิดกล้อง QR ต่อไม่สำเร็จ: ' + error.message, 'error') }
+            },
+          })
+        } catch (error) {
+          showToast(getFriendlyErrorMessage(error), 'error')
+          if (document.body.contains(overlay) && !html5Qrcode) {
+            html5Qrcode = new Html5Qrcode('att-camera-reader')
+            await html5Qrcode.start({ facingMode: 'environment' }, { fps: 25, aspectRatio: 1.0 }, decodedText => processScan(decodedText), () => {})
+          }
+        }
+      })
 
       let lastCode = null
       let lastTime = 0
