@@ -91,19 +91,47 @@ async function loadHumanLiveness() {
   return human
 }
 
+async function readModelResponse(response, label, onProgress) {
+  if (!response.ok) throw new Error(`ดาวน์โหลด ${label} ไม่สำเร็จ (HTTP ${response.status})`)
+  if (!response.body?.getReader) {
+    reportProgress(onProgress, `กำลังดาวน์โหลด ${label}…`)
+    return response.arrayBuffer()
+  }
+  const total = Number(response.headers.get('content-length'))
+  const reader = response.body.getReader()
+  const buffer = total > 0 ? new Uint8Array(total) : null
+  const chunks = buffer ? null : []
+  let loaded = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (buffer) buffer.set(value, loaded)
+    else chunks.push(value)
+    loaded += value.byteLength
+    const size = `${(loaded / 1_048_576).toFixed(1)} MB`
+    const progress = total > 0 ? ` (${Math.min(100, Math.round(loaded / total * 100))}%)` : ''
+    reportProgress(onProgress, `กำลังดาวน์โหลด ${label} ${size}${progress}…`)
+  }
+  if (buffer) return loaded === buffer.byteLength ? buffer.buffer : buffer.slice(0, loaded).buffer
+  const bytes = new Uint8Array(loaded)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength }
+  return bytes.buffer
+}
+
 async function fetchRecognitionModels(base, onProgress) {
-  reportProgress(onProgress, 'กำลังดาวน์โหลดโมเดล YuNet และ SFace…')
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 90_000)
+  const timer = setTimeout(() => controller.abort(), 180_000)
   try {
-    const [yunetResponse, sfaceResponse] = await Promise.all([
-      fetch(`${base}yunet.onnx`, { cache: 'force-cache', signal: controller.signal }),
-      fetch(`${base}sface-int8.onnx`, { cache: 'force-cache', signal: controller.signal }),
-    ])
-    if (!yunetResponse.ok || !sfaceResponse.ok) throw new Error('ดาวน์โหลดโมเดล YuNet/SFace ไม่สำเร็จ กรุณาลองใหม่')
-    return await Promise.all([yunetResponse.arrayBuffer(), sfaceResponse.arrayBuffer()])
+    reportProgress(onProgress, 'กำลังดาวน์โหลดโมเดลตรวจจับ YuNet…')
+    const yunetResponse = await fetch(`${base}yunet.onnx`, { cache: 'force-cache', signal: controller.signal })
+    const yunetBytes = await readModelResponse(yunetResponse, 'YuNet', onProgress)
+    reportProgress(onProgress, 'YuNet พร้อมแล้ว · กำลังดาวน์โหลดโมเดลจับคู่ SFace…')
+    const sfaceResponse = await fetch(`${base}sface-int8.onnx`, { cache: 'force-cache', signal: controller.signal })
+    const sfaceBytes = await readModelResponse(sfaceResponse, 'SFace', onProgress)
+    return [yunetBytes, sfaceBytes]
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('ดาวน์โหลดโมเดล YuNet/SFace นานเกิน 90 วินาที ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')
+    if (error.name === 'AbortError') throw new Error('ดาวน์โหลดโมเดลนานเกิน 180 วินาที กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')
     throw error
   } finally {
     clearTimeout(timer)
@@ -112,11 +140,9 @@ async function fetchRecognitionModels(base, onProgress) {
 
 async function loadModel(onProgress) {
   const base = `${import.meta.env.BASE_URL || '/'}opencv-face/`
-  const [cv, [yunetBytes, sfaceBytes]] = await Promise.all([
-    loadOpenCv(onProgress),
-    fetchRecognitionModels(base, onProgress),
-  ])
-  reportProgress(onProgress, 'กำลังเตรียมตัวตรวจจับและจับคู่ใบหน้า…')
+  const cv = await loadOpenCv(onProgress)
+  const [yunetBytes, sfaceBytes] = await fetchRecognitionModels(base, onProgress)
+  reportProgress(onProgress, 'ดาวน์โหลดครบแล้ว · กำลังเตรียมตัวตรวจจับและจับคู่ใบหน้า…')
   for (const path of ['/prayer-yunet.onnx', '/prayer-sface-int8.onnx']) {
     try { cv.FS_unlink(path) } catch {}
   }
