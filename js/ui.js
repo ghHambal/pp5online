@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1270'
+import { APP_VERSION } from './version.js?v=10.22.1271'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1271': [
+    'ปรับสแกนใบหน้าเพื่อตรวจใบอนุญาตออกนอกห้อง ให้ค้นหานักเรียนอัตโนมัติจากทุกห้องที่ครูรับผิดชอบในภาคเรียนปัจจุบัน ไม่ต้องเลือกห้องก่อนสแกน',
+  ],
   '10.22.1270': [
     'เพิ่มฮับวิธีสแกนสำหรับผู้ดูแล เปิดหรือปิด QR Code และใบหน้าแยกตามงานละหมาด ห้องเรียน คะแนน อนุญาตออกห้อง สภา กีฬา และฟุตซอล',
   ],
