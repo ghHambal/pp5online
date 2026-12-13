@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1247'
+import { APP_VERSION } from './version.js?v=10.22.1256'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1256': [
+    'ปรับการเตรียมโมเดล YuNet/SFace ให้แยกจากโมเดล liveness แสดงสถานะโหลด และแจ้งเมื่อใช้เวลานานผิดปกติ',
+  ],
   '10.22.1255': [
     'เปลี่ยนการตรวจจับและเทียบใบหน้าเป็น OpenCV YuNet + SFace พร้อมบังคับลงทะเบียนแม่แบบใหม่ และคงการสแกน QR กับการตรวจ liveness',
   ],

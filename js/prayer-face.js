@@ -3,41 +3,71 @@ const MIN_FACE_CONFIDENCE = 0.6
 const MIN_LIVENESS_SCORE = 0.6
 const MIN_FACE_EDGE = 64
 let modelPromise
+let openCvPromise
+let livenessPromise
 
-function waitForOpenCv() {
+function withTimeout(promise, timeoutMs, message) {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs) }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+function reportProgress(onProgress, message) {
+  if (typeof onProgress === 'function') onProgress(message)
+}
+
+function waitForOpenCv(timeoutMs = 90_000) {
   if (window.cv?.FaceDetectorYN) return Promise.resolve(window.cv)
   return new Promise((resolve, reject) => {
     const startedAt = Date.now()
     const check = () => {
       if (window.cv?.FaceDetectorYN && window.cv?.readNetFromONNX && window.cv?.FS_createDataFile) {
         resolve(window.cv)
-      } else if (Date.now() - startedAt > 120_000) {
-        reject(new Error('โหลด OpenCV สำหรับสแกนใบหน้าไม่สำเร็จ กรุณาลองใหม่'))
+      } else if (Date.now() - startedAt > timeoutMs) {
+        reject(new Error('เตรียม OpenCV ไม่สำเร็จเกิน 90 วินาที ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'))
       } else setTimeout(check, 50)
     }
     check()
   })
 }
 
-async function loadOpenCv() {
-  if (!window.cv?.FaceDetectorYN) {
-    const script = document.createElement('script')
-    script.src = `${import.meta.env.BASE_URL || '/'}opencv-face/opencv.js`
-    script.async = true
-    const loaded = new Promise((resolve, reject) => {
-      script.onload = resolve
-      script.onerror = () => reject(new Error('โหลด OpenCV.js ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'))
+function loadOpenCv(onProgress) {
+  if (window.cv?.FaceDetectorYN) return waitForOpenCv()
+  if (!openCvPromise) {
+    openCvPromise = (async () => {
+      reportProgress(onProgress, 'กำลังโหลด OpenCV.js… ครั้งแรกอาจใช้เวลาตามความเร็วอินเทอร์เน็ต')
+      const script = document.createElement('script')
+      script.src = `${import.meta.env.BASE_URL || '/'}opencv-face/opencv.js`
+      script.async = true
+      script.dataset.prayerOpencv = 'true'
+      const loaded = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('ดาวน์โหลด OpenCV.js นานเกิน 90 วินาที ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')), 90_000)
+        script.onload = () => { clearTimeout(timer); resolve() }
+        script.onerror = () => { clearTimeout(timer); reject(new Error('โหลด OpenCV.js ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')) }
+        document.head.append(script)
+      })
+      try {
+        await loaded
+        return await waitForOpenCv()
+      } catch (error) {
+        script.remove()
+        throw error
+      }
+    })().catch(error => {
+      openCvPromise = null
+      throw error
     })
-    document.head.append(script)
-    await loaded
   }
-  return waitForOpenCv()
+  return openCvPromise
 }
 
 async function loadHumanLiveness() {
   const { Human } = await import('@vladmandic/human')
   const base = `${import.meta.env.BASE_URL || '/'}prayer-face-models/`
   const human = new Human({
+    backend: 'webgl',
     modelBasePath: base,
     cacheModels: true,
     face: {
@@ -57,19 +87,36 @@ async function loadHumanLiveness() {
     segmentation: { enabled: false },
     gesture: { enabled: false },
   })
-  await human.load()
+  await withTimeout(human.load(), 90_000, 'เตรียมโมเดลตรวจ liveness นานเกิน 90 วินาที กรุณาลองใหม่หรือใช้ QR Code')
   return human
 }
 
-async function loadModel() {
-  const [cv, human] = await Promise.all([loadOpenCv(), loadHumanLiveness()])
+async function fetchRecognitionModels(base, onProgress) {
+  reportProgress(onProgress, 'กำลังดาวน์โหลดโมเดล YuNet และ SFace…')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 90_000)
+  try {
+    const [yunetResponse, sfaceResponse] = await Promise.all([
+      fetch(`${base}yunet.onnx`, { cache: 'force-cache', signal: controller.signal }),
+      fetch(`${base}sface-int8.onnx`, { cache: 'force-cache', signal: controller.signal }),
+    ])
+    if (!yunetResponse.ok || !sfaceResponse.ok) throw new Error('ดาวน์โหลดโมเดล YuNet/SFace ไม่สำเร็จ กรุณาลองใหม่')
+    return await Promise.all([yunetResponse.arrayBuffer(), sfaceResponse.arrayBuffer()])
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('ดาวน์โหลดโมเดล YuNet/SFace นานเกิน 90 วินาที ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function loadModel(onProgress) {
   const base = `${import.meta.env.BASE_URL || '/'}opencv-face/`
-  const [yunetResponse, sfaceResponse] = await Promise.all([
-    fetch(`${base}yunet.onnx`, { cache: 'force-cache' }),
-    fetch(`${base}sface-int8.onnx`, { cache: 'force-cache' }),
+  const [cv, [yunetBytes, sfaceBytes]] = await Promise.all([
+    loadOpenCv(onProgress),
+    fetchRecognitionModels(base, onProgress),
   ])
-  if (!yunetResponse.ok || !sfaceResponse.ok) throw new Error('ดาวน์โหลดโมเดล YuNet/SFace ไม่สำเร็จ กรุณาลองใหม่')
-  const [yunetBytes, sfaceBytes] = await Promise.all([yunetResponse.arrayBuffer(), sfaceResponse.arrayBuffer()])
+  reportProgress(onProgress, 'กำลังเตรียมตัวตรวจจับและจับคู่ใบหน้า…')
   for (const path of ['/prayer-yunet.onnx', '/prayer-sface-int8.onnx']) {
     try { cv.FS_unlink(path) } catch {}
   }
@@ -77,17 +124,29 @@ async function loadModel() {
   cv.FS_createDataFile('/', 'prayer-sface-int8.onnx', new Uint8Array(sfaceBytes), true, false, false)
   const detector = new cv.FaceDetectorYN('/prayer-yunet.onnx', '', new cv.Size(320, 320), 0.8, 0.3, 5000)
   const recognizer = cv.readNetFromONNX('/prayer-sface-int8.onnx')
-  return { cv, detector, recognizer, human }
+  reportProgress(onProgress, 'โมเดลใบหน้าพร้อมแล้ว')
+  return { cv, detector, recognizer }
 }
 
-export async function getPrayerFaceModel() {
+export async function getPrayerFaceModel({ onProgress } = {}) {
   if (!modelPromise) {
-    modelPromise = loadModel().catch(error => {
+    modelPromise = loadModel(onProgress).catch(error => {
       modelPromise = null
       throw error
     })
   }
   return modelPromise
+}
+
+export async function preparePrayerFaceLiveness(onProgress) {
+  if (!livenessPromise) {
+    reportProgress(onProgress, 'กำลังเตรียมโมเดลตรวจ liveness…')
+    livenessPromise = loadHumanLiveness().catch(error => {
+      livenessPromise = null
+      throw error
+    })
+  }
+  return livenessPromise
 }
 
 export async function startPrayerFaceCamera(video) {
@@ -202,7 +261,9 @@ function intersectionOverUnion(left, right) {
 }
 
 async function getLiveFaces(model, source) {
-  const result = await model.human.detect(source)
+  const human = model.human || await preparePrayerFaceLiveness()
+  model.human = human
+  const result = await human.detect(source)
   return (result.face ?? []).map(face => ({
     box: Array.isArray(face.box) ? face.box.map(Number) : [],
     real: Number(face.real),

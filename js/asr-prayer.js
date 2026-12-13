@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { startPrayerCamera } from './prayer-camera.js?v=10.22.1230'
-import { getPrayerFaceEmbeddings, getPrayerFaceModel, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { getPrayerFaceEmbeddings, getPrayerFaceModel, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const bangkokDate = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date())
@@ -658,10 +658,14 @@ export async function renderAsrPrayerView(root, actor = null, { onBack = null } 
   })
   root.querySelector('#asr-camera-stop')?.addEventListener('click',async()=>{if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null;window._activePrayerScannerState=null}const button=root.querySelector('#asr-camera-start');if(button){button.disabled=false;button.textContent='เปิดกล้องสแกน QR'}focusScannerGun()})
   root.querySelector('#asr-face-start')?.addEventListener('click',async event=>{
-    const button=event.currentTarget;button.disabled=true;button.textContent='กำลังเตรียมโมเดล…'
+    const button=event.currentTarget;button.disabled=true
+    const report=message=>{button.textContent=message}
+    button.textContent='กำลังเตรียมโมเดลใบหน้า…'
     try{
       if(camera){await camera.stop().catch(()=>{});await camera.clear().catch(()=>{});camera=null}
-      faceHuman=await getPrayerFaceModel();window._activePrayerScannerState={asrMode:true,faceMode:true,html5Qrcode:null}
+      faceHuman=await getPrayerFaceModel({onProgress:report})
+      await preparePrayerFaceLiveness(report)
+      window._activePrayerScannerState={asrMode:true,faceMode:true,html5Qrcode:null}
       const video=root.querySelector('#asr-face-video');video.classList.remove('hidden');root.querySelector('#asr-camera-reader')?.classList.add('hidden');root.querySelector('#asr-qr-overlay')?.classList.add('hidden');root.querySelector('#asr-scanner-view')?.classList.replace('aspect-square','aspect-[4/3]');faceStream=await startPrayerFaceCamera(video)
       button.classList.add('hidden');root.querySelector('#asr-face-stop')?.classList.remove('hidden');focusScannerGun();showToast('เปิดกล้องสแกนใบหน้าแล้ว','success')
       faceTimer=setInterval(async()=>{

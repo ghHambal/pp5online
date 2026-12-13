@@ -1,6 +1,6 @@
 import { supabase } from './supabase.js'
 import { showToast } from './ui.js'
-import { getPrayerFaceEmbedding, getPrayerFaceEmbeddings, getPrayerFaceModel, averagePrayerFaceEmbeddings, PRAYER_FACE_MODEL_VERSION, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { getPrayerFaceEmbedding, getPrayerFaceEmbeddings, getPrayerFaceModel, preparePrayerFaceLiveness, averagePrayerFaceEmbeddings, PRAYER_FACE_MODEL_VERSION, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const rpc = async (name, args = {}) => {
@@ -145,16 +145,18 @@ export async function renderPrayerFaceEnrollment(root) {
     target.querySelector('#prayer-face-cancel').addEventListener('click', closeCapture)
     target.querySelector('#prayer-face-start').addEventListener('click', async event => {
       const button = event.currentTarget
-      button.disabled = true; button.textContent = 'กำลังเตรียมโมเดล…'
+      const status = target.querySelector('#prayer-face-status')
+      const report = message => { button.textContent = message; status.textContent = message }
+      button.disabled = true; report('กำลังเริ่มระบบสแกนใบหน้า…')
       try {
-        model = await getPrayerFaceModel()
+        model = await getPrayerFaceModel({ onProgress: report })
         const video = target.querySelector('#prayer-face-video')
         target.querySelector('#prayer-face-camera-box').classList.remove('hidden')
         stream = await startPrayerFaceCamera(video)
         button.classList.add('hidden')
         target.querySelector('#prayer-face-sample').classList.remove('hidden')
         target.querySelector('#prayer-face-status').textContent = 'กล้องพร้อมแล้ว · ขยับเข้าใกล้หรือถอยออกจนใบหน้าอยู่พอดีในเส้นประ แล้วถ่ายตามมุมที่แสดง'
-      } catch (error) { toast(error.message || 'เปิดกล้องไม่สำเร็จ', 'error'); button.disabled = false; button.textContent = 'ลองเปิดกล้องอีกครั้ง' }
+      } catch (error) { report(error.message || 'เปิดกล้องไม่สำเร็จ'); toast(error.message || 'เปิดกล้องไม่สำเร็จ', 'error'); button.disabled = false; button.textContent = 'ลองเปิดกล้องอีกครั้ง' }
     })
     target.querySelector('#prayer-face-sample').addEventListener('click', async event => {
       const button = event.currentTarget
@@ -237,7 +239,9 @@ export async function renderPrayerFaceEnrollment(root) {
       start.disabled = true
       start.textContent = 'กำลังเปิดกล้อง…'
       try {
-        model = model || await getPrayerFaceModel()
+        const report = message => { start.textContent = message; status.textContent = message }
+        model = model || await getPrayerFaceModel({ onProgress: report })
+        await preparePrayerFaceLiveness(report)
         const video = target.querySelector('#prayer-face-verify-video')
         target.querySelector('#prayer-face-verify-camera-box').classList.remove('hidden')
         stream = await startPrayerFaceCamera(video)

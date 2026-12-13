@@ -33,14 +33,14 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1230'
+import { APP_VERSION } from './version.js?v=10.22.1256'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
 import { openMyCertificatesModal } from './student-certificates-modal.js'
 import { startPrayerCamera } from './prayer-camera.js?v=10.22.1127'
 import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1230'
-import { getPrayerFaceEmbeddings, getPrayerFaceModel, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
+import { getPrayerFaceEmbeddings, getPrayerFaceModel, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js'
 import { academicTermKey, collectAcademicTerms, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { renderRegradeMenuCta, startRegradeMenuCountdowns } from './regrade-menu-window.js'
 
@@ -5098,10 +5098,12 @@ export async function renderStudentPrayerScanner(student, options = {}) {
     if (scanWindowExpired || inputMode !== 'camera') return
     const start = document.getElementById('prayer-face-start')
     const stop = document.getElementById('prayer-face-stop')
-    if (start) { start.disabled = true; start.textContent = 'กำลังเตรียมโมเดล…' }
+    const report = message => { if (start) start.textContent = message }
+    if (start) { start.disabled = true; report('กำลังเตรียมโมเดลใบหน้า…') }
     try {
       stopCamera()
-      prayerFaceModel = await getPrayerFaceModel()
+      prayerFaceModel = await getPrayerFaceModel({ onProgress: report })
+      await preparePrayerFaceLiveness(report)
       const video = document.getElementById('prayer-face-video')
       video?.classList.remove('hidden')
       document.getElementById('camera-reader')?.classList.add('hidden')
