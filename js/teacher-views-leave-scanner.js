@@ -3,13 +3,133 @@ import { renderLeaveMonitorWidget } from './leave-monitor.js?v=10.18.25'
 import { formatLeaveCountdown } from './leave-time.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
 import { setContent, setTitle, setActiveNav, _htmlEsc } from './teacher-views-utils.js'
-import { openStudentFaceScan } from './student-face-scan.js'
-import { assertScanMethodEnabled } from './scan-methods.js'
+import { supabase } from './supabase.js'
+import { getPrayerFaceEmbeddings, getPrayerFaceModel, preparePrayerFaceLiveness, renderPrayerFaceOverlays } from './prayer-face.js'
+import { isScanMethodEnabled } from './scan-methods.js'
 
 let html5QrcodeScanner = null
 let scannerTimerInterval = null
 let isProcessingLeaveCheck = false
-let leaveFaceResume = null
+let stopLeaveFaceLoop = null
+let leaveFaceOnlyStream = null
+
+function startLeaveFaceLoop(video, scope, { qrEnabled = true } = {}) {
+  stopLeaveFaceLoop?.()
+  let active = true
+  let busy = false
+  let timer = null
+  let model = null
+  let livenessReady = false
+  const seenAt = new Map()
+  const faceCandidates = new Map()
+  let liveFaceMatches = []
+  const overlays = document.getElementById('leave-face-overlays')
+  const status = document.getElementById('leave-face-status')
+  if (!video || !overlays || !scope) return
+  overlays.classList.remove('hidden')
+  if (status) { status.textContent = 'กำลังเตรียมระบบตรวจจับใบหน้า…'; status.classList.remove('hidden') }
+  const cosine = (left, right) => {
+    let dot = 0, leftNorm = 0, rightNorm = 0
+    for (let i = 0; i < Math.min(left.length, right.length); i++) {
+      const a = Number(left[i]), b = Number(right[i])
+      dot += a * b; leftNorm += a * a; rightNorm += b * b
+    }
+    return leftNorm && rightNorm ? dot / Math.sqrt(leftNorm * rightNorm) : 0
+  }
+  stopLeaveFaceLoop = () => {
+    active = false
+    if (timer) clearTimeout(timer)
+    liveFaceMatches = []
+    seenAt.clear()
+    faceCandidates.clear()
+    overlays.replaceChildren()
+    overlays.classList.add('hidden')
+    status?.classList.add('hidden')
+    stopLeaveFaceLoop = null
+  }
+  const step = async () => {
+    if (!active || !video.isConnected) return
+    if (isProcessingLeaveCheck || busy) { timer = setTimeout(step, 350); return }
+    busy = true
+    try {
+      if (!model) model = await getPrayerFaceModel({ onProgress: text => { if (active && status) status.textContent = text } })
+      if (!active) return
+      if (!livenessReady) {
+        await preparePrayerFaceLiveness(text => { if (active && status) status.textContent = text })
+        if (!active) return
+        livenessReady = true
+      }
+      const faces = await getPrayerFaceEmbeddings(model, video)
+      if (!active) return
+      const now = Date.now()
+      const fresh = []
+      const frameResults = new Map()
+      const matchesThisFrame = []
+      faces.forEach((face, index) => {
+        const cached = liveFaceMatches.find(item => now - item.checkedAt < 1400 && cosine(face.embedding, item.embedding) >= 0.94)
+        if (cached) { frameResults.set(index, cached.result); matchesThisFrame.push(cached) }
+        else fresh.push({ face, index })
+      })
+      if (fresh.length) {
+        const { data, error } = await supabase.rpc('prayer_face_match_room_leave_scan_batch', {
+          p_embeddings: fresh.map(item => item.face.embedding),
+          p_academic_year: scope.academicYear,
+          p_semester: scope.semester,
+        })
+        if (error) throw error
+        for (const result of data || []) {
+          const item = fresh[Number(result.face_index)]
+          if (!item) continue
+          frameResults.set(item.index, result)
+          matchesThisFrame.push({ embedding: [...item.face.embedding], result, checkedAt: now })
+        }
+      }
+      const overlayFaces = faces.map((face, index) => {
+        const matchResult = frameResults.get(index)
+        return {
+          ...face,
+          matchResult,
+          student: matchResult?.matched ? { ...matchResult.student, similarity: matchResult.similarity } : undefined,
+        }
+      })
+      liveFaceMatches = matchesThisFrame
+      renderPrayerFaceOverlays(overlays, overlayFaces, video)
+      if (status) status.textContent = qrEnabled
+        ? (faces.length ? 'กำลังตรวจใบหน้าพร้อมกับสแกน QR Code' : 'กำลังค้นหาใบหน้า · สแกน QR Code ได้พร้อมกัน')
+        : (faces.length ? 'กำลังตรวจใบหน้า' : 'กำลังค้นหาใบหน้า · หันหน้าเข้ากล้อง')
+      const matchedIds = new Set()
+      for (const face of overlayFaces) {
+        const student = face.student
+        if (!student) continue
+        matchedIds.add(student.id)
+        const previous = faceCandidates.get(student.id)
+        const count = previous && now - previous.seenAt < 3500 ? previous.count + 1 : 1
+        faceCandidates.set(student.id, { count, seenAt: now, student })
+      }
+      for (const [id, candidate] of faceCandidates) {
+        if (!matchedIds.has(id) || now - candidate.seenAt >= 3500) faceCandidates.delete(id)
+      }
+      if (!isProcessingLeaveCheck) {
+        const stable = overlayFaces.find(({ student }) => {
+          if (!student) return false
+          const candidate = faceCandidates.get(student.id)
+          return candidate?.count >= 2 && now - (seenAt.get(student.id) || 0) >= 4500
+        })
+        if (stable) {
+          seenAt.set(stable.student.id, now)
+          if (status) status.textContent = `พบ ${stable.student.full_name} · กำลังตรวจสอบใบอนุญาต`
+          void processLeaveCheck(stable.student.student_code)
+        }
+      }
+    } catch (error) {
+      if (active && status) status.textContent = `ตรวจจับใบหน้าไม่ได้ · ${error.message || 'ลองจัดแสงและหันหน้าตรง'}`
+    } finally {
+      busy = false
+      if (active) timer = setTimeout(step, 900)
+    }
+  }
+  void step()
+}
 
 const CAMERA_ICON_SM = `
   <svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -67,7 +187,6 @@ function pauseLeaveScannerForModal() {
 function resumeLeaveScannerAfterModal() {
   try {
     if (html5QrcodeScanner?.resume) html5QrcodeScanner.resume()
-    else if (leaveFaceResume) { const resume = leaveFaceResume; leaveFaceResume = null; void resume() }
   } catch (err) {
     console.warn('Resume scanner error:', err)
   }
@@ -498,7 +617,7 @@ export async function renderStudentLeaveScanner(teacher) {
     <div class="max-w-6xl mx-auto space-y-6 animate-fade pb-12">
       <div class="mb-4">
         <h3 class="text-lg font-bold text-gray-800">📋 ตรวจสอบใบอนุญาตออกนอกห้อง</h3>
-        <p class="text-xs text-gray-400 mt-0.5">ใช้กล้องสแกน QR Code บนบัตรนักเรียนเพื่อเช็คสถานะการขอออกนอกห้องเรียนและความถูกต้องของเวลา</p>
+        <p class="text-xs text-gray-400 mt-0.5">เปิดกล้องครั้งเดียว ระบบสแกน QR Code และตรวจจับใบหน้าให้พร้อมกันเพื่อตรวจสอบใบอนุญาต</p>
       </div>
 
       <div class="inline-flex flex-wrap gap-1.5 rounded-2xl bg-gray-100 p-1 border border-gray-200">
@@ -519,7 +638,7 @@ export async function renderStudentLeaveScanner(teacher) {
         <div class="flex items-center justify-between">
           <label class="flex items-center gap-1.5 text-xs font-bold text-gray-400 uppercase tracking-wider">
             ${CAMERA_ICON_SM}
-            <span>กล้องอ่าน QR Code</span>
+            <span id="leave-camera-mode-label">กล้องสแกน QR Code และใบหน้า</span>
           </label>
           <div class="flex items-center gap-2">
             <button id="btn-toggle-scanner" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5">
@@ -549,6 +668,9 @@ export async function renderStudentLeaveScanner(teacher) {
             </div>
           </div>
 
+          <div id="leave-face-overlays" class="hidden absolute inset-0 z-20 pointer-events-none"></div>
+          <div id="leave-face-status" class="hidden absolute bottom-3 left-3 right-3 z-30 pointer-events-none rounded-xl bg-slate-950/75 px-3 py-2 text-center text-xs font-semibold text-white" aria-live="polite"></div>
+
           <div id="scanner-overlay" class="absolute inset-0 pointer-events-none flex items-center justify-center">
             <p id="scanner-placeholder-text" class="text-xs text-gray-400 text-center px-6">กดปุ่ม "เปิดกล้อง" หรือป้อนรหัสประจำตัวด้านล่างเพื่อตรวจสอบ</p>
           </div>
@@ -573,7 +695,6 @@ export async function renderStudentLeaveScanner(teacher) {
             🔍 ตรวจสอบ
           </button>
         </div>
-        <button id="btn-leave-face-scan" type="button" disabled class="w-full rounded-xl bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">สแกนใบหน้า</button>
       </div>
 
       <!-- พื้นที่แสดงผลลัพธ์การตรวจสอบ -->
@@ -599,7 +720,6 @@ export async function renderStudentLeaveScanner(teacher) {
   const monitorPanel = document.getElementById('leave-monitor-panel')
   const monitorWidget = document.getElementById('leave-monitor-widget')
 
-  const faceScanButton = document.getElementById('btn-leave-face-scan')
   let faceScanScope = null
   try {
     const config = await getSystemConfig()
@@ -607,30 +727,9 @@ export async function renderStudentLeaveScanner(teacher) {
     const semester = Number(config?.semester)
     if (!Number.isInteger(academicYear) || !Number.isInteger(semester)) throw new Error('ไม่พบปีการศึกษา/ภาคเรียนปัจจุบัน')
     faceScanScope = { academicYear, semester }
-    faceScanButton.disabled = false
   } catch (error) {
-    faceScanButton.disabled = true
     showToast(getFriendlyErrorMessage(error), 'error')
   }
-  faceScanButton.addEventListener('click', async () => {
-    const { academicYear, semester } = faceScanScope ?? {}
-    if (!academicYear || !semester) { showToast('ยังโหลดภาคเรียนปัจจุบันไม่สำเร็จ', 'warning'); return }
-    faceScanButton.disabled = true
-    if (html5QrcodeScanner) { try { await html5QrcodeScanner.stop() } catch {}; html5QrcodeScanner = null; isScanning = false }
-    leaveFaceResume = () => startScanner()
-    try {
-      await openStudentFaceScan({
-        purpose: 'room_leave', contextKind: 'school_wide', contextKey: `${academicYear}|${semester}`, students: [],
-        title: 'สแกนใบหน้า · ตรวจสอบใบอนุญาตออกนอกห้อง', closeAfterMatch: true,
-        onMatch: student => processLeaveCheck(student.student_code),
-        onClose: () => { if (!isProcessingLeaveCheck && scannerPanel && !scannerPanel.classList.contains('hidden')) resumeLeaveScannerAfterModal() },
-      })
-    } catch (error) { showToast(getFriendlyErrorMessage(error), 'error') }
-    finally {
-      faceScanButton.disabled = false
-      faceScanButton.textContent = 'สแกนใบหน้า'
-    }
-  })
 
   searchBtn.addEventListener('click', () => {
     const code = searchInput.value.trim()
@@ -684,32 +783,57 @@ export async function renderStudentLeaveScanner(teacher) {
   // เริ่มต้นสร้าง Scanner
   async function startScanner() {
     try {
-      await assertScanMethodEnabled('room_leave', 'qr')
+      const qrEnabled = await isScanMethodEnabled('room_leave', 'qr')
+      let faceEnabled = await isScanMethodEnabled('room_leave', 'face')
+      if (!qrEnabled && !faceEnabled) throw new Error('ผู้ดูแลปิดทั้งการสแกน QR Code และใบหน้าสำหรับงานนี้ไว้')
+      const modeLabel = document.getElementById('leave-camera-mode-label')
+      if (modeLabel) modeLabel.textContent = qrEnabled && faceEnabled ? 'กล้องสแกน QR Code และใบหน้า' : qrEnabled ? 'กล้องสแกน QR Code' : 'กล้องสแกนใบหน้า'
+      if (faceEnabled && !faceScanScope) {
+        if (!qrEnabled) throw new Error('โหลดภาคเรียนปัจจุบันไม่สำเร็จ จึงเริ่มสแกนใบหน้าไม่ได้')
+        faceEnabled = false
+        showToast('ตรวจใบหน้าไม่ได้เพราะโหลดภาคเรียนปัจจุบันไม่สำเร็จ แต่ยังสแกน QR ได้', 'warning')
+      }
       placeholderText.textContent = 'กำลังเตรียมกล้อง...'
-      const Html5Qrcode = await loadHtml5QrcodeLib()
-      html5QrcodeScanner = new Html5Qrcode('leave-camera-reader')
-      
       const viewfinder = document.getElementById('scanner-viewfinder')
-      
-      await html5QrcodeScanner.start(
-        { facingMode: "environment" },
-        {
-          fps: 25,
-          aspectRatio: 1.0
-        },
-        (decodedText) => {
-          // สแกนสำเร็จ
-          processLeaveCheck(decodedText)
-        },
-        () => {} // Ignored errors
-      )
+      const reader = document.getElementById('leave-camera-reader')
+      let video
+      if (qrEnabled) {
+        const Html5Qrcode = await loadHtml5QrcodeLib()
+        html5QrcodeScanner = new Html5Qrcode('leave-camera-reader')
+        await html5QrcodeScanner.start(
+          { facingMode: 'environment' },
+          { fps: 25, aspectRatio: 1.0 },
+          decodedText => processLeaveCheck(decodedText),
+          () => {}
+        )
+        video = reader.querySelector('video')
+        if (viewfinder) viewfinder.classList.toggle('hidden', faceEnabled)
+      } else {
+        video = document.createElement('video')
+        video.autoplay = true
+        video.playsInline = true
+        video.muted = true
+        video.className = 'h-full w-full object-cover'
+        reader.replaceChildren(video)
+        leaveFaceOnlyStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 } },
+        })
+        video.srcObject = leaveFaceOnlyStream
+        await video.play()
+      }
+      if (faceEnabled && video) startLeaveFaceLoop(video, faceScanScope, { qrEnabled })
+      else if (faceEnabled) showToast('เปิดกล้องแล้ว แต่ไม่พบภาพวิดีโอสำหรับตรวจใบหน้า', 'warning')
 
       isScanning = true
       toggleScannerBtn.innerHTML = `${CAMERA_ICON_SM}<span>ปิดกล้อง</span>`
       toggleScannerBtn.className = 'px-3.5 py-2 bg-red-500 hover:bg-red-600 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5'
       placeholderText.classList.add('hidden')
-      if (viewfinder) viewfinder.classList.remove('hidden')
     } catch (err) {
+      stopLeaveFaceLoop?.()
+      leaveFaceOnlyStream?.getTracks?.().forEach(track => track.stop())
+      leaveFaceOnlyStream = null
+      if (html5QrcodeScanner) { try { await html5QrcodeScanner.stop() } catch {}; html5QrcodeScanner = null }
       console.error(err)
       showToast('ไม่สามารถเปิดใช้งานกล้องได้: ' + (getFriendlyErrorMessage(err)), 'error')
       placeholderText.textContent = 'ไม่สามารถเปิดกล้องได้: ' + (getFriendlyErrorMessage(err))
@@ -717,20 +841,20 @@ export async function renderStudentLeaveScanner(teacher) {
   }
 
   function stopScanner() {
-    if (html5QrcodeScanner) {
-      html5QrcodeScanner.stop().then(() => {
-        isScanning = false
-        toggleScannerBtn.innerHTML = `${CAMERA_ICON_SM}<span>เปิดกล้อง</span>`
-        toggleScannerBtn.className = 'px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5'
-        placeholderText.textContent = 'กล้องถูกปิดใช้งานแล้ว'
-        placeholderText.classList.remove('hidden')
-        const viewfinder = document.getElementById('scanner-viewfinder')
-        if (viewfinder) viewfinder.classList.add('hidden')
-        html5QrcodeScanner = null
-      }).catch(err => {
-        console.warn('Stop scanner error:', err)
-      })
+    stopLeaveFaceLoop?.()
+    leaveFaceOnlyStream?.getTracks?.().forEach(track => track.stop())
+    leaveFaceOnlyStream = null
+    const finish = () => {
+      isScanning = false
+      toggleScannerBtn.innerHTML = `${CAMERA_ICON_SM}<span>เปิดกล้อง</span>`
+      toggleScannerBtn.className = 'px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5'
+      placeholderText.textContent = 'กล้องถูกปิดใช้งานแล้ว'
+      placeholderText.classList.remove('hidden')
+      document.getElementById('scanner-viewfinder')?.classList.add('hidden')
+      html5QrcodeScanner = null
     }
+    if (html5QrcodeScanner) html5QrcodeScanner.stop().then(finish).catch(err => { console.warn('Stop scanner error:', err); finish() })
+    else finish()
   }
 }
 
@@ -783,7 +907,9 @@ async function processLeaveCheck(studentCode) {
 export function cleanupLeaveScanner() {
   document.getElementById('leave-scan-modal')?.remove()
   isProcessingLeaveCheck = false
-  leaveFaceResume = null
+  stopLeaveFaceLoop?.()
+  leaveFaceOnlyStream?.getTracks?.().forEach(track => track.stop())
+  leaveFaceOnlyStream = null
 
   if (scannerTimerInterval) {
     clearInterval(scannerTimerInterval)

@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1273'
+import { APP_VERSION } from './version.js?v=10.22.1274'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1274': [
+    'รวมการสแกน QR Code และตรวจจับใบหน้าไว้ในกล้องเดียวกัน แสดงกรอบสีและคะแนนจับคู่แบบหน้าสแกนละหมาด ไม่ต้องสลับโหมด',
+  ],
   '10.22.1273': [
     'ปรับหน้าตรวจใบอนุญาตออกนอกห้องให้ปุ่มสแกนใบหน้าสั้นลง และนำข้อความขอบเขตการค้นหาที่ซ้ำซ้อนออก',
   ],
