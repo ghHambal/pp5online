@@ -1,4 +1,4 @@
-import { getActiveLeavePermission, closeLeavePermission, getStudentByCode, getTeacherByCode, createLeavePermissionByAnyTeacher, getMyClasses, getSystemConfig } from './api.js'
+import { getActiveLeavePermission, closeLeavePermission, getStudentByCode, getTeacherByCode, createLeavePermissionByAnyTeacher, getSystemConfig } from './api.js'
 import { renderLeaveMonitorWidget } from './leave-monitor.js?v=10.18.25'
 import { formatLeaveCountdown } from './leave-time.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
@@ -574,9 +574,9 @@ export async function renderStudentLeaveScanner(teacher) {
           </button>
         </div>
         <div class="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5">
-          <p id="leave-face-scope" class="text-xs leading-relaxed text-emerald-900">กำลังเตรียมรายชื่อนักเรียนจากห้องที่คุณรับผิดชอบ…</p>
+          <p id="leave-face-scope" class="text-xs leading-relaxed text-emerald-900">กำลังเตรียมรายชื่อนักเรียนทั้งโรงเรียน…</p>
         </div>
-        <button id="btn-leave-face-scan" type="button" class="w-full rounded-xl bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">สแกนใบหน้า · ทุกห้องที่รับผิดชอบ</button>
+        <button id="btn-leave-face-scan" type="button" class="w-full rounded-xl bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">สแกนใบหน้า · ทั้งโรงเรียน</button>
       </div>
 
       <!-- พื้นที่แสดงผลลัพธ์การตรวจสอบ -->
@@ -606,30 +606,27 @@ export async function renderStudentLeaveScanner(teacher) {
   const faceScanButton = document.getElementById('btn-leave-face-scan')
   let faceScanScope = null
   try {
-    const [allClasses, config] = await Promise.all([getMyClasses(teacher?.id ?? null), getSystemConfig()])
+    const config = await getSystemConfig()
     const academicYear = Number(config?.academicYear ?? config?.academic_year)
     const semester = Number(config?.semester)
     if (!Number.isInteger(academicYear) || !Number.isInteger(semester)) throw new Error('ไม่พบปีการศึกษา/ภาคเรียนปัจจุบัน')
-    const classes = allClasses.filter(item => Number(item.academic_year) === academicYear && Number(item.semester) === semester)
-    faceScanScope = { classes, academicYear, semester }
-    faceScopeLabel.textContent = classes.length
-      ? `ค้นหาอัตโนมัติจาก ${classes.length} ห้องที่คุณรับผิดชอบ ภาคเรียน ${semester}/${academicYear}`
-      : `ภาคเรียน ${semester}/${academicYear} ยังไม่มีห้องที่คุณรับผิดชอบ`
-    faceScanButton.disabled = classes.length === 0
+    faceScanScope = { academicYear, semester }
+    faceScopeLabel.textContent = `ค้นหาอัตโนมัติจากนักเรียนที่ลงทะเบียนใบหน้าและยินยอมทั่วโรงเรียน · ภาคเรียน ${semester}/${academicYear}`
+    faceScanButton.disabled = false
   } catch (error) {
-    faceScopeLabel.textContent = 'โหลดขอบเขตห้องที่รับผิดชอบไม่สำเร็จ กรุณาเปิดหน้านี้ใหม่'
+    faceScopeLabel.textContent = 'โหลดภาคเรียนปัจจุบันไม่สำเร็จ กรุณาเปิดหน้านี้ใหม่'
     faceScanButton.disabled = true
     showToast(getFriendlyErrorMessage(error), 'error')
   }
   faceScanButton.addEventListener('click', async () => {
-    const { classes, academicYear, semester } = faceScanScope ?? {}
-    if (!classes?.length) { showToast('ไม่พบห้องที่คุณรับผิดชอบในภาคเรียนปัจจุบัน', 'warning'); return }
+    const { academicYear, semester } = faceScanScope ?? {}
+    if (!academicYear || !semester) { showToast('ยังโหลดภาคเรียนปัจจุบันไม่สำเร็จ', 'warning'); return }
     faceScanButton.disabled = true
     if (html5QrcodeScanner) { try { await html5QrcodeScanner.stop() } catch {}; html5QrcodeScanner = null; isScanning = false }
     leaveFaceResume = () => startScanner()
     try {
       await openStudentFaceScan({
-        purpose: 'room_leave', contextKind: 'teacher_classes', contextKey: `${academicYear}|${semester}`, students: [],
+        purpose: 'room_leave', contextKind: 'school_wide', contextKey: `${academicYear}|${semester}`, students: [],
         title: 'สแกนใบหน้า · ตรวจสอบใบอนุญาตออกนอกห้อง', closeAfterMatch: true,
         onMatch: student => processLeaveCheck(student.student_code),
         onClose: () => { if (!isProcessingLeaveCheck && scannerPanel && !scannerPanel.classList.contains('hidden')) resumeLeaveScannerAfterModal() },
@@ -637,7 +634,7 @@ export async function renderStudentLeaveScanner(teacher) {
     } catch (error) { showToast(getFriendlyErrorMessage(error), 'error') }
     finally {
       faceScanButton.disabled = false
-      faceScanButton.textContent = 'สแกนใบหน้า · ทุกห้องที่รับผิดชอบ'
+      faceScanButton.textContent = 'สแกนใบหน้า · ทั้งโรงเรียน'
     }
   })
 

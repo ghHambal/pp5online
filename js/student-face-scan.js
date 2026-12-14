@@ -14,8 +14,8 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&am
  * Shared face alternative for QR workflows whose payload identifies a student.
  * The RPC checks purpose consent and authorization against the supplied class,
  * advisor roster, council term, or sports event before comparing templates.
- * Room-leave scans can instead search the signed-in teacher's authorized classes
- * for the current term directly on the server, without downloading a roster.
+ * Room-leave scans can instead search all enrolled students in the current term
+ * directly on the server, without downloading a roster to the scanning device.
  */
 export async function openStudentFaceScan({
   purpose,
@@ -29,16 +29,16 @@ export async function openStudentFaceScan({
 }) {
   const scanMethodKey = scanMethodKeyForPurpose(purpose)
   if (scanMethodKey) await assertScanMethodEnabled(scanMethodKey, 'face')
-  const teacherClassesRoomLeave = purpose === 'room_leave' && contextKind === 'teacher_classes'
+  const schoolWideRoomLeave = purpose === 'room_leave' && contextKind === 'school_wide'
   const candidateStudentIds = [...new Set(students.map(student => Number(student?.id)).filter(Number.isInteger))]
-  if (!candidateStudentIds.length && !teacherClassesRoomLeave) throw new Error('ไม่มีรายชื่อนักเรียนที่ใช้สแกนในงานนี้')
+  if (!candidateStudentIds.length && !schoolWideRoomLeave) throw new Error('ไม่มีรายชื่อนักเรียนที่ใช้สแกนในงานนี้')
   if (candidateStudentIds.length > 500) throw new Error('รายชื่อเกินขีดจำกัดการสแกน กรุณาแบ่งกลุ่มรายชื่อ')
   if (typeof onMatch !== 'function') throw new Error('ไม่พบขั้นตอนดำเนินการหลังจับคู่')
 
   const overlay = document.createElement('div')
   overlay.className = 'fixed inset-0 z-[11000] flex flex-col bg-slate-950 text-white'
-  const scopeDescription = teacherClassesRoomLeave
-    ? 'ค้นหาอัตโนมัติในห้องที่คุณมีสิทธิ์ดูแล ภาคเรียนปัจจุบัน'
+  const scopeDescription = schoolWideRoomLeave
+    ? 'ค้นหาอัตโนมัติทั้งโรงเรียน · เฉพาะนักเรียนที่ลงทะเบียนใบหน้าและยินยอมในภาคเรียนปัจจุบัน'
     : `สแกนจากรายชื่อ ${candidateStudentIds.length} คนที่อยู่ในขอบเขตงานนี้`
   overlay.innerHTML = `<header class="flex items-center gap-3 border-b border-white/10 px-4 py-3"><div class="min-w-0 flex-1"><h2 class="truncate text-base font-extrabold">${esc(title)}</h2><p class="text-xs text-slate-400">${esc(scopeDescription)}</p></div><button type="button" data-close class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-2xl" aria-label="ปิด">×</button></header>
     <main class="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-5"><div class="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-black"><video data-video autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video><div data-overlays class="pointer-events-none absolute inset-0"></div><div class="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl bg-black/70 px-3 py-2 text-center text-xs" data-status role="status" aria-live="polite">กำลังเตรียมกล้องและโมเดลใบหน้า…</div></div><section class="max-h-40 shrink-0 overflow-y-auto rounded-xl bg-white/5 p-2" aria-label="ผลการจับคู่"><div data-results class="space-y-2"><p class="py-3 text-center text-xs text-slate-400">ยังไม่พบผลการจับคู่</p></div></section></main>`
@@ -107,7 +107,7 @@ export async function openStudentFaceScan({
         else fresh.push({ face, index })
       })
       if (fresh.length) {
-        const { data: resultsForFrame, error } = teacherClassesRoomLeave
+        const { data: resultsForFrame, error } = schoolWideRoomLeave
           ? await supabase.rpc('prayer_face_match_room_leave_scan_batch', {
               p_embeddings: fresh.map(item => item.face.embedding),
               p_academic_year: Number(String(contextKey).split('|')[0]),
