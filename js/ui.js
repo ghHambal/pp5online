@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1274'
+import { APP_VERSION } from './version.js?v=10.22.1275'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1275': [
+    'เพิ่มปุ่มสลับกล้องหน้า/หลังในหน้าตรวจสอบใบอนุญาตออกนอกห้อง โดย QR Code และตรวจใบหน้ายังทำงานร่วมกันบนกล้องเดียว',
+  ],
   '10.22.1274': [
     'รวมการสแกน QR Code และตรวจจับใบหน้าไว้ในกล้องเดียวกัน แสดงกรอบสีและคะแนนจับคู่แบบหน้าสแกนละหมาด ไม่ต้องสลับโหมด',
   ],

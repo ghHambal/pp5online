@@ -645,6 +645,9 @@ export async function renderStudentLeaveScanner(teacher) {
               ${CAMERA_ICON_SM}
               <span>เปิดกล้อง</span>
             </button>
+            <button id="btn-switch-leave-camera" type="button" class="hidden px-3 py-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 rounded-2xl font-bold text-xs transition disabled:opacity-50" aria-label="สลับกล้องหน้าและกล้องหลัง">
+              สลับเป็นกล้องหน้า
+            </button>
           </div>
         </div>
 
@@ -713,6 +716,7 @@ export async function renderStudentLeaveScanner(teacher) {
   const searchInput = document.getElementById('input-search-student-code')
   const searchBtn = document.getElementById('btn-search-leave-code')
   const toggleScannerBtn = document.getElementById('btn-toggle-scanner')
+  const switchCameraBtn = document.getElementById('btn-switch-leave-camera')
   const placeholderText = document.getElementById('scanner-placeholder-text')
   const scanTab = document.getElementById('leave-view-scan-tab')
   const monitorTab = document.getElementById('leave-view-monitor-tab')
@@ -748,6 +752,8 @@ export async function renderStudentLeaveScanner(teacher) {
   })
 
   let isScanning = false
+  let cameraRestarting = false
+  let cameraFacingMode = 'environment'
   const setMode = async (mode) => {
     const isMonitor = mode === 'monitor'
     scanTab.className = isMonitor
@@ -759,7 +765,7 @@ export async function renderStudentLeaveScanner(teacher) {
     scannerPanel.classList.toggle('hidden', isMonitor)
     monitorPanel.classList.toggle('hidden', !isMonitor)
     if (isMonitor) {
-      if (isScanning) stopScanner()
+      if (isScanning) await stopScanner()
       await renderLeaveMonitorWidget(monitorWidget, {
         title: '🚪 ติดตามใบอนุญาตออกนอกห้อง',
         subtitle: 'รายการที่ฉันเป็นผู้อนุญาต พร้อมแดชบอร์ดแนวโน้ม',
@@ -774,9 +780,36 @@ export async function renderStudentLeaveScanner(teacher) {
 
   toggleScannerBtn.addEventListener('click', async () => {
     if (isScanning) {
-      stopScanner()
+      await stopScanner()
     } else {
       await startScanner()
+    }
+  })
+
+  switchCameraBtn.addEventListener('click', async () => {
+    if (!isScanning || cameraRestarting) return
+    if (isProcessingLeaveCheck) {
+      showToast('รอให้ตรวจสอบรายการปัจจุบันเสร็จก่อน แล้วจึงสลับกล้องได้', 'warning')
+      return
+    }
+    cameraRestarting = true
+    switchCameraBtn.disabled = true
+    const previousFacingMode = cameraFacingMode
+    cameraFacingMode = previousFacingMode === 'environment' ? 'user' : 'environment'
+    placeholderText.textContent = cameraFacingMode === 'user' ? 'กำลังเปิดกล้องหน้า…' : 'กำลังเปิดกล้องหลัง…'
+    placeholderText.classList.remove('hidden')
+    try {
+      await stopScanner({ preserveSwitchControl: true })
+      const started = await startScanner()
+      if (!started) throw new Error('เปิดกล้องที่เลือกไม่สำเร็จ')
+    } catch (error) {
+      cameraFacingMode = previousFacingMode
+      await stopScanner()
+      const restored = await startScanner()
+      showToast(restored ? 'สลับกล้องไม่สำเร็จ จึงกลับไปใช้กล้องเดิม' : getFriendlyErrorMessage(error), 'warning')
+    } finally {
+      cameraRestarting = false
+      switchCameraBtn.disabled = false
     }
   })
 
@@ -787,7 +820,8 @@ export async function renderStudentLeaveScanner(teacher) {
       let faceEnabled = await isScanMethodEnabled('room_leave', 'face')
       if (!qrEnabled && !faceEnabled) throw new Error('ผู้ดูแลปิดทั้งการสแกน QR Code และใบหน้าสำหรับงานนี้ไว้')
       const modeLabel = document.getElementById('leave-camera-mode-label')
-      if (modeLabel) modeLabel.textContent = qrEnabled && faceEnabled ? 'กล้องสแกน QR Code และใบหน้า' : qrEnabled ? 'กล้องสแกน QR Code' : 'กล้องสแกนใบหน้า'
+      const cameraLabel = cameraFacingMode === 'user' ? 'กล้องหน้า' : 'กล้องหลัง'
+      if (modeLabel) modeLabel.textContent = `${qrEnabled && faceEnabled ? 'กล้องสแกน QR Code และใบหน้า' : qrEnabled ? 'กล้องสแกน QR Code' : 'กล้องสแกนใบหน้า'} · ${cameraLabel}`
       if (faceEnabled && !faceScanScope) {
         if (!qrEnabled) throw new Error('โหลดภาคเรียนปัจจุบันไม่สำเร็จ จึงเริ่มสแกนใบหน้าไม่ได้')
         faceEnabled = false
@@ -801,7 +835,7 @@ export async function renderStudentLeaveScanner(teacher) {
         const Html5Qrcode = await loadHtml5QrcodeLib()
         html5QrcodeScanner = new Html5Qrcode('leave-camera-reader')
         await html5QrcodeScanner.start(
-          { facingMode: 'environment' },
+          { facingMode: cameraFacingMode },
           { fps: 25, aspectRatio: 1.0 },
           decodedText => processLeaveCheck(decodedText),
           () => {}
@@ -817,7 +851,7 @@ export async function renderStudentLeaveScanner(teacher) {
         reader.replaceChildren(video)
         leaveFaceOnlyStream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 720 } },
+          video: { facingMode: { ideal: cameraFacingMode }, width: { ideal: 960 }, height: { ideal: 720 } },
         })
         video.srcObject = leaveFaceOnlyStream
         await video.play()
@@ -828,7 +862,10 @@ export async function renderStudentLeaveScanner(teacher) {
       isScanning = true
       toggleScannerBtn.innerHTML = `${CAMERA_ICON_SM}<span>ปิดกล้อง</span>`
       toggleScannerBtn.className = 'px-3.5 py-2 bg-red-500 hover:bg-red-600 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5'
+      switchCameraBtn.textContent = cameraFacingMode === 'user' ? 'สลับเป็นกล้องหลัง' : 'สลับเป็นกล้องหน้า'
+      switchCameraBtn.classList.remove('hidden')
       placeholderText.classList.add('hidden')
+      return true
     } catch (err) {
       stopLeaveFaceLoop?.()
       leaveFaceOnlyStream?.getTracks?.().forEach(track => track.stop())
@@ -837,24 +874,33 @@ export async function renderStudentLeaveScanner(teacher) {
       console.error(err)
       showToast('ไม่สามารถเปิดใช้งานกล้องได้: ' + (getFriendlyErrorMessage(err)), 'error')
       placeholderText.textContent = 'ไม่สามารถเปิดกล้องได้: ' + (getFriendlyErrorMessage(err))
-    }
-  }
-
-  function stopScanner() {
-    stopLeaveFaceLoop?.()
-    leaveFaceOnlyStream?.getTracks?.().forEach(track => track.stop())
-    leaveFaceOnlyStream = null
-    const finish = () => {
       isScanning = false
       toggleScannerBtn.innerHTML = `${CAMERA_ICON_SM}<span>เปิดกล้อง</span>`
       toggleScannerBtn.className = 'px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5'
+      switchCameraBtn.classList.add('hidden')
+      return false
+    }
+  }
+
+  async function stopScanner({ preserveSwitchControl = false } = {}) {
+    stopLeaveFaceLoop?.()
+    leaveFaceOnlyStream?.getTracks?.().forEach(track => track.stop())
+    leaveFaceOnlyStream = null
+    const scanner = html5QrcodeScanner
+    html5QrcodeScanner = null
+    if (scanner) {
+      try { await scanner.stop() } catch (err) { console.warn('Stop scanner error:', err) }
+      try { await scanner.clear() } catch (err) { console.warn('Clear scanner error:', err) }
+    }
+    isScanning = false
+    if (!preserveSwitchControl) {
+      toggleScannerBtn.innerHTML = `${CAMERA_ICON_SM}<span>เปิดกล้อง</span>`
+      toggleScannerBtn.className = 'px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white rounded-2xl font-bold text-xs shadow-md transition-all flex items-center gap-1.5'
+      switchCameraBtn.classList.add('hidden')
       placeholderText.textContent = 'กล้องถูกปิดใช้งานแล้ว'
       placeholderText.classList.remove('hidden')
       document.getElementById('scanner-viewfinder')?.classList.add('hidden')
-      html5QrcodeScanner = null
     }
-    if (html5QrcodeScanner) html5QrcodeScanner.stop().then(finish).catch(err => { console.warn('Stop scanner error:', err); finish() })
-    else finish()
   }
 }
 
