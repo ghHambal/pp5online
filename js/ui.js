@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1275'
+import { APP_VERSION } from './version.js?v=10.22.1276'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1276': [
+    'ปรับการลงทะเบียนใบหน้าให้ระบบเก็บตัวอย่างอัตโนมัติเมื่อภาพชัดและนิ่ง แสดงคำแนะนำหันหน้าและภาพย่อตัวอย่างชั่วคราว',
+  ],
   '10.22.1275': [
     'เพิ่มปุ่มสลับกล้องหน้า/หลังในหน้าตรวจสอบใบอนุญาตออกนอกห้อง โดย QR Code และตรวจใบหน้ายังทำงานร่วมกันบนกล้องเดียว',
   ],

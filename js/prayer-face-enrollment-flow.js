@@ -25,11 +25,91 @@ const PURPOSES = [
   ['futsal_match_attendance', 'รายงานตัวก่อนแข่งขันฟุตซอล'],
   ['futsal_event_attendance', 'เช็คอินเข้าจุดลงทะเบียนฟุตซอล'],
 ]
+const ENROLLMENT_ANGLES = [
+  { label: 'หน้าตรง', instruction: 'มองตรงเข้ากล้อง', direction: 'center' },
+  { label: 'หันขวา', instruction: 'หันหน้าไปทางขวาช้า ๆ', direction: 'right' },
+  { label: 'หันซ้าย', instruction: 'หันหน้าไปทางซ้ายช้า ๆ', direction: 'left' },
+]
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))
 const rpc = async (name, args) => {
   const { data, error } = await supabase.rpc(name, args)
   if (error) throw error
   return data
+}
+
+function assessEnrollmentFrame(video, face, yawBaseline, expectedDirection) {
+  const [x, y, width, height] = face.box?.map(Number) ?? []
+  if (![x, y, width, height].every(Number.isFinite) || width < 96 || height < 96) {
+    return { ok: false, reason: 'ขยับเข้าใกล้กล้องอีกเล็กน้อย' }
+  }
+  if (face.confidence < 0.78) return { ok: false, reason: 'ใบหน้ายังไม่ชัดพอ · มองตรงและจัดแสง' }
+  if (x < 4 || y < 4 || x + width > video.videoWidth - 4 || y + height > video.videoHeight - 4) {
+    return { ok: false, reason: 'จัดใบหน้าให้อยู่ครบในกรอบ' }
+  }
+
+  const landmarks = face.landmarks ?? []
+  const eyeDistance = Math.abs(Number(landmarks[1]?.[0]) - Number(landmarks[0]?.[0]))
+  const eyeMidpoint = (Number(landmarks[0]?.[0]) + Number(landmarks[1]?.[0])) / 2
+  const noseX = Number(landmarks[2]?.[0])
+  if (!eyeDistance || !Number.isFinite(eyeMidpoint) || !Number.isFinite(noseX)) {
+    return { ok: false, reason: 'กำลังตรวจตำแหน่งใบหน้า · มองกล้องอีกครั้ง' }
+  }
+  const yaw = (noseX - eyeMidpoint) / eyeDistance
+  const relativeYaw = yaw - yawBaseline
+  const poseReady = expectedDirection === 'center'
+    ? Math.abs(relativeYaw) <= 0.2
+    : expectedDirection === 'right' ? relativeYaw >= 0.23 : relativeYaw <= -0.23
+  if (!poseReady) return { ok: false, reason: expectedDirection === 'center' ? 'มองตรงเข้ากล้อง' : 'หันหน้าไปตามลูกศรช้า ๆ' }
+
+  const qualityCanvas = document.createElement('canvas')
+  qualityCanvas.width = 80
+  qualityCanvas.height = 80
+  const qualityContext = qualityCanvas.getContext('2d', { willReadFrequently: true })
+  qualityContext.drawImage(video, x, y, width, height, 0, 0, 80, 80)
+  const pixels = qualityContext.getImageData(0, 0, 80, 80).data
+  const gray = new Float32Array(80 * 80)
+  let brightness = 0
+  for (let index = 0, pixel = 0; pixel < gray.length; pixel += 1, index += 4) {
+    gray[pixel] = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114
+    brightness += gray[pixel]
+  }
+  brightness /= gray.length
+  if (brightness < 43) return { ok: false, reason: 'ภาพมืดไป · เพิ่มแสงที่ใบหน้า' }
+  if (brightness > 225) return { ok: false, reason: 'ภาพสว่างจ้าไป · หลีกเลี่ยงแสงย้อน' }
+  let laplacianSum = 0
+  let laplacianSquaredSum = 0
+  let count = 0
+  for (let row = 1; row < 79; row += 1) {
+    for (let column = 1; column < 79; column += 1) {
+      const offset = row * 80 + column
+      const value = 4 * gray[offset] - gray[offset - 1] - gray[offset + 1] - gray[offset - 80] - gray[offset + 80]
+      laplacianSum += value
+      laplacianSquaredSum += value * value
+      count += 1
+    }
+  }
+  const sharpness = laplacianSquaredSum / count - (laplacianSum / count) ** 2
+  if (sharpness < 22) return { ok: false, reason: 'ภาพยังเบลอ · ถือกล้องให้นิ่งสักครู่' }
+  return { ok: true, yaw, box: [x, y, width, height] }
+}
+
+function makeEnrollmentThumbnail(video, faceBox) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 144
+  canvas.height = 180
+  const context = canvas.getContext('2d')
+  const sourceWidth = video.videoWidth
+  const sourceHeight = video.videoHeight
+  const targetRatio = canvas.width / canvas.height
+  const [faceX, faceY, faceWidth, faceHeight] = faceBox
+  const cropHeight = Math.min(sourceHeight, faceHeight * 1.9)
+  const cropWidth = Math.min(sourceWidth, cropHeight * targetRatio)
+  let cropX = faceX + faceWidth / 2 - cropWidth / 2
+  let cropY = faceY + faceHeight * 0.42 - cropHeight / 2
+  cropX = Math.max(0, Math.min(sourceWidth - cropWidth, cropX))
+  cropY = Math.max(0, Math.min(sourceHeight - cropHeight, cropY))
+  context.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg', 0.68)
 }
 
 export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor', onChange = null } = {}) {
@@ -44,8 +124,15 @@ export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor'
   let stream = null
   let model = null
   let samples = []
+  let sampleThumbnails = []
   let sampleIndex = 0
   let busy = false
+  let captureBusy = false
+  let captureTimer = null
+  let captureGeneration = 0
+  let frontYawBaseline = 0
+  let stableFrames = 0
+  let previousStableBox = null
   let closed = false
   let status = null
   const body = root.querySelector('#prayer-face-flow-content')
@@ -53,8 +140,12 @@ export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor'
   const close = () => {
     if (closed) return
     closed = true
+    captureGeneration += 1
+    if (captureTimer) clearTimeout(captureTimer)
     stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream)
     stream = null
+    samples = []
+    sampleThumbnails = []
     root.remove()
   }
   root.addEventListener('click', event => { if (event.target === root) close() })
@@ -174,24 +265,94 @@ export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor'
   }
 
   const renderCapture = () => {
+    captureGeneration += 1
+    if (captureTimer) clearTimeout(captureTimer)
     stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream)
     stream = null
     samples = []
+    sampleThumbnails = []
     sampleIndex = 0
+    captureBusy = false
+    frontYawBaseline = 0
+    stableFrames = 0
+    previousStableBox = null
     body.innerHTML = `<header class="flex items-start justify-between gap-3"><div><h2 id="prayer-face-flow-title" class="text-lg font-extrabold text-slate-900">ลงทะเบียนใบหน้า · ${esc(student.full_name)}</h2><p class="mt-1 text-xs text-slate-500">${esc(student.student_code || '')} · แม่แบบใช้ได้ทั้งดุฮรีและอัศรี</p></div><button type="button" data-close class="grid h-10 w-10 shrink-0 place-items-center rounded-full text-2xl text-slate-500 hover:bg-slate-100" aria-label="ปิด">×</button></header>
-      <p class="mt-3 rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-950">บันทึกความยินยอมแล้ว · วัตถุประสงค์: ${esc((status?.purpose_scopes || []).map(key => PURPOSES.find(([value]) => value === key)?.[1] || key).join(' / '))} · ถ่ายตัวอย่าง 3 มุม ระบบสร้างเวกเตอร์บนอุปกรณ์และไม่เก็บภาพจากกล้อง</p>
-      <div class="relative mt-3 hidden aspect-[4/5] max-h-[62svh] overflow-hidden rounded-2xl bg-slate-950" data-camera-box><video id="${videoId}" autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video><div class="pointer-events-none absolute inset-0 grid place-items-center"><svg viewBox="0 0 300 420" class="h-[88%] w-[72%] drop-shadow"><path d="M150 28 C91 28 55 74 55 145 C55 235 93 326 150 354 C207 326 245 235 245 145 C245 74 209 28 150 28Z" fill="none" stroke="white" stroke-width="4" stroke-dasharray="10 8"/><path d="M91 166 Q118 150 139 165 M161 165 Q183 150 209 166 M150 166 L145 218 Q150 225 158 218 M124 258 Q150 272 176 258" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/></svg><span class="absolute bottom-3 rounded-full bg-black/70 px-3 py-1.5 text-xs font-semibold text-white">จัดใบหน้าให้อยู่ในเส้นประ</span></div></div>
-      <p data-status class="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" role="status" aria-live="polite">ถ่ายหน้าตรง หันซ้ายเล็กน้อย และหันขวาเล็กน้อย</p>
-      <div class="mt-3 flex flex-wrap gap-2"><button type="button" data-camera-start class="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white">เปิดกล้อง</button><button type="button" data-sample class="hidden min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white">ถ่ายตัวอย่าง 1/3 · หน้าตรง</button><button type="button" data-save class="hidden min-h-11 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white">บันทึกแม่แบบใบหน้า</button>${status?.consent_active ? '<button type="button" data-amend-consent class="min-h-11 rounded-xl border border-indigo-200 px-4 text-sm font-semibold text-indigo-700">เลือกวัตถุประสงค์ใหม่</button>' : ''}${source === 'student_profile' && status?.consent_active ? '<button type="button" data-withdraw class="min-h-11 rounded-xl border border-rose-200 px-4 text-sm font-semibold text-rose-700">ถอนความยินยอมและลบแม่แบบ</button>' : ''}</div>
+      <p class="mt-3 rounded-xl bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-950">บันทึกความยินยอมแล้ว · วัตถุประสงค์: ${esc((status?.purpose_scopes || []).map(key => PURPOSES.find(([value]) => value === key)?.[1] || key).join(' / '))} · ระบบสร้างแม่แบบตัวเลขบนอุปกรณ์ ภาพตัวอย่างจะแสดงชั่วคราวในหน้านี้และลบทิ้งเมื่อปิด ไม่ส่งหรือบันทึกภาพลงฐานข้อมูล</p>
+      <ul class="mt-3 grid grid-cols-3 gap-2" data-angle-steps aria-label="ขั้นตอนถ่ายตัวอย่างใบหน้า">${ENROLLMENT_ANGLES.map((angle, index) => `<li data-step="${index}" class="flex min-h-10 items-center justify-center rounded-full bg-slate-100 px-2 text-center text-[11px] font-bold text-slate-500">${index + 1}. ${angle.label}</li>`).join('')}</ul>
+      <div class="relative mt-3 hidden aspect-[4/5] max-h-[60svh] overflow-hidden rounded-2xl bg-slate-950 sm:max-h-[68svh]" data-camera-box>
+        <video id="${videoId}" autoplay playsinline muted class="absolute inset-0 h-full w-full object-cover"></video>
+        <div class="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
+          <svg viewBox="0 0 300 420" class="h-[88%] w-[72%] drop-shadow-[0_1px_3px_rgba(15,23,42,.9)]"><path d="M150 28 C91 28 55 74 55 145 C55 235 93 326 150 354 C207 326 245 235 245 145 C245 74 209 28 150 28Z" fill="none" stroke="white" stroke-width="4" stroke-dasharray="10 8"/><path d="M91 166 Q118 150 139 165 M161 165 Q183 150 209 166 M150 166 L145 218 Q150 225 158 218 M124 258 Q150 272 176 258" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>
+          <div data-direction-arrow class="absolute left-3 top-1/2 hidden -translate-y-1/2 text-5xl font-semibold leading-none text-amber-300 drop-shadow" aria-hidden="true"></div>
+        </div>
+        <div class="pointer-events-none absolute inset-x-0 top-0 flex min-h-14 items-center justify-center gap-3 bg-slate-950/75 px-3 py-2 text-center text-sm font-bold text-white"><span data-instruction-arrow aria-hidden="true"></span><span data-angle-instruction>มองตรงเข้ากล้อง</span></div>
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-950/75 px-3 py-2 text-center text-xs font-semibold text-white" data-live-status>จัดใบหน้าให้อยู่ในเส้นประ</div>
+      </div>
+      <div class="mt-3 grid grid-cols-3 gap-2" data-sample-strip aria-label="ภาพตัวอย่างที่เก็บชั่วคราว"></div>
+      <p data-status class="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" role="status" aria-live="polite">อยู่ในที่สว่าง มองตรง แล้วหันตามลูกศรทีละด้าน ระบบจะเก็บภาพเองเมื่อหน้าชัดและนิ่ง</p>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="button" data-camera-start class="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white">เปิดกล้องและเริ่มอัตโนมัติ</button><button type="button" data-save class="hidden min-h-11 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white">บันทึกแม่แบบใบหน้า</button>${status?.consent_active ? '<button type="button" data-amend-consent class="min-h-11 rounded-xl border border-indigo-200 px-4 text-sm font-semibold text-indigo-700">เลือกวัตถุประสงค์ใหม่</button>' : ''}${source === 'student_profile' && status?.consent_active ? '<button type="button" data-withdraw class="min-h-11 rounded-xl border border-rose-200 px-4 text-sm font-semibold text-rose-700">ถอนความยินยอมและลบแม่แบบ</button>' : ''}</div>
       <button type="button" data-history class="mt-3 min-h-10 rounded-lg px-2 text-xs font-semibold text-indigo-700 underline">ดูประวัติความยินยอม</button><div data-history-panel class="hidden mt-2 rounded-xl bg-slate-50 p-3"></div>
       <button type="button" data-close class="mt-4 min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700">เสร็จ</button>`
     body.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close))
     attachHistory()
     body.querySelector('[data-amend-consent]')?.addEventListener('click', () => renderConsent({ amend: true }))
     const startButton = body.querySelector('[data-camera-start]')
-    const sampleButton = body.querySelector('[data-sample]')
     const saveButton = body.querySelector('[data-save]')
     const message = body.querySelector('[data-status]')
+    const angleInstruction = body.querySelector('[data-angle-instruction]')
+    const instructionArrow = body.querySelector('[data-instruction-arrow]')
+    const directionArrow = body.querySelector('[data-direction-arrow]')
+    const liveStatus = body.querySelector('[data-live-status]')
+    const sampleStrip = body.querySelector('[data-sample-strip]')
+    const renderSteps = () => {
+      body.querySelectorAll('[data-step]').forEach(item => {
+        const index = Number(item.dataset.step)
+        const angle = ENROLLMENT_ANGLES[index]
+        item.textContent = `${index < sampleIndex ? '✓' : index + 1}. ${angle.label}`
+        item.className = `flex min-h-10 items-center justify-center rounded-full px-2 text-center text-[11px] font-bold ${index < sampleIndex ? 'bg-emerald-100 text-emerald-800' : index === sampleIndex && sampleIndex < ENROLLMENT_ANGLES.length ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-500'}`
+      })
+    }
+    const renderThumbnails = () => {
+      sampleStrip.replaceChildren()
+      ENROLLMENT_ANGLES.forEach((angle, index) => {
+        const figure = document.createElement('figure')
+        figure.className = `overflow-hidden rounded-xl border ${sampleThumbnails[index] ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`
+        if (sampleThumbnails[index]) {
+          const image = document.createElement('img')
+          image.src = sampleThumbnails[index]
+          image.alt = `ภาพตัวอย่าง ${angle.label}`
+          image.className = 'aspect-[4/5] w-full object-cover'
+          figure.append(image)
+        } else {
+          const placeholder = document.createElement('div')
+          placeholder.className = 'grid aspect-[4/5] place-items-center text-xs font-semibold text-slate-500'
+          placeholder.textContent = 'รอภาพ'
+          figure.append(placeholder)
+        }
+        const caption = document.createElement('figcaption')
+        caption.className = 'truncate px-1 py-1.5 text-center text-[10px] font-semibold text-slate-700'
+        caption.textContent = sampleThumbnails[index] ? `✓ ${angle.label}` : angle.label
+        figure.append(caption)
+        sampleStrip.append(figure)
+      })
+    }
+    const setDirectionPrompt = () => {
+      const angle = ENROLLMENT_ANGLES[sampleIndex]
+      if (!angle) return
+      angleInstruction.textContent = angle.instruction
+      instructionArrow.innerHTML = angle.direction === 'center' ? '' : angle.direction === 'left'
+        ? '<svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m14 5-7 7 7 7"/><path d="m21 5-7 7 7 7"/></svg>'
+        : '<svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m10 5 7 7-7 7"/><path d="m3 5 7 7-7 7"/></svg>'
+      directionArrow.classList.toggle('hidden', angle.direction === 'center')
+      directionArrow.classList.toggle('left-3', angle.direction === 'left')
+      directionArrow.classList.toggle('right-3', angle.direction === 'right')
+      directionArrow.innerHTML = angle.direction === 'center' ? '' : angle.direction === 'left'
+        ? '<svg viewBox="0 0 40 24" class="h-10 w-14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4 8 12l12 8M32 4 20 12l12 8"/></svg>'
+        : '<svg viewBox="0 0 40 24" class="h-10 w-14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 4 12 8-12 8M8 4l12 8-12 8"/></svg>'
+    }
+    renderSteps()
+    renderThumbnails()
+    setDirectionPrompt()
     startButton.addEventListener('click', async () => {
       if (busy) return
       busy = true; startButton.disabled = true; message.textContent = 'กำลังเตรียมโมเดลและกล้อง…'
@@ -204,33 +365,76 @@ export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor'
         stream = nextStream
         body.querySelector('[data-camera-box]').classList.remove('hidden')
         startButton.classList.add('hidden')
-        sampleButton.classList.remove('hidden')
-        message.textContent = 'กล้องพร้อม · จัดหน้าให้อยู่ในกรอบและถือกล้องให้นิ่ง'
+        message.textContent = 'กล้องพร้อม · ระบบจะเก็บภาพให้อัตโนมัติเมื่อใบหน้าชัดและนิ่ง'
+        const generation = ++captureGeneration
+        const captureFrame = async () => {
+          if (closed || generation !== captureGeneration || !stream || sampleIndex >= ENROLLMENT_ANGLES.length) return
+          if (captureBusy || busy) { captureTimer = setTimeout(captureFrame, 250); return }
+          captureBusy = true
+          try {
+            const video = root.querySelector(`#${videoId}`)
+            const face = await getPrayerFaceEmbedding(model, video, { requireLiveness: false })
+            if (closed || generation !== captureGeneration || !stream) return
+            const angle = ENROLLMENT_ANGLES[sampleIndex]
+            const quality = assessEnrollmentFrame(video, face, frontYawBaseline, angle.direction)
+            if (!quality.ok) {
+              stableFrames = 0
+              previousStableBox = null
+              liveStatus.textContent = quality.reason
+              message.textContent = `${angle.instruction} · ${quality.reason}`
+              return
+            }
+            const [x, y, width, height] = quality.box
+            const stable = previousStableBox
+              && Math.abs((x + width / 2) - (previousStableBox[0] + previousStableBox[2] / 2)) < width * 0.045
+              && Math.abs((y + height / 2) - (previousStableBox[1] + previousStableBox[3] / 2)) < height * 0.045
+              && Math.abs(width - previousStableBox[2]) < width * 0.08
+              && Math.abs(height - previousStableBox[3]) < height * 0.08
+            stableFrames = stable ? stableFrames + 1 : 1
+            previousStableBox = quality.box
+            liveStatus.textContent = stableFrames < 3 ? `ภาพผ่านเกณฑ์ · อยู่นิ่งอีก ${3 - stableFrames} จังหวะ` : 'ภาพชัดและนิ่ง · กำลังเก็บตัวอย่าง'
+            message.textContent = liveStatus.textContent
+            if (stableFrames >= 3) {
+              const thumbnail = makeEnrollmentThumbnail(video, quality.box)
+              samples[sampleIndex] = face.embedding
+              sampleThumbnails[sampleIndex] = thumbnail
+              if (sampleIndex === 0) frontYawBaseline = quality.yaw
+              sampleIndex += 1
+              stableFrames = 0
+              previousStableBox = null
+              renderSteps()
+              renderThumbnails()
+              if (sampleIndex < ENROLLMENT_ANGLES.length) {
+                setDirectionPrompt()
+                liveStatus.textContent = `เก็บภาพแล้ว · ถัดไป ${ENROLLMENT_ANGLES[sampleIndex].instruction}`
+                message.textContent = liveStatus.textContent
+              } else {
+                captureGeneration += 1
+                if (captureTimer) clearTimeout(captureTimer)
+                angleInstruction.textContent = 'เก็บครบทั้ง 3 มุมแล้ว'
+                instructionArrow.innerHTML = ''
+                directionArrow.classList.add('hidden')
+                liveStatus.textContent = 'เก็บครบ 3 มุมแล้ว · ตรวจภาพตัวอย่างด้านล่างก่อนบันทึกแม่แบบ'
+                message.textContent = 'เก็บภาพครบแล้ว · ภาพย่ออยู่ในหน้านี้ชั่วคราว ไม่ได้ส่งขึ้นระบบ'
+                startButton.textContent = 'เก็บครบแล้ว'
+                saveButton.classList.remove('hidden')
+              }
+            }
+          } catch (error) {
+            if (closed || generation !== captureGeneration) return
+            stableFrames = 0
+            previousStableBox = null
+            liveStatus.textContent = error.message || 'ยังจับใบหน้าไม่ได้ · จัดแสงและมองกล้อง'
+            message.textContent = liveStatus.textContent
+          } finally {
+            captureBusy = false
+            if (!closed && generation === captureGeneration && stream && sampleIndex < ENROLLMENT_ANGLES.length) captureTimer = setTimeout(captureFrame, 420)
+          }
+        }
+        void captureFrame()
       } catch (error) {
         message.textContent = error.message || 'เปิดกล้องไม่สำเร็จ'
         startButton.disabled = false
-      } finally { busy = false }
-    })
-    sampleButton.addEventListener('click', async () => {
-      if (busy) return
-      busy = true; sampleButton.disabled = true; message.textContent = 'กำลังประมวลผลภาพในเครื่อง…'
-      try {
-        const result = await getPrayerFaceEmbedding(model, root.querySelector(`#${videoId}`), { requireLiveness: false })
-        if (closed) return
-        samples[sampleIndex++] = result.embedding
-        if (sampleIndex < 3) {
-          sampleButton.textContent = `ถ่ายตัวอย่าง ${sampleIndex + 1}/3 · ${['หน้าตรง', 'หันซ้ายเล็กน้อย', 'หันขวาเล็กน้อย'][sampleIndex]}`
-          message.textContent = `บันทึกตัวอย่าง ${sampleIndex}/3 แล้ว`
-          sampleButton.disabled = false
-        } else {
-          stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream); stream = null
-          body.querySelector('[data-camera-box]').classList.add('hidden')
-          sampleButton.classList.add('hidden'); saveButton.classList.remove('hidden')
-          message.textContent = 'ครบ 3 มุมแล้ว · กดบันทึกเพื่อสร้างแม่แบบตัวเลข'
-        }
-      } catch (error) {
-        message.textContent = error.message || 'อ่านใบหน้าไม่สำเร็จ'
-        sampleButton.disabled = false
       } finally { busy = false }
     })
     saveButton.addEventListener('click', async () => {
@@ -243,7 +447,18 @@ export async function openPrayerFaceEnrollmentFlow(student, { source = 'advisor'
           p_model_version: PRAYER_FACE_MODEL_VERSION,
           p_enrollment_confirmed: true,
         })
-        status = await rpc('prayer_face_enrollment_status', { p_student_id: Number(student.id) })
+        captureGeneration += 1
+        if (captureTimer) clearTimeout(captureTimer)
+        stopPrayerFaceCamera(root.querySelector(`#${videoId}`), stream)
+        stream = null
+        samples = []
+        sampleThumbnails = []
+        try {
+          status = await rpc('prayer_face_enrollment_status', { p_student_id: Number(student.id) })
+        } catch (refreshError) {
+          console.warn('Face enrollment was saved, but status refresh failed:', refreshError)
+          status = { ...status, consent_active: true, has_template: true, has_current_template: true }
+        }
         onChange?.(status)
         showToast('ลงทะเบียนใบหน้าแล้ว ใช้ได้ทั้งดุฮรีและอัศรี', 'success')
         body.innerHTML = `<div class="py-6 text-center"><div class="text-4xl">✅</div><h2 id="prayer-face-flow-title" class="mt-3 text-lg font-extrabold text-emerald-900">ลงทะเบียนสำเร็จ</h2><p class="mt-2 text-sm text-slate-600">${esc(student.full_name)} · แม่แบบถูกผูกกับบัญชีนักเรียนแล้ว</p><button type="button" data-done class="mt-5 min-h-11 rounded-xl bg-emerald-700 px-6 text-sm font-bold text-white">เสร็จ</button></div>`
