@@ -573,10 +573,7 @@ export async function renderStudentLeaveScanner(teacher) {
             🔍 ตรวจสอบ
           </button>
         </div>
-        <div class="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5">
-          <p id="leave-face-scope" class="text-xs leading-relaxed text-emerald-900">กำลังเตรียมรายชื่อนักเรียนทั้งโรงเรียน…</p>
-        </div>
-        <button id="btn-leave-face-scan" type="button" class="w-full rounded-xl bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">สแกนใบหน้า · ทั้งโรงเรียน</button>
+        <button id="btn-leave-face-scan" type="button" disabled class="w-full rounded-xl bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:cursor-wait disabled:opacity-60">สแกนใบหน้า</button>
       </div>
 
       <!-- พื้นที่แสดงผลลัพธ์การตรวจสอบ -->
@@ -602,7 +599,6 @@ export async function renderStudentLeaveScanner(teacher) {
   const monitorPanel = document.getElementById('leave-monitor-panel')
   const monitorWidget = document.getElementById('leave-monitor-widget')
 
-  const faceScopeLabel = document.getElementById('leave-face-scope')
   const faceScanButton = document.getElementById('btn-leave-face-scan')
   let faceScanScope = null
   try {
@@ -611,10 +607,8 @@ export async function renderStudentLeaveScanner(teacher) {
     const semester = Number(config?.semester)
     if (!Number.isInteger(academicYear) || !Number.isInteger(semester)) throw new Error('ไม่พบปีการศึกษา/ภาคเรียนปัจจุบัน')
     faceScanScope = { academicYear, semester }
-    faceScopeLabel.textContent = `ค้นหาอัตโนมัติจากนักเรียนที่ลงทะเบียนใบหน้าและยินยอมทั่วโรงเรียน · ภาคเรียน ${semester}/${academicYear}`
     faceScanButton.disabled = false
   } catch (error) {
-    faceScopeLabel.textContent = 'โหลดภาคเรียนปัจจุบันไม่สำเร็จ กรุณาเปิดหน้านี้ใหม่'
     faceScanButton.disabled = true
     showToast(getFriendlyErrorMessage(error), 'error')
   }
@@ -634,7 +628,7 @@ export async function renderStudentLeaveScanner(teacher) {
     } catch (error) { showToast(getFriendlyErrorMessage(error), 'error') }
     finally {
       faceScanButton.disabled = false
-      faceScanButton.textContent = 'สแกนใบหน้า · ทั้งโรงเรียน'
+      faceScanButton.textContent = 'สแกนใบหน้า'
     }
   })
 
