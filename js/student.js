@@ -30,7 +30,7 @@ import { openAzfutsalModal } from './azfutsal-modal.js'
 import { initInstallPrompt, setInstallShortcutVisible } from './install-prompt.js'
 import { initCouncilCampaignPopup } from './council-campaign-popup.js'
 import { initCouncilElectionResultsPopup } from './council-election-results-popup.js'
-import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1280'
+import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1281'
 
 let _student = null
 let _activeClassId = null
@@ -403,7 +403,7 @@ const ROUTES = {
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
-  'mini-games': () => import('./student-minigames.js?v=10.22.1280').then(m => m.renderStudentMiniGames(_student)),
+  'mini-games': () => import('./student-minigames.js?v=10.22.1281').then(m => m.renderStudentMiniGames(_student)),
   'active-battle': () => import('./student-active-battle.js?v=10.22.1245').then(m => m.renderStudentActiveBattle(_student)),
 }
 

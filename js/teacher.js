@@ -22,7 +22,7 @@ import { getMyTeacherProfile, getMySubjects, getMyClasses, getMasterSubjects,
 import { promptpayQRDataURL } from './promptpay.js'
 import { COPY_TEMPLATE_CONFIG, getCopyTemplateId } from './sync.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1280'
+import { APP_VERSION } from './version.js?v=10.22.1281'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openTeacherAppSettings } from './teacher-app-settings.js'
@@ -294,7 +294,7 @@ const ROUTES = {
       _pickRoom(rooms, picked => m.renderPrayerScore(_teacher, rooms.filter(r => r.main_room === picked)))
     }
   }),
-  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1280').then(m =>
+  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1281').then(m =>
     m.renderAsrPrayerView(document.getElementById('main-content'), _teacher)
   ),
   'prayer-monitor':   () => import('./teacher-views.js').then(m => {
@@ -352,7 +352,7 @@ const ROUTES = {
     import('./teacher-views-classes.js').then(m => m.renderStudentQRPrint(_teacher, classId, { isQrManager: _isQrReissueManager }))
   },
   'student-leave-scanner': () => {
-    import('./teacher-views-leave-scanner.js?v=10.22.1280').then(m => m.renderStudentLeaveScanner(_teacher))
+    import('./teacher-views-leave-scanner.js?v=10.22.1281').then(m => m.renderStudentLeaveScanner(_teacher))
   },
   'smart-classroom': () => {
     const classId = window._pendingSmartClassroomId
