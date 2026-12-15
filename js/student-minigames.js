@@ -1,159 +1,197 @@
+import '../css/student-minigames.css'
+import { getLearningGames, getLearningGameQuestions } from './student-learning-games-api.js'
+
 const STARTER_GAMES = {
   match: {
-    title: 'จับคู่คำศัพท์อังกฤษ',
-    subtitle: 'จับคู่คำกับความหมายให้ครบ',
-    icon: '🧠',
-    color: 'violet',
-    minutes: '3–5 นาที',
-    pairs: [
-      ['learn', 'เรียนรู้'], ['question', 'คำถาม'], ['answer', 'คำตอบ'], ['friend', 'เพื่อน'],
-      ['water', 'น้ำ'], ['school', 'โรงเรียน'], ['book', 'หนังสือ'], ['plant', 'พืช'],
+    game_key: 'match', kind: 'match', title: 'จับคู่คำศัพท์อังกฤษ', subtitle: 'จับคู่คำกับความหมายให้ครบ', icon_key: 'match',
+    settings: { minutes: '3–5 นาที' }, questions: [
+      { left: 'learn', right: 'เรียนรู้' }, { left: 'question', right: 'คำถาม' }, { left: 'answer', right: 'คำตอบ' }, { left: 'friend', right: 'เพื่อน' },
+      { left: 'water', right: 'น้ำ' }, { left: 'school', right: 'โรงเรียน' }, { left: 'book', right: 'หนังสือ' }, { left: 'plant', right: 'พืช' },
     ],
   },
   sort: {
-    title: 'นักสืบจัดหมวด',
-    subtitle: 'สังเกตสิ่งรอบตัว แล้วแยกให้อยู่กลุ่มที่ถูก',
-    icon: '🔎',
-    color: 'emerald',
-    categories: ['สัตว์', 'พืช', 'สิ่งมีชีวิตอื่น', 'สิ่งไม่มีชีวิต'],
-    items: [
-      { label: 'ผีเสื้อ', category: 'สัตว์', explain: 'ผีเสื้อเป็นสัตว์และมีวงจรชีวิตของตัวเอง' },
-      { label: 'ต้นมะม่วง', category: 'พืช', explain: 'ต้นมะม่วงเป็นพืช สร้างอาหารด้วยแสงได้' },
-      { label: 'ก้อนหิน', category: 'สิ่งไม่มีชีวิต', explain: 'ก้อนหินไม่ใช่สิ่งมีชีวิตและไม่เจริญเติบโตเอง' },
-      { label: 'เห็ด', category: 'สิ่งมีชีวิตอื่น', explain: 'เห็ดเป็นสิ่งมีชีวิต แต่จัดอยู่ในกลุ่มรา ไม่ใช่พืช' },
-      { label: 'แมว', category: 'สัตว์', explain: 'แมวเป็นสัตว์' },
-      { label: 'ดินสอ', category: 'สิ่งไม่มีชีวิต', explain: 'ดินสอไม่ได้มีชีวิต' },
-      { label: 'ต้นกล้วย', category: 'พืช', explain: 'ต้นกล้วยเป็นพืช' },
-      { label: 'ปลา', category: 'สัตว์', explain: 'ปลาเป็นสัตว์ที่อาศัยอยู่ในน้ำ' },
-      { label: 'เมฆ', category: 'สิ่งไม่มีชีวิต', explain: 'เมฆไม่ใช่สิ่งมีชีวิต แม้จะเปลี่ยนรูปร่างได้' },
+    game_key: 'sort', kind: 'sort', title: 'นักสืบจัดหมวด', subtitle: 'สังเกตสิ่งรอบตัว แล้วแยกให้อยู่กลุ่มที่ถูก', icon_key: 'sort',
+    settings: { minutes: '2–4 นาที', categories: ['สัตว์', 'พืช', 'สิ่งมีชีวิตอื่น', 'สิ่งไม่มีชีวิต'] }, questions: [
+      { label: 'ผีเสื้อ', category: 'สัตว์', explain: 'ผีเสื้อเป็นสัตว์และมีวงจรชีวิตของตัวเอง' }, { label: 'ต้นมะม่วง', category: 'พืช', explain: 'ต้นมะม่วงเป็นพืช สร้างอาหารด้วยแสงได้' },
+      { label: 'ก้อนหิน', category: 'สิ่งไม่มีชีวิต', explain: 'ก้อนหินไม่ใช่สิ่งมีชีวิตและไม่เจริญเติบโตเอง' }, { label: 'เห็ด', category: 'สิ่งมีชีวิตอื่น', explain: 'เห็ดเป็นสิ่งมีชีวิต แต่จัดอยู่ในกลุ่มรา ไม่ใช่พืช' },
+      { label: 'แมว', category: 'สัตว์', explain: 'แมวเป็นสัตว์' }, { label: 'ดินสอ', category: 'สิ่งไม่มีชีวิต', explain: 'ดินสอไม่ได้มีชีวิต' }, { label: 'ต้นกล้วย', category: 'พืช', explain: 'ต้นกล้วยเป็นพืช' },
+      { label: 'ปลา', category: 'สัตว์', explain: 'ปลาเป็นสัตว์ที่อาศัยอยู่ในน้ำ' }, { label: 'เมฆ', category: 'สิ่งไม่มีชีวิต', explain: 'เมฆไม่ใช่สิ่งมีชีวิต แม้จะเปลี่ยนรูปร่างได้' },
     ],
   },
   sequence: {
-    title: 'เรียงลำดับวัฏจักรน้ำ',
-    subtitle: 'เรียงเหตุการณ์ให้เป็นวงจรที่ถูกต้อง',
-    icon: '💧',
-    color: 'sky',
-    steps: [
-      'ดวงอาทิตย์ทำให้น้ำระเหยเป็นไอน้ำ',
-      'ไอน้ำเย็นตัวและรวมกันเป็นเมฆ',
-      'หยดน้ำตกลงมาเป็นฝน',
-      'น้ำไหลรวมในแม่น้ำ ทะเลสาบ และทะเล',
+    game_key: 'sequence', kind: 'sequence', title: 'เรียงลำดับวัฏจักรน้ำ', subtitle: 'เรียงเหตุการณ์ให้เป็นวงจรที่ถูกต้อง', icon_key: 'sequence',
+    settings: { minutes: '2–4 นาที', summary: 'น้ำระเหย กลั่นตัวเป็นเมฆ ตกลงมาเป็นฝน แล้วไหลกลับไปสะสมในแหล่งน้ำ ก่อนเริ่มหมุนเวียนอีกครั้ง' }, questions: [
+      { label: 'ดวงอาทิตย์ทำให้น้ำระเหยเป็นไอน้ำ', order: 0 }, { label: 'ไอน้ำเย็นตัวและรวมกันเป็นเมฆ', order: 1 }, { label: 'หยดน้ำตกลงมาเป็นฝน', order: 2 }, { label: 'น้ำไหลรวมในแม่น้ำ ทะเลสาบ และทะเล', order: 3 },
     ],
-    explanation: 'น้ำระเหย กลั่นตัวเป็นเมฆ ตกลงมาเป็นฝน แล้วไหลกลับไปสะสมในแหล่งน้ำ ก่อนเริ่มหมุนเวียนอีกครั้ง',
   },
   quiz: {
-    title: 'ภารกิจสมองไว',
-    subtitle: 'ตอบคำถามสั้น ๆ พร้อมอ่านเหตุผลหลังตอบ',
-    icon: '⚡',
-    color: 'amber',
-    questions: [
-      { q: 'ถ้าต้นไม้ได้รับแสง น้ำ และอากาศเพียงพอ สิ่งใดช่วยให้ต้นไม้สร้างอาหารได้?', choices: ['แสงอาทิตย์', 'เสียงดัง', 'ลมแรง'], answer: 0, explain: 'พืชใช้พลังงานจากแสงในการสังเคราะห์ด้วยแสง' },
-      { q: 'รูปแบบตัวเลข 2, 4, 6, 8 ถัดไปคืออะไร?', choices: ['9', '10', '12'], answer: 1, explain: 'แต่ละจำนวนเพิ่มขึ้นครั้งละ 2' },
-      { q: 'ข้อใดเป็นการใช้ข้อมูลอย่างรอบคอบ?', choices: ['เชื่อทันทีเมื่อเห็นยอดแชร์มาก', 'ตรวจสอบที่มาและเทียบหลายแหล่ง', 'ส่งต่อก่อนอ่าน'], answer: 1, explain: 'การตรวจสอบที่มาและเปรียบเทียบข้อมูลช่วยลดความเข้าใจผิด' },
-      { q: 'น้ำแข็งวางไว้ในห้องอุ่นแล้วกลายเป็นน้ำ เรียกการเปลี่ยนสถานะนี้ว่าอะไร?', choices: ['การแข็งตัว', 'การหลอมเหลว', 'การควบแน่น'], answer: 1, explain: 'ของแข็งเปลี่ยนเป็นของเหลวเรียกว่าการหลอมเหลว' },
-      { q: 'ถ้ามีส้ม 12 ผล แบ่งให้เพื่อน 3 คนเท่า ๆ กัน แต่ละคนได้กี่ผล?', choices: ['3', '4', '9'], answer: 1, explain: '12 ÷ 3 = 4 ผลต่อคน' },
+    game_key: 'quiz', kind: 'quiz', title: 'ภารกิจสมองไว', subtitle: 'ตอบคำถามสั้น ๆ พร้อมอ่านเหตุผลหลังตอบ', icon_key: 'quiz',
+    settings: { minutes: '3–5 นาที', bonus_enabled: true }, questions: [
+      { q: 'ถ้าต้นไม้ได้รับแสง น้ำ และอากาศเพียงพอ สิ่งใดช่วยให้ต้นไม้สร้างอาหารได้?', choices: ['แสงอาทิตย์', 'เสียงดัง', 'ลมแรง'], answer: 0, explain: 'พืชใช้พลังงานจากแสงในการสังเคราะห์ด้วยแสง', hint: 'พืชใช้พลังงานจากสิ่งที่ส่องสว่าง' },
+      { q: 'รูปแบบตัวเลข 2, 4, 6, 8 ถัดไปคืออะไร?', choices: ['9', '10', '12'], answer: 1, explain: 'แต่ละจำนวนเพิ่มขึ้นครั้งละ 2', hint: 'ลองดูว่าตัวเลขเพิ่มขึ้นเท่าไรทุกครั้ง' },
+      { q: 'ข้อใดเป็นการใช้ข้อมูลอย่างรอบคอบ?', choices: ['เชื่อทันทีเมื่อเห็นยอดแชร์มาก', 'ตรวจสอบที่มาและเทียบหลายแหล่ง', 'ส่งต่อก่อนอ่าน'], answer: 1, explain: 'การตรวจสอบที่มาและเปรียบเทียบข้อมูลช่วยลดความเข้าใจผิด', hint: 'ก่อนเชื่อ ให้ตรวจที่มาและมองหาอีกแหล่งหนึ่ง' },
+      { q: 'น้ำแข็งวางไว้ในห้องอุ่นแล้วกลายเป็นน้ำ เรียกการเปลี่ยนสถานะนี้ว่าอะไร?', choices: ['การแข็งตัว', 'การหลอมเหลว', 'การควบแน่น'], answer: 1, explain: 'ของแข็งเปลี่ยนเป็นของเหลวเรียกว่าการหลอมเหลว', hint: 'ของแข็งกำลังเปลี่ยนเป็นของเหลว' },
+      { q: 'ถ้ามีส้ม 12 ผล แบ่งให้เพื่อน 3 คนเท่า ๆ กัน แต่ละคนได้กี่ผล?', choices: ['3', '4', '9'], answer: 1, explain: '12 ÷ 3 = 4 ผลต่อคน', hint: 'แบ่งจำนวนทั้งหมดออกเป็น 3 กลุ่มเท่ากัน' },
     ],
   },
 }
 
-const GAME_CARDS = [
-  { key: 'match', group: 'จำและเชื่อมโยง', tag: 'เล่นคนเดียว', tagClass: 'bg-violet-50 text-violet-700', tint: 'from-violet-500 to-fuchsia-500' },
-  { key: 'sort', group: 'คิดและจัดระบบ', tag: 'เล่นคนเดียว', tagClass: 'bg-emerald-50 text-emerald-700', tint: 'from-emerald-500 to-teal-500' },
-  { key: 'sequence', group: 'คิดเป็นลำดับ', tag: 'เล่นคนเดียว', tagClass: 'bg-sky-50 text-sky-700', tint: 'from-sky-500 to-cyan-500' },
-  { key: 'quiz', group: 'ภารกิจสั้น', tag: 'เล่นคนเดียว', tagClass: 'bg-amber-50 text-amber-700', tint: 'from-amber-400 to-orange-500' },
-]
-
+const GAME_GROUPS = { match: 'จำและเชื่อมโยง', sort: 'คิดและจัดระบบ', sequence: 'คิดเป็นลำดับ', quiz: 'ภารกิจสั้น', code: 'เกมสร้างสรรค์' }
+const GAME_ICONS = {
+  match: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 13h13v10H9zM26 25h13v10H26z"/><path d="M22 18h5a6 6 0 0 1 0 12h-1"/></svg>',
+  sort: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 11h14v11H8zM26 11h14v11H26zM17 26h14v11H17z"/><path d="M15 22v4m18-4v4"/></svg>',
+  sequence: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 13h10v9H11zM27 26h10v9H27z"/><path d="M21 17h8l-3-3m3 3-3 3M27 31h-8l3-3m-3 3 3 3"/></svg>',
+  quiz: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8 39 16v16l-15 8-15-8V16z"/><path d="M19 20a5 5 0 1 1 8 4c-2 1-3 2-3 4m0 5h.1"/></svg>',
+  code: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="m17 14-10 10 10 10m14-20 10 10-10 10m-5-24-5 28"/></svg>',
+  battle: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 13h12v10H8zM28 25h12v10H28zM20 18h8M20 30h8"/><path d="m17 10 6 6m8 16 6 6"/></svg>',
+}
+const BONUS_LABELS = {
+  fifty_fifty: '50/50', fix_wrong: 'แก้ข้อผิด', extra_time: '+30 วินาที', reveal_answer: 'เปิดเฉลย',
+  teacher_hint: 'คำใบ้ครู', replace_question: 'เปลี่ยนข้อ', streak_guard: 'เซฟสตรีค', choose_any: 'เลือกโบนัส',
+}
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 const shuffle = values => [...values].map(value => [Math.random(), value]).sort((a, b) => a[0] - b[0]).map(([, value]) => value)
+const normalizeGame = (game, questions) => ({ ...game, questions: questions.map(row => row.payload), questionRows: questions })
 
-export function renderStudentMiniGames(student) {
+export async function renderStudentMiniGames(student) {
   const root = document.getElementById('stu-content')
   if (!root) return
+  let games = Object.values(STARTER_GAMES)
   let activeGame = null
   let mismatchTimer = null
+  let gameTimer = null
+  let iframeResizeObserver = null
   window._cleanupStudentMiniGames = () => {
     if (mismatchTimer) clearTimeout(mismatchTimer)
+    if (gameTimer) clearInterval(gameTimer)
+    iframeResizeObserver?.disconnect()
     mismatchTimer = null
     activeGame = null
     root.onclick = null
+    window.removeEventListener('message', onSandboxMessage)
   }
   root.onclick = event => {
-    const button = event.target.closest('button[data-action]')
+    const button = event.target.closest('[data-action]')
     if (!button || !root.contains(button)) return
-    const { action, game, index, category } = button.dataset
+    const { action, game, index, category, bonus } = button.dataset
     if (action === 'start') startGame(game)
     else if (action === 'home') renderHub()
-    else if (action === 'restart') startGame(activeGame?.key)
-    else if (activeGame?.key === 'match' && action === 'flip') flipCard(Number(index))
-    else if (activeGame?.key === 'sort' && action === 'sort-answer') answerSort(category)
-    else if (activeGame?.key === 'sequence' && action === 'sequence-pick') pickSequence(Number(index))
-    else if (activeGame?.key === 'sequence' && action === 'sequence-undo') undoSequence()
-    else if (activeGame?.key === 'sequence' && action === 'sequence-check') checkSequence()
-    else if (activeGame?.key === 'quiz' && action === 'quiz-answer') answerQuiz(Number(index))
+    else if (action === 'restart') startGame(activeGame?.game_key)
     else if (action === 'battle') window._stuNav?.('active-battle')
+    else if (action === 'flip' && activeGame?.kind === 'match') flipCard(Number(index))
+    else if (action === 'sort-answer' && activeGame?.kind === 'sort') answerQuestion(category)
+    else if (action === 'sequence-pick' && activeGame?.kind === 'sequence') pickSequence(Number(index))
+    else if (action === 'sequence-undo' && activeGame?.kind === 'sequence') undoSequence()
+    else if (action === 'sequence-check' && activeGame?.kind === 'sequence') checkSequence()
+    else if (action === 'quiz-answer' && ['quiz', 'sort'].includes(activeGame?.kind)) answerQuestion(Number(index))
+    else if (action === 'quiz-next') nextQuestion()
+    else if (action === 'bonus-use') useBonus(bonus)
+    else if (action === 'bonus-choice') useBonus(button.dataset.bonus, true)
+    else if (action === 'bonus-close') {
+      activeGame.bonusPicker = false
+      if (activeGame.kind === 'code') refreshCodeControls()
+      else renderGame()
+    }
   }
+
+  const fallback = async () => Object.values(STARTER_GAMES).map(game => normalizeGame({ ...game, id: null, is_published: true, is_active: true }, game.questions.map((payload, sort_order) => ({ payload, sort_order, is_active: true }))))
+  try {
+    const rows = await getLearningGames({ student: true })
+    if (rows.length) {
+      games = await Promise.all(rows.map(async game => normalizeGame(game, await getLearningGameQuestions(game.id))))
+    } else games = await fallback()
+  } catch {
+    games = await fallback()
+  }
+  renderHub()
 
   function renderHub() {
+    if (gameTimer) clearInterval(gameTimer)
+    gameTimer = null
     activeGame = null
-    root.innerHTML = `
-      <div class="mx-auto max-w-3xl px-4 pb-8 pt-5 sm:px-6">
-        <section class="overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-950 via-violet-900 to-fuchsia-800 p-5 text-white shadow-lg sm:p-7">
-          <div class="flex items-start justify-between gap-4">
-            <div><p class="text-xs font-bold uppercase tracking-[.2em] text-violet-200">พร้อมเล่นได้เลย</p>
-              <h1 class="mt-1 text-2xl font-black sm:text-3xl">มินิเกมเรียนรู้</h1>
-              <p class="mt-2 max-w-xl text-sm leading-6 text-violet-100">${student?.full_name ? `สวัสดี ${esc(student.full_name.split(/\s+/)[0])} ` : ''}เลือกเกมสั้น ๆ เพื่อฝึกจำ คิด และค้นหาคำตอบได้ตามจังหวะของตัวเอง</p>
-            </div><span class="text-5xl" aria-hidden="true">🎮</span>
-          </div>
-          <div class="mt-5 flex flex-wrap gap-2 text-[11px] font-semibold text-violet-50"><span class="rounded-full bg-white/15 px-3 py-1.5">ไม่ต้องรอครูเปิด</span><span class="rounded-full bg-white/15 px-3 py-1.5">เล่นได้บนมือถือ</span><span class="rounded-full bg-white/15 px-3 py-1.5">ลองใหม่ได้</span></div>
-        </section>
-
-        <div class="mb-3 mt-7 flex items-end justify-between gap-3"><div><h2 class="text-lg font-extrabold text-slate-900">เลือกภารกิจ</h2><p class="mt-0.5 text-xs text-slate-500">ชุดเริ่มต้นพร้อมเล่น · ไม่บันทึกเป็นคะแนนรายวิชา</p></div><span class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-500">${GAME_CARDS.length} เกม</span></div>
-        <div class="grid gap-3 sm:grid-cols-2">${GAME_CARDS.map(card => {
-          const item = STARTER_GAMES[card.key]
-          return `<article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-            <div class="h-1.5 bg-gradient-to-r ${card.tint}"></div><div class="p-4 sm:p-5">
-              <div class="flex items-start justify-between gap-3"><span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-50 text-3xl">${item.icon}</span><span class="rounded-full px-2.5 py-1 text-[10px] font-bold ${card.tagClass}">${card.tag}</span></div>
-              <p class="mt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">${card.group} · ${item.minutes ?? '2–4 นาที'}</p>
-              <h3 class="mt-1 text-base font-extrabold text-slate-900">${esc(item.title)}</h3><p class="mt-1 min-h-10 text-xs leading-5 text-slate-500">${esc(item.subtitle)}</p>
-              <button type="button" data-action="start" data-game="${card.key}" class="mt-3 min-h-11 w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 focus-visible:outline-offset-2">เริ่มเล่น <span aria-hidden="true">→</span></button>
-            </div></article>`
-        }).join('')}</div>
-
-        <section class="mt-7 rounded-2xl border border-indigo-100 bg-indigo-50 p-4 sm:p-5">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div class="flex items-start gap-3"><span class="text-3xl">⚔️</span><div><p class="text-[10px] font-bold uppercase tracking-wider text-indigo-500">เล่นพร้อมเพื่อนทั้งห้อง</p><h2 class="mt-0.5 font-extrabold text-indigo-950">ACTIVE BATTLE</h2><p class="mt-1 text-xs leading-5 text-indigo-800">เข้าร่วมสนามแข่งขันเมื่อครูเปิดเกมให้ห้อง</p></div></div><button type="button" data-action="battle" class="min-h-11 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-800 transition hover:bg-indigo-100">ไปที่สนามแข่ง</button></div>
-        </section>
-        <p class="mt-5 text-center text-[11px] leading-5 text-slate-400">ชุดเริ่มต้นนี้เป็นพื้นที่ฝึกเล่น คะแนนในเกมไม่ส่งผลต่อคะแนนรายวิชา</p>
-      </div>`
+    const playables = games.filter(game => game.is_active !== false && game.is_published !== false)
+    root.innerHTML = `<main class="pp5-mg-shell" aria-label="มินิเกมเรียนรู้">
+      <header class="pp5-mg-heading"><div><p class="pp5-mg-kicker">ลานเกมการเรียนรู้</p><h1>เลือกเกมที่อยากเล่น</h1><p>${student?.full_name ? `สวัสดี ${esc(student.full_name.split(/\s+/)[0])} — ` : ''}แตะการ์ดเพื่อเริ่มได้เลย</p></div><span class="pp5-mg-count">${playables.length + 1} เกม</span></header>
+      <section class="pp5-mg-grid" aria-label="เกมที่เล่นได้">${playables.map(game => `<button type="button" class="pp5-mg-card pp5-mg-card--${esc(game.icon_key || game.kind)}" data-action="start" data-game="${esc(game.game_key)}" aria-label="เล่น ${esc(game.title)}">
+        <span class="pp5-mg-card-mark">${GAME_ICONS[game.icon_key] || GAME_ICONS[game.kind] || GAME_ICONS.code}</span><span class="pp5-mg-card-copy"><span class="pp5-mg-card-meta">${esc(GAME_GROUPS[game.kind] || GAME_GROUPS.code)}<span>${esc(game.settings?.minutes || 'เล่นคนเดียว')}</span></span><strong>${esc(game.title)}</strong><span class="pp5-mg-card-subtitle">${esc(game.subtitle)}</span></span><span class="pp5-mg-card-enter" aria-hidden="true">↗</span>
+      </button>`).join('')}
+      <button type="button" class="pp5-mg-card pp5-mg-card--battle" data-action="battle" aria-label="เปิด ACTIVE BATTLE"><span class="pp5-mg-card-mark">${GAME_ICONS.battle}</span><span class="pp5-mg-card-copy"><span class="pp5-mg-card-meta">เล่นกับเพื่อน</span><strong>ACTIVE BATTLE</strong><span class="pp5-mg-card-subtitle">เข้าร่วมสนามแข่งเมื่อครูเปิดให้ห้อง</span></span><span class="pp5-mg-card-enter" aria-hidden="true">↗</span></button></section>
+      <p class="pp5-mg-note">เล่นเพื่อฝึกคิดและทบทวน เนื้อหาในเกมไม่บันทึกเป็นคะแนนรายวิชา</p>
+    </main>`
   }
 
-  function startGame(key) {
-    if (!STARTER_GAMES[key]) return renderHub()
-    if (key === 'match') activeGame = { key, cards: shuffle(STARTER_GAMES.match.pairs.flatMap((pair, pairId) => pair.map(label => ({ pairId, label, matched: false, open: false })))), selected: [], turns: 0, locked: false }
-    else if (key === 'sort') activeGame = { key, items: shuffle(STARTER_GAMES.sort.items), index: 0, correct: 0, feedback: null }
-    else if (key === 'sequence') activeGame = { key, options: shuffle(STARTER_GAMES.sequence.steps.map((label, order) => ({ label, order }))), selected: [], checked: false }
-    else activeGame = { key, index: 0, correct: 0, feedback: null }
+  function startGame(gameKey) {
+    const game = games.find(item => item.game_key === gameKey)
+    if (!game) return renderHub()
+    if (mismatchTimer) clearTimeout(mismatchTimer)
+    if (gameTimer) clearInterval(gameTimer)
+    const questions = [...(game.questions || [])]
+    activeGame = { ...game, questions, index: 0, correct: 0, streak: 0, bonusInventory: {}, feedback: null, wrongIndexes: [], hiddenChoices: [], selected: [], checked: false, bonusNotice: '', turns: 0, usedBonusForQuestion: {}, askedQuestion: false }
+    const limitSeconds = Number(game.settings?.time_limit_seconds)
+    if (['quiz', 'sort', 'code'].includes(game.kind) && limitSeconds > 0) activeGame.deadlineAt = Date.now() + limitSeconds * 1000
+    if (game.kind === 'match') {
+      activeGame.cards = shuffle(questions.flatMap((pair, pairId) => [
+        { pairId, label: pair.left, matched: false, open: false }, { pairId, label: pair.right, matched: false, open: false },
+      ]))
+    } else if (game.kind === 'sort') activeGame.items = shuffle(questions)
+    else if (game.kind === 'sequence') activeGame.options = shuffle(questions.map((item, order) => ({ label: item.label, order: Number(item.order ?? order) })))
+    else if (game.kind === 'code') activeGame.answeredIndexes = new Set()
     renderGame()
+    if (activeGame.deadlineAt) {
+      const timedGame = activeGame
+      gameTimer = setInterval(() => {
+        if (activeGame !== timedGame || !timedGame.deadlineAt) return
+        const remaining = Math.max(0, Math.ceil((timedGame.deadlineAt - Date.now()) / 1000))
+        const clock = root.querySelector('.pp5-mg-timer strong')
+        if (clock) clock.textContent = formatTime(remaining)
+        if (remaining === 0) {
+          clearInterval(gameTimer)
+          gameTimer = null
+          timedGame.timeExpired = true
+          timedGame.feedback = null
+          renderGame()
+        }
+      }, 250)
+    }
   }
 
-  function frame(content) {
-    const game = STARTER_GAMES[activeGame.key]
-    root.innerHTML = `<div class="mx-auto max-w-2xl px-4 pb-8 pt-5 sm:px-6"><button type="button" data-action="home" class="mb-4 inline-flex min-h-10 items-center gap-2 rounded-xl px-2 text-sm font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-900"><span aria-hidden="true">←</span> กลับหน้ามินิเกม</button><section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"><div class="bg-gradient-to-r from-indigo-950 to-violet-800 px-5 py-4 text-white sm:px-6"><p class="text-xs font-bold text-violet-200">${game.icon} ${esc(game.title)}</p><h1 class="mt-1 text-lg font-extrabold">${esc(game.subtitle)}</h1></div><div class="p-4 sm:p-6">${content}</div></section></div>`
+  function formatTime(seconds) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  }
+
+  function stopTimer() {
+    if (gameTimer) clearInterval(gameTimer)
+    gameTimer = null
+  }
+
+  function frame(content, { progress = true } = {}) {
+    const game = activeGame
+    const total = game.kind === 'match' ? game.questions.length : game.kind === 'sort' ? game.items.length : game.questions.length
+    const current = game.kind === 'match' ? game.cards.filter(card => card.matched).length / 2 : game.kind === 'sort' ? game.index : game.index
+    root.innerHTML = `<main class="pp5-mg-play"><nav class="pp5-mg-play-nav"><button type="button" data-action="home" aria-label="กลับหน้ารวมเกม"><span aria-hidden="true">←</span> เกมทั้งหมด</button><span>${esc(game.title)}</span></nav><section class="pp5-mg-board"><header class="pp5-mg-board-head"><span class="pp5-mg-game-icon">${GAME_ICONS[game.icon_key] || GAME_ICONS[game.kind] || GAME_ICONS.code}</span><div><p>${esc(GAME_GROUPS[game.kind] || GAME_GROUPS.code)}</p><h1>${esc(game.title)}</h1></div></header>${progress && total ? `<div class="pp5-mg-progress"><div><span>ภารกิจ</span><strong>${Math.min(current + 1, total)} / ${total}</strong></div><span class="pp5-mg-progress-track"><i style="transform:scaleX(${Math.min(100, Math.round(current / total * 100)) / 100})"></i></span></div>` : ''}${game.deadlineAt ? `<div class="pp5-mg-timer"><span>เวลาที่เหลือ</span><strong>${formatTime(Math.max(0, Math.ceil((game.deadlineAt - Date.now()) / 1000)))}</strong></div>` : ''}${game.bonusNotice ? `<p class="pp5-mg-bonus-notice" role="status">${esc(game.bonusNotice)}</p>` : ''}${content}${renderBonusToolbar()}</section></main>`
+    if (game.kind === 'code') mountGameCode(root.querySelector('iframe'))
   }
 
   function renderGame() {
     if (!activeGame) return renderHub()
-    if (activeGame.key === 'match') renderMatch()
-    else if (activeGame.key === 'sort') renderSort()
-    else if (activeGame.key === 'sequence') renderSequence()
-    else renderQuiz()
+    const game = activeGame
+    if (game.kind === 'code') return renderCodeGame()
+    if (game.kind === 'match') return renderMatch()
+    if (game.kind === 'sort') return renderSort()
+    if (game.kind === 'sequence') return renderSequence()
+    return renderQuiz()
+  }
+
+  function finishScreen(message, summary) {
+    return `<div class="pp5-mg-finish" role="status"><span class="pp5-mg-finish-mark">✓</span><h2>${esc(message)}</h2><p>${esc(summary)}</p><button type="button" data-action="restart">เล่นอีกครั้ง</button></div>`
   }
 
   function renderMatch() {
     const state = activeGame
     const matches = state.cards.filter(card => card.matched).length / 2
-    const done = matches === STARTER_GAMES.match.pairs.length
-    frame(`<div class="mb-4 flex items-center justify-between gap-3"><p class="text-xs font-semibold text-slate-500">จับคู่แล้ว <strong class="text-slate-800">${matches}/${STARTER_GAMES.match.pairs.length}</strong></p><p class="text-xs font-semibold text-slate-500">เปิดการ์ด ${state.turns} ครั้ง</p></div>
-      ${done ? `<div role="status" class="rounded-2xl bg-emerald-50 p-5 text-center"><p class="text-4xl">🎉</p><h2 class="mt-2 text-lg font-extrabold text-emerald-900">จับคู่ครบแล้ว!</h2><p class="mt-1 text-sm text-emerald-800">ลองทบทวนคำที่ยังจำไม่แม่น แล้วเล่นอีกครั้งได้เลย</p><button data-action="restart" class="mt-4 min-h-11 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white">เล่นอีกครั้ง</button></div>` : `<div class="grid grid-cols-4 gap-2 sm:gap-3">${state.cards.map((card, index) => `<button type="button" data-action="flip" data-index="${index}" aria-label="${card.open || card.matched ? esc(card.label) : `การ์ดที่ ${index + 1}`}" aria-pressed="${card.open || card.matched}" ${card.open || card.matched || state.locked ? 'disabled' : ''} class="flex min-h-[76px] items-center justify-center rounded-xl border p-2 text-center text-sm font-bold transition sm:min-h-24 sm:text-base ${card.matched ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : card.open ? 'border-violet-300 bg-violet-50 text-violet-900' : 'border-slate-200 bg-slate-50 text-slate-400 hover:border-violet-300 hover:bg-violet-50 disabled:cursor-default'}">${card.open || card.matched ? esc(card.label) : '✦'}</button>`).join('')}</div>`}`)
+    const done = matches === state.questions.length
+    const content = done ? finishScreen('จับคู่ครบแล้ว', `ใช้การเปิดการ์ด ${state.turns} ครั้ง · ลองทบทวนคำที่ยังจำไม่แม่น`) : `<div class="pp5-mg-match-stats"><span>จับคู่แล้ว <strong>${matches}/${state.questions.length}</strong></span><span>เปิดการ์ด ${state.turns} ครั้ง</span></div><div class="pp5-mg-match-grid">${state.cards.map((card, index) => `<button type="button" data-action="flip" data-index="${index}" aria-label="${card.open || card.matched ? esc(card.label) : `การ์ดที่ ${index + 1}`}" aria-pressed="${card.open || card.matched}" ${card.open || card.matched || state.locked ? 'disabled' : ''}>${card.open || card.matched ? esc(card.label) : '✦'}</button>`).join('')}</div>`
+    frame(content, { progress: false })
   }
 
   function flipCard(index) {
@@ -186,33 +224,30 @@ export function renderStudentMiniGames(student) {
     } else renderGame()
   }
 
-  function renderSort() {
-    const state = activeGame
-    const total = state.items.length
-    const done = state.index >= total
-    if (done) return frame(`<div role="status" class="rounded-2xl bg-emerald-50 p-5 text-center"><p class="text-4xl">🕵️</p><h2 class="mt-2 text-lg font-extrabold text-emerald-900">ภารกิจสำเร็จ!</h2><p class="mt-1 text-sm text-emerald-800">ตอบถูก ${state.correct} จาก ${total} ข้อ · การจัดหมวดช่วยให้เห็นความสัมพันธ์ของสิ่งต่าง ๆ</p><button data-action="restart" class="mt-4 min-h-11 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white">เล่นอีกครั้ง</button></div>`)
-    const item = state.items[state.index]
-    const feedback = state.feedback ? `<div role="status" class="mt-4 rounded-xl p-3 text-sm ${state.feedback.correct ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-950'}"><strong>${state.feedback.correct ? 'ถูกต้อง!' : `คำตอบคือ ${esc(item.category)}`}</strong><p class="mt-1">${esc(item.explain)}</p><button data-action="sort-next" class="mt-2 rounded-lg bg-white px-3 py-2 text-xs font-bold shadow-sm">ข้อต่อไป →</button></div>` : ''
-    frame(`<div class="mb-4 flex items-center justify-between text-xs font-semibold text-slate-500"><span>ข้อ ${state.index + 1} จาก ${total}</span><span>ตอบถูก ${state.correct}</span></div><div class="rounded-2xl bg-slate-50 px-4 py-7 text-center"><p class="text-xs font-bold text-slate-400">สิ่งนี้อยู่ในกลุ่มใด?</p><p class="mt-2 text-2xl font-black text-slate-900">${esc(item.label)}</p></div>${!state.feedback ? `<div class="mt-4 grid gap-2 sm:grid-cols-3">${STARTER_GAMES.sort.categories.map(category => `<button type="button" data-action="sort-answer" data-category="${esc(category)}" class="min-h-12 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50">${esc(category)}</button>`).join('')}</div>` : feedback}`)
+  function currentItem() {
+    if (activeGame.kind === 'sort') return activeGame.items[activeGame.index]
+    return activeGame.questions[activeGame.index]
   }
 
-  function answerSort(category) {
-    if (activeGame.feedback) return
-    const item = activeGame.items[activeGame.index]
-    const correct = category === item.category
-    activeGame.feedback = { correct }
-    if (correct) activeGame.correct++
-    renderGame()
-    const next = root.querySelector('[data-action="sort-next"]')
-    next?.addEventListener('click', () => { activeGame.index++; activeGame.feedback = null; renderGame() }, { once: true })
+  function renderSort() {
+    const state = activeGame
+    if (state.timeExpired) return frame(finishScreen('หมดเวลาแล้ว', `ตอบถูก ${state.correct} จาก ${state.items.length} ข้อ · เล่นอีกครั้งเพื่อฝึกต่อได้`))
+    if (state.index >= state.items.length) {
+      stopTimer()
+      return frame(finishScreen('ภารกิจสำเร็จ', `ตอบถูก ${state.correct} จาก ${state.items.length} ข้อ · การจัดหมวดช่วยให้เห็นความสัมพันธ์ของสิ่งต่าง ๆ`))
+    }
+    const item = currentItem()
+    const categories = state.settings?.categories || [...new Set(state.items.map(row => row.category).filter(Boolean))]
+    const options = state.feedback ? '' : `<div class="pp5-mg-answer-grid">${categories.map((label, index) => `<button type="button" data-action="sort-answer" data-category="${esc(label)}" class="${state.hiddenChoices.includes(index) ? 'is-hidden' : ''}">${esc(label)}</button>`).join('')}</div>`
+    const feedback = state.feedback ? `<div class="pp5-mg-feedback ${state.feedback.correct ? 'is-right' : 'is-wrong'}" role="status"><strong>${state.feedback.correct ? 'ถูกต้อง' : `คำตอบคือ ${esc(item.category)}`}</strong><p>${esc(item.explain)}</p>${!state.feedback.correct && state.bonusInventory.fix_wrong ? `<button data-action="bonus-use" data-bonus="fix_wrong">ใช้โบนัสแก้ข้อผิด</button>` : ''}<button data-action="quiz-next">ข้อต่อไป →</button></div>` : ''
+    frame(`<p class="pp5-mg-question-prompt">สิ่งนี้อยู่ในกลุ่มใด?</p><h2 class="pp5-mg-question">${esc(item.label)}</h2>${options}${feedback}`)
   }
 
   function renderSequence() {
     const state = activeGame
-    const done = state.checked
-    const isCorrect = state.selected.map(optionIndex => state.options[optionIndex].order).every((order, index) => order === index)
-    const result = done ? `<div role="status" class="mt-4 rounded-xl p-3 text-sm ${isCorrect ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-950'}"><strong>${isCorrect ? 'เรียงถูกแล้ว!' : 'ลองดูเฉลยลำดับอีกครั้ง'}</strong><p class="mt-1">${esc(STARTER_GAMES.sequence.explanation)}</p><ol class="mt-2 list-inside list-decimal space-y-1">${STARTER_GAMES.sequence.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol><button data-action="restart" class="mt-3 min-h-10 rounded-lg bg-white px-4 py-2 text-xs font-bold shadow-sm">ลองอีกครั้ง</button></div>` : ''
-    frame(`<p class="text-xs leading-5 text-slate-500">แตะขั้นตอนตามลำดับที่คิดว่าถูก${state.selected.length ? ` · เลือกแล้ว ${state.selected.length}/${state.options.length}` : ''}</p><ol class="mt-3 space-y-2">${state.selected.map((optionIndex, order) => `<li class="flex items-center gap-3 rounded-xl border border-sky-100 bg-sky-50 p-3 text-sm font-semibold text-sky-950"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-600 text-xs font-black text-white">${order + 1}</span>${esc(state.options[optionIndex].label)}</li>`).join('') || '<li class="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-400">แตะรายการด้านล่างเพื่อเริ่มเรียง</li>'}</ol>${!done ? `<div class="mt-4 grid gap-2">${state.options.map((option, index) => { const picked = state.selected.includes(index); return `<button type="button" data-action="sequence-pick" data-index="${index}" ${picked ? 'disabled' : ''} class="min-h-12 rounded-xl border px-3 py-3 text-left text-sm font-semibold ${picked ? 'border-slate-100 bg-slate-50 text-slate-300' : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50'}">${esc(option.label)}</button>` }).join('')}</div><div class="mt-4 flex gap-2"><button type="button" data-action="sequence-undo" ${state.selected.length ? '' : 'disabled'} class="min-h-11 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 disabled:opacity-40">ย้อนหนึ่งขั้น</button><button type="button" data-action="sequence-check" ${state.selected.length === state.options.length ? '' : 'disabled'} class="min-h-11 flex-1 rounded-xl bg-sky-700 px-4 py-2 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">ตรวจลำดับ</button></div>` : result}`)
+    const isCorrect = state.selected.map(i => state.options[i].order).every((order, index) => order === index)
+    const result = state.checked ? `<div class="pp5-mg-feedback ${isCorrect ? 'is-right' : 'is-wrong'}" role="status"><strong>${isCorrect ? 'เรียงถูกแล้ว' : 'ลองดูเฉลยลำดับอีกครั้ง'}</strong><p>${esc(state.settings?.summary || '')}</p><ol>${state.questions.map(item => `<li>${esc(item.label)}</li>`).join('')}</ol><button data-action="restart">ลองอีกครั้ง</button></div>` : ''
+    frame(`<p class="pp5-mg-question-prompt">แตะขั้นตอนตามลำดับที่คิดว่าถูก ${state.selected.length ? `· เลือกแล้ว ${state.selected.length}/${state.options.length}` : ''}</p><ol class="pp5-mg-selected-sequence">${state.selected.map((optionIndex, order) => `<li><span>${order + 1}</span>${esc(state.options[optionIndex].label)}</li>`).join('') || '<li class="is-empty">แตะรายการด้านล่างเพื่อเริ่มเรียง</li>'}</ol>${!state.checked ? `<div class="pp5-mg-sequence-options">${state.options.map((option, index) => `<button type="button" data-action="sequence-pick" data-index="${index}" ${state.selected.includes(index) ? 'disabled' : ''}>${esc(option.label)}</button>`).join('')}</div><div class="pp5-mg-sequence-actions"><button type="button" data-action="sequence-undo" ${state.selected.length ? '' : 'disabled'}>ย้อนหนึ่งขั้น</button><button type="button" data-action="sequence-check" ${state.selected.length === state.options.length ? '' : 'disabled'}>ตรวจลำดับ</button></div>` : result}`)
   }
 
   function pickSequence(index) {
@@ -235,22 +270,206 @@ export function renderStudentMiniGames(student) {
 
   function renderQuiz() {
     const state = activeGame
-    const questions = STARTER_GAMES.quiz.questions
-    if (state.index >= questions.length) return frame(`<div role="status" class="rounded-2xl bg-amber-50 p-5 text-center"><p class="text-4xl">🏆</p><h2 class="mt-2 text-lg font-extrabold text-amber-950">จบภารกิจแล้ว!</h2><p class="mt-1 text-sm text-amber-900">ตอบถูก ${state.correct} จาก ${questions.length} ข้อ</p><p class="mt-2 text-xs leading-5 text-amber-800">คะแนนนี้ใช้ดูความก้าวหน้าของรอบเล่นเท่านั้น ไม่ส่งเป็นคะแนนรายวิชา</p><button data-action="restart" class="mt-4 min-h-11 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white">เล่นอีกครั้ง</button></div>`)
-    const question = questions[state.index]
-    const feedback = state.feedback ? `<div role="status" class="mt-4 rounded-xl p-3 text-sm ${state.feedback.correct ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-950'}"><strong>${state.feedback.correct ? 'ถูกต้อง!' : `คำตอบที่ถูก: ${esc(question.choices[question.answer])}`}</strong><p class="mt-1">${esc(question.explain)}</p><button data-action="quiz-next" class="mt-2 rounded-lg bg-white px-3 py-2 text-xs font-bold shadow-sm">ข้อต่อไป →</button></div>` : ''
-    frame(`<div class="mb-4 flex items-center justify-between text-xs font-semibold text-slate-500"><span>ข้อ ${state.index + 1} จาก ${questions.length}</span><span>ตอบถูก ${state.correct}</span></div><h2 class="text-base font-extrabold leading-7 text-slate-900">${esc(question.q)}</h2>${!state.feedback ? `<div class="mt-4 grid gap-2">${question.choices.map((choice, index) => `<button type="button" data-action="quiz-answer" data-index="${index}" class="min-h-12 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:border-amber-300 hover:bg-amber-50">${esc(choice)}</button>`).join('')}</div>` : feedback}`)
+    const questions = state.questions
+    if (state.timeExpired) return frame(finishScreen('หมดเวลาแล้ว', `ตอบถูก ${state.correct} จาก ${questions.length} ข้อ · เล่นอีกครั้งเพื่อฝึกต่อได้`))
+    if (state.index >= questions.length) {
+      stopTimer()
+      return frame(finishScreen('จบภารกิจแล้ว', `ตอบถูก ${state.correct} จาก ${questions.length} ข้อ · คะแนนนี้อยู่ในรอบเกมเท่านั้น ไม่ส่งเป็นคะแนนรายวิชา`))
+    }
+    const question = currentItem()
+    const options = state.feedback ? '' : `<div class="pp5-mg-answer-grid">${question.choices.map((choice, index) => `<button type="button" data-action="quiz-answer" data-index="${index}" class="${state.hiddenChoices.includes(index) ? 'is-hidden' : ''}">${esc(choice)}</button>`).join('')}</div>`
+    const feedback = state.feedback ? `<div class="pp5-mg-feedback ${state.feedback.correct ? 'is-right' : 'is-wrong'}" role="status"><strong>${state.feedback.correct ? 'ถูกต้อง' : `คำตอบที่ถูก: ${esc(question.choices[question.answer])}`}</strong><p>${esc(question.explain)}</p>${!state.feedback.correct && state.bonusInventory.fix_wrong ? `<button data-action="bonus-use" data-bonus="fix_wrong">ใช้โบนัสแก้ข้อผิด</button>` : ''}<button data-action="quiz-next">ข้อต่อไป →</button></div>` : ''
+    frame(`<h2 class="pp5-mg-question">${esc(question.q || question.prompt || question.question || 'คำถาม')}</h2>${options}${feedback}`)
   }
 
-  function answerQuiz(index) {
-    if (activeGame.feedback) return
-    const question = STARTER_GAMES.quiz.questions[activeGame.index]
-    const correct = index === question.answer
-    activeGame.feedback = { correct }
-    if (correct) activeGame.correct++
+  function answerQuestion(value) {
+    const state = activeGame
+    if (!state || state.feedback || state.timeExpired) return
+    const question = currentItem()
+    const choices = state.kind === 'sort' ? (state.settings?.categories || [...new Set(state.items.map(row => row.category).filter(Boolean))]) : question.choices
+    const correct = state.kind === 'sort' ? value === question.category : Number(value) === Number(question.answer)
+    state.feedback = { correct, chosen: value }
+    if (correct) {
+      state.correct++
+      state.streak++
+      awardBonuses(state, question, choices)
+    } else {
+      state.wrongIndexes.push(state.index)
+      if (state.bonusInventory.streak_guard > 0) {
+        state.bonusInventory.streak_guard--
+        state.bonusNotice = 'โบนัสเซฟสตรีคช่วยรักษาความต่อเนื่องไว้'
+      } else state.streak = 0
+    }
     renderGame()
-    root.querySelector('[data-action="quiz-next"]')?.addEventListener('click', () => { activeGame.index++; activeGame.feedback = null; renderGame() }, { once: true })
   }
 
-  renderHub()
+  function awardBonuses(state, question, choices) {
+    if (state.streak > 0 && state.streak % 3 === 0) {
+      const pool = ['streak_guard']
+      if (choices?.length >= 3) pool.push('fifty_fifty')
+      if (question.hint) pool.push('teacher_hint')
+      if (state.wrongIndexes.length) pool.push('fix_wrong')
+      if (state.index < state.questions.length - 1) pool.push('replace_question')
+      if (state.deadlineAt) pool.push('extra_time')
+      if (state.index > 0 && state.correct > 1) pool.push('choose_any')
+      const reward = pool[Math.floor(Math.random() * pool.length)]
+      state.bonusInventory[reward] = (state.bonusInventory[reward] || 0) + 1
+      state.bonusNotice = `ตอบถูกต่อเนื่อง ${state.streak} ข้อ ได้โบนัส ${BONUS_LABELS[reward]}`
+    }
+    if (state.streak > 0 && state.streak % 6 === 0 && state.index < state.questions.length - 1) {
+      state.bonusInventory.reveal_answer = (state.bonusInventory.reveal_answer || 0) + 1
+      state.bonusNotice = `ตอบถูกต่อเนื่อง ${state.streak} ข้อ ได้โบนัสเปิดเฉลยเพิ่ม`
+    }
+  }
+
+  function nextQuestion() {
+    if (!activeGame?.feedback) return
+    activeGame.index++
+    activeGame.feedback = null
+    activeGame.hiddenChoices = []
+    activeGame.bonusNotice = ''
+    activeGame.askedQuestion = false
+    renderGame()
+  }
+
+  function useBonus(type, chosen = false) {
+    const state = activeGame
+    if (!state) return
+    if (type === 'choose_any' && !chosen) {
+      state.bonusPicker = true
+      if (state.kind === 'code') refreshCodeControls()
+      else renderGame()
+      return
+    }
+    const wildcard = chosen && state.bonusPicker && state.bonusInventory.choose_any > 0
+    if (!state.bonusInventory[type] && !wildcard) return
+    if (type === 'streak_guard' && wildcard) {
+      state.bonusInventory.choose_any--
+      state.bonusInventory.streak_guard = (state.bonusInventory.streak_guard || 0) + 1
+      state.bonusNotice = 'เพิ่มโบนัสเซฟสตรีคแล้ว'
+      state.bonusPicker = false
+      renderGame()
+      return
+    }
+    if (state.kind === 'code') {
+      state.bonusInventory[wildcard ? 'choose_any' : type]--
+      root.querySelector('iframe')?.contentWindow?.postMessage({ channel: 'pp5-learning-game', type: 'bonus', bonus: type, inventory: state.bonusInventory, index: state.index }, '*')
+      state.bonusPicker = false
+      refreshCodeControls()
+      return
+    }
+    const question = currentItem()
+    const choices = state.kind === 'sort' ? (state.settings?.categories || [...new Set(state.items.map(row => row.category).filter(Boolean))]) : question?.choices
+    if (type === 'fifty_fifty' && !state.feedback && choices?.length >= 3) {
+      const answerIndex = state.kind === 'sort'
+        ? choices.findIndex(choice => choice === question.category)
+        : Number(question.answer)
+      const wrongIndexes = choices.map((_, i) => i).filter(i => i !== answerIndex)
+      state.hiddenChoices = shuffle(wrongIndexes).slice(0, wrongIndexes.length - 1)
+    } else if (type === 'teacher_hint' && !state.feedback && question?.hint) {
+      state.bonusNotice = `คำใบ้: ${question.hint}`
+    } else if (type === 'reveal_answer' && !state.feedback) {
+      state.bonusNotice = `เฉลย: ${state.kind === 'sort' ? question.category : (choices?.[question.answer] ?? question.answer)}`
+    } else if (type === 'fix_wrong' && state.feedback && !state.feedback.correct) {
+      state.feedback = { ...state.feedback, correct: true, repaired: true }
+      state.correct++
+      state.bonusNotice = 'แก้คำตอบที่ผิดแล้ว'
+    } else if (type === 'streak_guard') {
+      state.bonusNotice = 'โบนัสเซฟสตรีคจะทำงานอัตโนมัติเมื่อพลาด'
+      state.bonusInventory[wildcard ? 'choose_any' : type]--
+      if (wildcard) state.bonusInventory.streak_guard = (state.bonusInventory.streak_guard || 0) + 1
+      state.bonusPicker = false
+      renderGame()
+      return
+    } else if (type === 'extra_time' && state.deadlineAt) {
+      state.deadlineAt += 30000
+      state.bonusNotice = 'เพิ่มเวลาให้อีก 30 วินาที'
+    } else if (type === 'replace_question' && !state.feedback) {
+      const next = state.questions.findIndex((_, index) => index > state.index)
+      if (next >= 0) [state.questions[state.index], state.questions[next]] = [state.questions[next], state.questions[state.index]]
+      state.bonusNotice = next >= 0 ? 'เปลี่ยนเป็นคำถามถัดไปในคลังแล้ว' : 'ไม่มีคำถามอื่นให้เปลี่ยน'
+    } else return
+    state.bonusInventory[wildcard ? 'choose_any' : type]--
+    state.usedBonusForQuestion[state.index] = [...(state.usedBonusForQuestion[state.index] || []), type]
+    state.bonusPicker = false
+    if (state.kind === 'code') {
+      if (type === 'extra_time' && state.deadlineAt) state.deadlineAt += 30000
+      root.querySelector('iframe')?.contentWindow?.postMessage({ channel: 'pp5-learning-game', type: 'bonus', bonus: type, inventory: state.bonusInventory, index: state.index, remaining_seconds: state.deadlineAt ? Math.max(0, Math.ceil((state.deadlineAt - Date.now()) / 1000)) : null }, '*')
+      refreshCodeControls()
+    } else renderGame()
+  }
+
+  function renderBonusToolbar() {
+    const state = activeGame
+    if (!state || !['quiz', 'sort', 'code'].includes(state.kind) || state.settings?.bonus_enabled === false) return ''
+    const inventory = Object.entries(state.bonusInventory).filter(([, count]) => count > 0)
+    const buttons = inventory.map(([type, count]) => `<button type="button" data-action="bonus-use" data-bonus="${type}" ${type === 'streak_guard' ? 'disabled' : ''}><span>${esc(BONUS_LABELS[type] || type)}</span><b>${count}</b></button>`).join('')
+    const pickerTypes = ['fifty_fifty', 'fix_wrong', ...(state.deadlineAt ? ['extra_time'] : []), 'teacher_hint', 'replace_question', 'streak_guard']
+    const picker = state.bonusPicker ? `<div class="pp5-mg-bonus-picker" role="dialog" aria-label="เลือกโบนัส"><p>เลือกโบนัสที่จะใช้</p>${pickerTypes.map(type => `<button data-action="bonus-choice" data-bonus="${type}">${esc(BONUS_LABELS[type])}</button>`).join('')}<button data-action="bonus-close">ปิด</button></div>` : ''
+    return `<footer class="pp5-mg-bonuses"><div><strong>โบนัส</strong><span>ได้จากการตอบถูกต่อเนื่อง</span></div><div class="pp5-mg-bonus-actions">${buttons}</div>${picker}</footer>`
+  }
+
+  function renderCodeGame() {
+    if (activeGame.timeExpired) return frame(finishScreen('หมดเวลาแล้ว', `ตอบถูก ${activeGame.correct} จาก ${activeGame.questions.length} ข้อ · เล่นอีกครั้งเพื่อฝึกต่อได้`))
+    frame(`<div class="pp5-mg-code-stage"><iframe title="เกม ${esc(activeGame.title)}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe></div>`, { progress: false })
+  }
+
+  function mountGameCode(iframe) {
+    if (!iframe || !activeGame?.source_code) return
+    const trustedQuestions = JSON.stringify(activeGame.questions).replace(/</g, '\\u003c')
+    const bootstrap = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><script>window.PP5_GAME_DATA={questions:${trustedQuestions}};window.PP5_GAME_API={answer:(correct,index)=>parent.postMessage({channel:'pp5-learning-game',type:'answer',correct:!!correct,index:Number(index)},'*'),listenBonus:fn=>window.addEventListener('message',e=>{if(e.data?.channel==='pp5-learning-game'&&e.data.type==='bonus')fn(e.data)})};</script>`
+    let source = String(activeGame.source_code).replace(/<\/?(?:html|head|body)[^>]*>/gi, '')
+    source = source.replace(/<script\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    source = source.replace(/<link\b[^>]*>/gi, '').replace(/\s(?:src|href)\s*=\s*["'](?:https?:|\/\/|javascript:)[^"']*["']/gi, '')
+    iframe.srcdoc = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${bootstrap}<style>body{font:16px system-ui,sans-serif;margin:0;padding:16px;color:#19231d}button{font:inherit;cursor:pointer}</style></head><body>${source}</body></html>`
+    iframe.onload = () => {
+      if (activeGame?.bonusNotice) iframe.contentWindow?.postMessage({ channel: 'pp5-learning-game', type: 'bonus-state', inventory: activeGame.bonusInventory }, '*')
+    }
+  }
+
+  function onSandboxMessage(event) {
+    if (event.source !== root.querySelector('iframe')?.contentWindow || event.data?.channel !== 'pp5-learning-game') return
+    if (event.data.type === 'answer') {
+      const state = activeGame
+      if (!state || state.kind !== 'code' || state.timeExpired) return
+      const questionIndex = Number(event.data.index)
+      if (!Number.isInteger(questionIndex) || questionIndex < 0 || questionIndex >= state.questions.length || state.answeredIndexes.has(questionIndex)) return
+      state.answeredIndexes.add(questionIndex)
+      state.index = questionIndex
+      if (event.data.correct) {
+        state.correct++
+        state.streak++
+        const item = state.questions[questionIndex] || {}
+        awardBonuses(state, item, item.choices || [])
+      } else if (state.bonusInventory.streak_guard > 0) {
+        state.bonusInventory.streak_guard--
+        state.bonusNotice = 'โบนัสเซฟสตรีคช่วยรักษาความต่อเนื่องไว้'
+      } else state.streak = 0
+      if (state.kind === 'code') {
+        const iframe = root.querySelector('iframe')
+        iframe?.contentWindow?.postMessage({ channel: 'pp5-learning-game', type: 'bonus-state', inventory: state.bonusInventory, notice: state.bonusNotice }, '*')
+        const notice = root.querySelector('.pp5-mg-bonus-notice')
+        if (state.bonusNotice) {
+          if (notice) notice.textContent = state.bonusNotice
+          else {
+            const next = document.createElement('p')
+            next.className = 'pp5-mg-bonus-notice'
+            next.setAttribute('role', 'status')
+            next.textContent = state.bonusNotice
+            root.querySelector('.pp5-mg-board')?.insertBefore(next, root.querySelector('.pp5-mg-code-stage'))
+          }
+        }
+        refreshCodeControls()
+      } else renderGame()
+    }
+  }
+
+  function refreshCodeControls() {
+    if (!activeGame || activeGame.kind !== 'code') return
+    const board = root.querySelector('.pp5-mg-board')
+    if (!board) return
+    board.querySelector('.pp5-mg-bonuses')?.remove()
+    board.insertAdjacentHTML('beforeend', renderBonusToolbar())
+  }
+  window.addEventListener('message', onSandboxMessage)
 }

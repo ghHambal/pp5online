@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1281'
+import { APP_VERSION } from './version.js?v=10.22.1282'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,11 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1282': [
+    'มินิเกมเรียนรู้: ปรับหน้าเลือกเกมเป็นกริดแตะเล่นได้ทั้งการ์ด และปรับหน้าขณะเล่นให้กระชับบนมือถือ',
+    'เพิ่มคลังคำถามร่วมสำหรับครูทุกคน พร้อมเพิ่ม/แก้ไข/นำออก/กู้คืนคำถาม และตัวช่วย AI สำหรับร่างคำถามกับสร้างเกมจากโค้ดที่ตรวจตัวอย่างใน sandbox ก่อนเผยแพร่',
+    'เกมคำถามใช้โบนัสคอมโบจากแบบทดสอบออนไลน์ตามชนิดและเงื่อนไขที่เกมรองรับ โดยไม่บันทึกเป็นคะแนนรายวิชา',
+  ],
   '10.22.1281': [
     '🎮 เพิ่มศูนย์มินิเกมเรียนรู้พร้อมเกมเริ่มต้น 4 แบบ และสวิตช์เปิด/ปิดในฮับจัดการฟีเจอร์',
   ],

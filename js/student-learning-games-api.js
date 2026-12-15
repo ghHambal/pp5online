@@ -1,0 +1,69 @@
+import { supabase } from './supabase.js'
+
+const GAME_FIELDS = 'id, game_key, kind, title, subtitle, icon_key, settings, source_code, is_published, is_active, created_at, updated_at'
+
+export async function getLearningGames({ student = false } = {}) {
+  let query = supabase.from('student_learning_games').select(GAME_FIELDS).order('created_at', { ascending: true })
+  if (student) query = query.eq('is_active', true).eq('is_published', true)
+  const { data, error } = await query
+  if (error) throw error
+  return data ?? []
+}
+
+export async function getLearningGameQuestions(gameId, { activeOnly = true } = {}) {
+  let query = supabase.from('student_learning_game_questions')
+    .select('id, game_id, payload, sort_order, is_active, created_at, updated_at')
+    .eq('game_id', gameId)
+    .order('sort_order', { ascending: true })
+  if (activeOnly) query = query.eq('is_active', true)
+  const { data, error } = await query
+  if (error) throw error
+  return data ?? []
+}
+
+export async function createLearningGame(payload) {
+  const { data, error } = await supabase.from('student_learning_games').insert(payload).select(GAME_FIELDS).single()
+  if (error) throw error
+  return data
+}
+
+export async function updateLearningGame(id, payload) {
+  const { data, error } = await supabase.from('student_learning_games').update(payload).eq('id', id).select(GAME_FIELDS).single()
+  if (error) throw error
+  return data
+}
+
+export async function createLearningGameQuestion(gameId, payload, sortOrder) {
+  const { data, error } = await supabase.from('student_learning_game_questions')
+    .insert({ game_id: gameId, payload, sort_order: sortOrder })
+    .select('id, game_id, payload, sort_order, is_active, created_at, updated_at').single()
+  if (error) throw error
+  return data
+}
+
+export async function createLearningGameQuestions(gameId, rows, startOrder = 0) {
+  if (!rows?.length) return
+  const { error } = await supabase.from('student_learning_game_questions').insert(
+    rows.map((payload, index) => ({ game_id: gameId, payload, sort_order: startOrder + index }))
+  )
+  if (error) throw error
+}
+
+export async function updateLearningGameQuestion(id, payload, sortOrder) {
+  const { data, error } = await supabase.from('student_learning_game_questions')
+    .update({ payload, sort_order: sortOrder })
+    .eq('id', id)
+    .select('id, game_id, payload, sort_order, is_active, created_at, updated_at').single()
+  if (error) throw error
+  return data
+}
+
+export async function removeLearningGameQuestion(id) {
+  const { error } = await supabase.from('student_learning_game_questions').update({ is_active: false }).eq('id', id)
+  if (error) throw error
+}
+
+export async function restoreLearningGameQuestion(id) {
+  const { error } = await supabase.from('student_learning_game_questions').update({ is_active: true }).eq('id', id)
+  if (error) throw error
+}
