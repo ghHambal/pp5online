@@ -12,6 +12,13 @@ export const FEATURE_HUB_CONFIG_KEY = 'pp5FeatureHubFlags'
 
 export const FEATURE_HUB_GROUPS = [
   {
+    title: 'ประสบการณ์นักเรียน',
+    description: 'ควบคุมการแสดงมินิเกมเรียนรู้ในเมนูนักเรียน',
+    features: [
+      ['student_mini_games', 'มินิเกมเรียนรู้', 'แสดงหรือซ่อนศูนย์มินิเกมสำหรับนักเรียน'],
+    ],
+  },
+  {
     title: 'นักเรียนที่ปรึกษา',
     description: 'ควบคุมแท็บงานในหน้าครูที่ปรึกษา',
     features: [
@@ -81,7 +88,7 @@ export async function renderFeatureHub() {
     setContent(`<div class="max-w-5xl mx-auto space-y-5 animate-fade">
       <section class="rounded-2xl bg-indigo-50 border border-indigo-100 p-5">
         <h2 class="text-xl font-bold text-gray-900">🎚️ ฮับจัดการฟีเจอร์</h2>
-        <p class="mt-1 text-sm text-gray-600">เปิดหรือซ่อนเมนูและแท็บที่เกี่ยวข้อง ครูจะเห็นเฉพาะรายการที่เปิดและยังผ่านเงื่อนไขสิทธิ์เดิมของระบบ</p>
+        <p class="mt-1 text-sm text-gray-600">เปิดหรือซ่อนเมนูและแท็บที่เกี่ยวข้อง โดยยังใช้เงื่อนไขสิทธิ์เดิมของระบบ</p>
         <p class="mt-3 text-sm font-semibold text-indigo-700">เปิดอยู่ ${enabled} จาก ${total} ฟีเจอร์ · รายการที่ยังไม่เคยตั้งค่าจะเริ่มต้นเป็นเปิด</p>
       </section>
       ${FEATURE_HUB_GROUPS.map(group => `<section class="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-hidden">

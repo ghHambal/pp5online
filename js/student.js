@@ -30,6 +30,7 @@ import { openAzfutsalModal } from './azfutsal-modal.js'
 import { initInstallPrompt, setInstallShortcutVisible } from './install-prompt.js'
 import { initCouncilCampaignPopup } from './council-campaign-popup.js'
 import { initCouncilElectionResultsPopup } from './council-election-results-popup.js'
+import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1280'
 
 let _student = null
 let _activeClassId = null
@@ -402,6 +403,7 @@ const ROUTES = {
   assignments: () => renderStudentAllAssignments(_student),
   'classroom-chat': () => import('./chat-classroom.js').then(m => m.renderStudentClassroomChat(_student)),
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
+  'mini-games': () => import('./student-minigames.js?v=10.22.1280').then(m => m.renderStudentMiniGames(_student)),
   'active-battle': () => import('./student-active-battle.js?v=10.22.1245').then(m => m.renderStudentActiveBattle(_student)),
 }
 
@@ -419,8 +421,10 @@ function _renderMainNav(activeView = 'overview') {
     _navButtonHTML('overview', '🏠', 'ภาพรวม'),
     _navButtonHTML('subjects', '📚', 'รายวิชา'),
     _navButtonHTML('scores', '📊', 'คะแนน'),
-    _navButtonHTML('active-battle', '⚔️', 'Battle'),
   ]
+  if (getFeatureHubFlags(window._pp5StudentSystemCfg).student_mini_games !== false) {
+    items.push(_navButtonHTML('mini-games', '🎮', 'มินิเกม'))
+  }
   items.push(_navButtonHTML('profile', '👤', 'โปรไฟล์'))
   nav.innerHTML = items.join('')
   _bindNav()
@@ -477,6 +481,8 @@ function _setBottomNavActive(activeView) {
 
 async function navigate(view) {
   const navigationToken = ++_studentNavigationToken
+  window._cleanupStudentMiniGames?.()
+  window._cleanupStudentMiniGames = null
   window._cleanupStudentActiveBattle?.()
   window._cleanupStudentActiveBattle = null
   window._pp5StudentNavigationToken = navigationToken
@@ -486,6 +492,11 @@ async function navigate(view) {
   if (!_student?.id) {
     try { _student = (await getMyStudentProfile().catch(() => null)) ?? _student } catch {}
     if (navigationToken !== _studentNavigationToken) return
+  }
+  if ((view === 'mini-games' || view === 'active-battle') && getFeatureHubFlags(window._pp5StudentSystemCfg).student_mini_games === false) {
+    showToast('มินิเกมเรียนรู้ปิดการใช้งานโดยผู้ดูแลระบบ', 'warning')
+    if (view !== 'overview') return navigate('overview')
+    return
   }
   window._cleanupPrayerEquipmentQr?.()
   if (view !== 'prayer_equipment' && (new URLSearchParams(location.search).has('prayer_equipment') || new URLSearchParams(location.search).has('prayer_handoff'))) {
