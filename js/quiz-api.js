@@ -424,6 +424,39 @@ export async function rpcUseQuizBonus(attemptId, sessionToken, bonusType, questi
   return data?.[0] ?? null
 }
 
+export async function rpcAskQuizTeacher(attemptId, sessionToken, questionId, message, useWildcard = false) {
+  const { data, error } = await supabase.rpc('ask_quiz_teacher', {
+    p_attempt_id: attemptId,
+    p_session_token: sessionToken,
+    p_question_id: questionId,
+    p_message: message,
+    p_use_wildcard: useWildcard,
+  })
+  if (error) throw error
+  return data
+}
+
+export async function rpcGetMyQuizTeacherQuestions(attemptId) {
+  const { data, error } = await supabase.rpc('get_my_quiz_teacher_questions', { p_attempt_id: attemptId })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function rpcGetTeacherQuizQuestions(quizId) {
+  const { data, error } = await supabase.rpc('get_teacher_quiz_questions', { p_quiz_id: quizId })
+  if (error) throw error
+  return data ?? []
+}
+
+export async function rpcAnswerQuizTeacherQuestion(questionId, response) {
+  const { data, error } = await supabase.rpc('answer_quiz_teacher_question', {
+    p_question_id: questionId,
+    p_response: response,
+  })
+  if (error) throw error
+  return data === true
+}
+
 // Privacy-safe: returns only the caller's own rank/total/best score, never
 // other students' identities or scores.
 export async function rpcGetMyRank(attemptId) {

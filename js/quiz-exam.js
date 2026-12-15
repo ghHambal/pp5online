@@ -3,8 +3,9 @@ import {
   getQuizAttempt, rpcGetAttemptQuestions, rpcSubmitAttempt,
   rpcRecordViolation, rpcClaimSession, rpcHeartbeat, rpcGetMyRank,
   rpcSubmitQuizAnswer, rpcUseQuizBonus, getMyQuizAttemptHistory,
+  rpcAskQuizTeacher, rpcGetMyQuizTeacherQuestions,
   rpcStartAttempt, rpcConfirmQuizFinal, getQuizFinalization,
-} from './quiz-api.js?v=10.22.1277'
+} from './quiz-api.js?v=10.22.1280'
 import { loadKaTeX, renderMathIn } from './katex-loader.js'
 import { loadConfetti, fireConfetti } from './confetti-loader.js'
 import { showToast, showDangerConfirm, setButtonLoading, getFriendlyErrorMessage } from './ui.js'
@@ -20,6 +21,8 @@ let _sessionToken = null
 let _timerInterval = null
 let _autosaveInterval = null
 let _autosaveDebounce = null
+let _teacherQuestionPoll = null
+let _seenTeacherAnswers = new Set()
 let _submitting = false
 
 // quiz.lock_on_answer (no going back once chosen) / quiz.instant_feedback_bonus
@@ -51,6 +54,8 @@ const BONUS_META = {
   reveal_answer: { icon: '🔑', label: 'เปิดเฉลย' },
   teacher_hint:  { icon: '💡', label: 'คำใบ้ครู' },
   choose_any:    { icon: '🃏', label: 'เลือกได้' },
+  replace_question: { icon: '🔀', label: 'เปลี่ยนข้อ' },
+  ask_teacher:   { icon: '🙋', label: 'ถามครู' },
   streak_guard:  { icon: '🛡️', label: 'เซฟสตรีค' },
 }
 
@@ -206,6 +211,8 @@ function _renderStartGate(root) {
     _startTimer()
     _attachAntiCheat()
     _autosaveInterval = setInterval(_doHeartbeat, 15000)
+    _seenTeacherAnswers = new Set()
+    _teacherQuestionPoll = setInterval(_pollTeacherAnswers, 5000)
   })
 }
 
@@ -560,6 +567,8 @@ function _onBonusClick(bonusType, useWildcard = false) {
     return
   }
   if (bonusType === 'fix_wrong') _openFixWrongPicker(useWildcard)
+  if (bonusType === 'replace_question') _openReplaceQuestionPicker(useWildcard)
+  if (bonusType === 'ask_teacher') _openAskTeacherModal(useWildcard)
   if (bonusType === 'teacher_hint') {
     const q = _questions[_currentIdx]
     if (_answers[q.question_id] === undefined && q.hint_available) _useBonus(useWildcard ? 'choose_any' : bonusType, q.question_id, useWildcard ? bonusType : null)
@@ -568,13 +577,13 @@ function _onBonusClick(bonusType, useWildcard = false) {
 }
 
 function _openChooseAnyPicker() {
-  const options = ['fifty_fifty', 'fix_wrong', 'extra_time', 'teacher_hint', 'streak_guard']
+  const options = ['fifty_fifty', 'fix_wrong', 'extra_time', 'teacher_hint', 'replace_question', 'ask_teacher', 'streak_guard']
   const modal = document.createElement('div')
   modal.className = 'fixed inset-0 z-[98] bg-black/40 flex items-center justify-center p-4'
   modal.innerHTML = `
     <div class="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl">
       <p class="font-bold text-gray-800 text-sm mb-1">เลือกโบนัสที่ต้องการใช้</p>
-      <p class="text-[11px] text-gray-500 mb-3">เลือกได้ทุกโบนัส ยกเว้นเปิดเฉลย</p>
+      <p class="text-[11px] text-gray-500 mb-3">เลือกได้ทุกปุ่มโบนัส ยกเว้นเปิดเฉลย</p>
       <div class="grid grid-cols-2 gap-2 mb-4">
         ${options.map(key => `<button class="choose-bonus flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-left text-xs font-bold text-amber-800 hover:bg-amber-100" data-bonus="${key}"><span class="text-lg">${BONUS_META[key].icon}</span>${BONUS_META[key].label}</button>`).join('')}
       </div>
@@ -588,6 +597,90 @@ function _openChooseAnyPicker() {
     modal.remove()
     _onBonusClick(selected, true)
   }))
+}
+
+function _openReplaceQuestionPicker(useWildcard = false) {
+  const unansweredIdxs = _questions.map((q, i) => i).filter(i => _answers[_questions[i].question_id] === undefined)
+  if (!unansweredIdxs.length) { showToast('ไม่มีข้อที่ยังไม่ได้ตอบให้เปลี่ยน', 'warning'); return }
+  const modal = document.createElement('div')
+  modal.className = 'fixed inset-0 z-[98] bg-black/40 flex items-center justify-center p-4'
+  modal.innerHTML = `
+    <div class="bg-white rounded-3xl p-5 w-full max-w-xs shadow-2xl">
+      <p class="font-bold text-gray-800 text-sm mb-1">เลือกข้อที่ต้องการเปลี่ยน</p>
+      <p class="text-[11px] text-gray-500 mb-3">เลือกได้เฉพาะข้อที่ยังไม่ได้ตอบ ระบบจะสุ่มข้อใหม่ให้</p>
+      <div class="flex flex-wrap gap-2 mb-4">
+        ${unansweredIdxs.map(i => `<button class="replace-question-pick w-10 h-10 rounded-xl bg-violet-50 border border-violet-200 text-violet-700 font-bold text-xs" data-idx="${i}">${i + 1}</button>`).join('')}
+      </div>
+      <button id="replace-question-cancel" class="w-full py-2 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold">ยกเลิก</button>
+    </div>
+  `
+  document.body.appendChild(modal)
+  modal.querySelector('#replace-question-cancel').addEventListener('click', () => modal.remove())
+  modal.querySelectorAll('.replace-question-pick').forEach(btn => btn.addEventListener('click', async () => {
+    const idx = parseInt(btn.dataset.idx, 10)
+    modal.remove()
+    const oldQuestionId = _questions[idx].question_id
+    const used = await _useBonus(useWildcard ? 'choose_any' : 'replace_question', oldQuestionId, useWildcard ? 'replace_question' : null)
+    if (used) _goTo(idx)
+  }))
+}
+
+function _openAskTeacherModal(useWildcard = false) {
+  const q = _questions[_currentIdx]
+  const modal = document.createElement('div')
+  modal.className = 'fixed inset-0 z-[98] bg-black/40 flex items-center justify-center p-4'
+  modal.innerHTML = `
+    <form class="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl">
+      <p class="font-bold text-gray-800 text-sm mb-1">🙋 ถามครู</p>
+      <p class="text-[11px] text-gray-500 mb-3">ส่งคำถามเกี่ยวกับข้อนี้ให้ครูผู้สอน ครูจะตอบกลับในหน้าสอบนี้</p>
+      <p class="text-xs text-gray-600 rounded-xl bg-gray-50 p-3 mb-3 line-clamp-3">ข้อ ${_currentIdx + 1}: ${_htmlEsc(q.question_text)}</p>
+      <textarea name="message" maxlength="500" required rows="3" class="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-violet-400" placeholder="พิมพ์คำถามของคุณ (ไม่เกิน 500 ตัวอักษร)"></textarea>
+      <div class="flex gap-2 mt-3">
+        <button type="button" class="ask-teacher-cancel flex-1 py-2 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold">ยกเลิก</button>
+        <button type="submit" class="flex-1 py-2 rounded-xl bg-violet-600 text-white text-xs font-bold">ส่งคำถาม</button>
+      </div>
+    </form>`
+  document.body.appendChild(modal)
+  modal.querySelector('.ask-teacher-cancel').addEventListener('click', () => modal.remove())
+  modal.querySelector('form').addEventListener('submit', async event => {
+    event.preventDefault()
+    const button = modal.querySelector('[type="submit"]')
+    button.disabled = true
+    button.textContent = 'กำลังส่ง...'
+    try {
+      const inventory = await rpcAskQuizTeacher(_attempt.id, _sessionToken, q.question_id, modal.querySelector('textarea').value.trim(), useWildcard)
+      modal.remove()
+      _bonusInventory = inventory ?? _bonusInventory
+      _renderBonusToolbar()
+      showToast('ส่งคำถามถึงครูแล้ว รอคำตอบได้ในหน้าสอบนี้', 'success')
+      _pollTeacherAnswers()
+    } catch (err) {
+      button.disabled = false
+      button.textContent = 'ส่งคำถาม'
+      showToast('ส่งคำถามไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+    }
+  })
+}
+
+async function _pollTeacherAnswers() {
+  if (!_attempt?.id || _attempt.status !== 'in_progress') return
+  try {
+    const rows = await rpcGetMyQuizTeacherQuestions(_attempt.id)
+    for (const row of rows) {
+      if (row.response && !_seenTeacherAnswers.has(row.id)) {
+        _seenTeacherAnswers.add(row.id)
+        _showTeacherAnswer(row.response)
+      }
+    }
+  } catch { /* retry transient network errors on the next poll */ }
+}
+
+function _showTeacherAnswer(response) {
+  const modal = document.createElement('div')
+  modal.className = 'fixed inset-0 z-[99] bg-black/50 flex items-center justify-center p-4'
+  modal.innerHTML = `<div class="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl"><p class="font-bold text-violet-700 mb-2">💬 ครูตอบคำถามแล้ว</p><p class="text-sm text-gray-700 whitespace-pre-wrap">${_htmlEsc(response)}</p><button class="mt-4 w-full rounded-xl bg-violet-600 py-2 text-sm font-bold text-white">รับทราบ</button></div>`
+  document.body.appendChild(modal)
+  modal.querySelector('button').addEventListener('click', () => modal.remove())
 }
 
 function _openHintPicker(useWildcard = false) {
@@ -647,6 +740,11 @@ async function _useBonus(bonusType, questionId, selectedBonusType = null) {
     const result = await rpcUseQuizBonus(_attempt.id, _sessionToken, bonusType, questionId, selectedBonusType)
     if (!result?.ok) { showToast(result?.message ?? 'ใช้โบนัสไม่สำเร็จ', 'warning'); return false }
     _bonusInventory = result.bonus_inventory ?? _bonusInventory
+    if (effectType === 'replace_question') {
+      const index = _questions.findIndex(q => q.question_id === questionId)
+      if (index < 0 || !result.replacement_question) throw new Error('ไม่พบข้อใหม่ที่ระบบสุ่มให้')
+      _questions[index] = result.replacement_question
+    }
     if (effectType === 'fifty_fifty' && result.eliminated_indices) {
       _eliminatedChoices[questionId] = result.eliminated_indices
     }
@@ -865,6 +963,7 @@ async function _submitAttempt() {
   _submitting = true
   clearInterval(_timerInterval)
   clearInterval(_autosaveInterval)
+  clearInterval(_teacherQuestionPoll)
   clearTimeout(_autosaveDebounce)
 
   const submitBtn = document.getElementById('btn-submit')
@@ -883,12 +982,14 @@ async function _submitAttempt() {
     // attempt is still in_progress server-side — resume the countdown/autosave/anti-cheat
     _startTimer()
     _autosaveInterval = setInterval(_doHeartbeat, 15000)
+    _teacherQuestionPoll = setInterval(_pollTeacherAnswers, 5000)
   }
 }
 
 function _teardown() {
   clearInterval(_timerInterval)
   clearInterval(_autosaveInterval)
+  clearInterval(_teacherQuestionPoll)
   clearInterval(_perQTimerInterval)
   _perQTimerInterval = null
   clearTimeout(_autosaveDebounce)

@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1277'
+import { APP_VERSION } from './version.js?v=10.22.1280'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1280': [
+    'แบบทดสอบออนไลน์: เพิ่มโบนัสถามครูเมื่อถูกต่อเนื่อง 8 ข้อ ครูตอบกลับได้ในหน้าติดตามสอบ',
+    'เพิ่มโบนัสเปลี่ยนข้อในกลุ่มรางวัลสตรีค 3 ข้อ และเพิ่มตัวเลือกนี้ในโบนัสเลือกได้โดยไม่รวมเปิดเฉลย',
+  ],
   '10.22.1277': [
     '🎯 แบบทดสอบออนไลน์: เปลี่ยนโบนัส “แก้ข้อถูก” เป็น “เลือกได้” ให้เลือกใช้โบนัสอื่นได้ ยกเว้นเปิดเฉลย',
   ],

@@ -1,6 +1,7 @@
 // js/teacher-views-quiz-monitor.js
 import { getClassStudents } from './api.js'
-import { getQuizAttemptsForMonitor, rpcUnlockAttempt, getQuizQuestionSources, getQuizQuestionPool, getQuizQuestions } from './quiz-api.js'
+import { getQuizAttemptsForMonitor, rpcUnlockAttempt, getQuizQuestionSources, getQuizQuestionPool, getQuizQuestions,
+  rpcGetTeacherQuizQuestions, rpcAnswerQuizTeacherQuestion } from './quiz-api.js'
 import { supabase } from './supabase.js'
 import { showToast, showDangerConfirm, getFriendlyErrorMessage } from './ui.js'
 import { _htmlEsc } from './teacher-views-utils.js'
@@ -98,7 +99,10 @@ async function _refresh(quiz, students, questionsById = {}) {
   const body = document.getElementById('qm-body')
   if (!body) { _teardown(); return }
 
-  const attempts = await getQuizAttemptsForMonitor(quiz.id).catch(() => [])
+  const [attempts, teacherQuestions] = await Promise.all([
+    getQuizAttemptsForMonitor(quiz.id).catch(() => []),
+    rpcGetTeacherQuizQuestions(quiz.id).catch(() => []),
+  ])
   const attemptByStudent = {}
   attempts.forEach(a => { attemptByStudent[a.student_id] = a }) // ascending order → latest wins
 
@@ -140,6 +144,8 @@ async function _refresh(quiz, students, questionsById = {}) {
 
       ${questionTallyHtml}
 
+      ${_renderTeacherQuestions(teacherQuestions)}
+
       <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-50">
         ${students.map(s => {
           const a = attemptByStudent[s.id]
@@ -166,6 +172,44 @@ async function _refresh(quiz, students, questionsById = {}) {
 
   body.querySelectorAll('.btn-unlock').forEach(btn =>
     btn.addEventListener('click', () => _openUnlockChoice(btn.dataset.attempt, quiz, students, questionsById)))
+  body.querySelectorAll('.btn-answer-teacher-question').forEach(btn =>
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id
+      const response = body.querySelector(`[data-response-for="${id}"]`)?.value?.trim()
+      if (!response) { showToast('พิมพ์คำตอบก่อนส่ง', 'warning'); return }
+      btn.disabled = true
+      try {
+        const updated = await rpcAnswerQuizTeacherQuestion(id, response)
+        if (!updated) { showToast('คำถามนี้มีครูตอบไปแล้ว', 'warning'); return }
+        showToast('ส่งคำตอบถึงนักเรียนแล้ว', 'success')
+        await _refresh(quiz, students, questionsById)
+      } catch (err) {
+        showToast('ส่งคำตอบไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+        btn.disabled = false
+      }
+    }))
+}
+
+function _renderTeacherQuestions(rows) {
+  return `
+  <section class="bg-white rounded-2xl border border-violet-100 shadow-sm p-4">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <p class="text-sm font-bold text-violet-800">🙋 คำถามถึงครู</p>
+      <span class="text-[11px] rounded-full bg-violet-50 px-2 py-1 text-violet-700">รอตอบ ${rows.filter(r => !r.response).length}</span>
+    </div>
+    ${rows.length ? `<div class="space-y-3">${rows.map(row => `
+      <article class="rounded-xl border border-gray-100 p-3">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="font-bold text-gray-800">${_htmlEsc(row.student_name)} · ข้อ ${row.question_number}</span>
+          <span class="text-gray-400">${row.response ? 'ตอบแล้ว' : 'รอตอบ'}</span>
+        </div>
+        <p class="mt-2 text-xs text-gray-600">โจทย์: ${_htmlEsc(row.question_text)}</p>
+        <p class="mt-1 rounded-lg bg-violet-50 p-2 text-sm text-violet-900 whitespace-pre-wrap">${_htmlEsc(row.message)}</p>
+        ${row.response
+          ? `<p class="mt-2 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800 whitespace-pre-wrap">คำตอบ: ${_htmlEsc(row.response)}</p>`
+          : `<textarea data-response-for="${row.id}" maxlength="500" rows="2" class="mt-2 w-full rounded-lg border border-gray-200 p-2 text-sm" placeholder="พิมพ์คำตอบถึงนักเรียน"></textarea><button class="btn-answer-teacher-question mt-2 rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white" data-id="${row.id}">ส่งคำตอบ</button>`}
+      </article>`).join('')}</div>` : '<p class="text-xs text-gray-400">ยังไม่มีคำถามจากนักเรียน</p>'}
+  </section>`
 }
 
 // Compact live tally per question — only meaningful once answers lock in
