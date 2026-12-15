@@ -37,14 +37,7 @@ const STARTER_GAMES = {
 }
 
 const GAME_GROUPS = { match: 'จำและเชื่อมโยง', sort: 'คิดและจัดระบบ', sequence: 'คิดเป็นลำดับ', quiz: 'ภารกิจสั้น', code: 'เกมสร้างสรรค์' }
-const GAME_ICONS = {
-  match: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 13h13v10H9zM26 25h13v10H26z"/><path d="M22 18h5a6 6 0 0 1 0 12h-1"/></svg>',
-  sort: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 11h14v11H8zM26 11h14v11H26zM17 26h14v11H17z"/><path d="M15 22v4m18-4v4"/></svg>',
-  sequence: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 13h10v9H11zM27 26h10v9H27z"/><path d="M21 17h8l-3-3m3 3-3 3M27 31h-8l3-3m-3 3 3 3"/></svg>',
-  quiz: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8 39 16v16l-15 8-15-8V16z"/><path d="M19 20a5 5 0 1 1 8 4c-2 1-3 2-3 4m0 5h.1"/></svg>',
-  code: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="m17 14-10 10 10 10m14-20 10 10-10 10m-5-24-5 28"/></svg>',
-  battle: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 13h12v10H8zM28 25h12v10H28zM20 18h8M20 30h8"/><path d="m17 10 6 6m8 16 6 6"/></svg>',
-}
+const GAME_EMOJI = { match: '🧠', sort: '🔍', sequence: '💧', quiz: '🎯', code: '🧩', battle: '⚔️', spark: '✨' }
 const BONUS_LABELS = {
   fifty_fifty: '50/50', fix_wrong: 'แก้ข้อผิด', extra_time: '+30 วินาที', reveal_answer: 'เปิดเฉลย',
   teacher_hint: 'คำใบ้ครู', replace_question: 'เปลี่ยนข้อ', streak_guard: 'เซฟสตรีค', choose_any: 'เลือกโบนัส',
@@ -110,14 +103,22 @@ export async function renderStudentMiniGames(student) {
     gameTimer = null
     activeGame = null
     const playables = games.filter(game => game.is_active !== false && game.is_published !== false)
-    root.innerHTML = `<main class="pp5-mg-shell" aria-label="มินิเกมเรียนรู้">
-      <header class="pp5-mg-heading"><div><p class="pp5-mg-kicker">ลานเกมการเรียนรู้</p><h1>เลือกเกมที่อยากเล่น</h1><p>${student?.full_name ? `สวัสดี ${esc(student.full_name.split(/\s+/)[0])} — ` : ''}แตะการ์ดเพื่อเริ่มได้เลย</p></div><span class="pp5-mg-count">${playables.length + 1} เกม</span></header>
-      <section class="pp5-mg-grid" aria-label="เกมที่เล่นได้">${playables.map(game => `<button type="button" class="pp5-mg-card pp5-mg-card--${esc(game.icon_key || game.kind)}" data-action="start" data-game="${esc(game.game_key)}" aria-label="เล่น ${esc(game.title)}">
-        <span class="pp5-mg-card-mark">${GAME_ICONS[game.icon_key] || GAME_ICONS[game.kind] || GAME_ICONS.code}</span><span class="pp5-mg-card-copy"><span class="pp5-mg-card-meta">${esc(GAME_GROUPS[game.kind] || GAME_GROUPS.code)}<span>${esc(game.settings?.minutes || 'เล่นคนเดียว')}</span></span><strong>${esc(game.title)}</strong><span class="pp5-mg-card-subtitle">${esc(game.subtitle)}</span></span><span class="pp5-mg-card-enter" aria-hidden="true">↗</span>
+    root.innerHTML = `<main class="pp5-mg-shell" aria-label="มินิเกม">
+      <header class="pp5-mg-heading"><h1>มินิเกม</h1></header>
+      <section class="pp5-mg-grid" aria-label="เกมที่เล่นได้">${playables.map(game => `<button type="button" class="pp5-mg-card pp5-mg-card--${esc(game.kind)}" data-action="start" data-game="${esc(game.game_key)}" aria-label="เล่น ${esc(game.title)}">
+        ${gameIconMarkup(game)}<strong class="pp5-mg-card-title">${esc(game.title)}</strong>
       </button>`).join('')}
-      <button type="button" class="pp5-mg-card pp5-mg-card--battle" data-action="battle" aria-label="เปิด ACTIVE BATTLE"><span class="pp5-mg-card-mark">${GAME_ICONS.battle}</span><span class="pp5-mg-card-copy"><span class="pp5-mg-card-meta">เล่นกับเพื่อน</span><strong>ACTIVE BATTLE</strong><span class="pp5-mg-card-subtitle">เข้าร่วมสนามแข่งเมื่อครูเปิดให้ห้อง</span></span><span class="pp5-mg-card-enter" aria-hidden="true">↗</span></button></section>
-      <p class="pp5-mg-note">เล่นเพื่อฝึกคิดและทบทวน เนื้อหาในเกมไม่บันทึกเป็นคะแนนรายวิชา</p>
+      <button type="button" class="pp5-mg-card pp5-mg-card--battle" data-action="battle" aria-label="เปิด ACTIVE BATTLE">${gameIconMarkup({ kind: 'battle' })}<strong class="pp5-mg-card-title">ACTIVE BATTLE</strong></button></section>
     </main>`
+  }
+
+  function gameIconMarkup(game) {
+    const image = game.settings?.icon_url
+    if (typeof image === 'string' && image.startsWith('https://')) return `<span class="pp5-mg-card-mark"><img src="${esc(image)}" alt=""></span>`
+    const emoji = Object.values(GAME_EMOJI).includes(game.icon_key)
+      ? game.icon_key
+      : GAME_EMOJI[game.icon_key] || (game.icon_key && !['match', 'sort', 'sequence', 'quiz', 'code', 'battle'].includes(game.icon_key) ? game.icon_key : GAME_EMOJI[game.kind] || GAME_EMOJI.code)
+    return `<span class="pp5-mg-card-mark" aria-hidden="true">${esc(emoji)}</span>`
   }
 
   function startGame(gameKey) {
@@ -168,7 +169,7 @@ export async function renderStudentMiniGames(student) {
     const game = activeGame
     const total = game.kind === 'match' ? game.questions.length : game.kind === 'sort' ? game.items.length : game.questions.length
     const current = game.kind === 'match' ? game.cards.filter(card => card.matched).length / 2 : game.kind === 'sort' ? game.index : game.index
-    root.innerHTML = `<main class="pp5-mg-play"><nav class="pp5-mg-play-nav"><button type="button" data-action="home" aria-label="กลับหน้ารวมเกม"><span aria-hidden="true">←</span> เกมทั้งหมด</button><span>${esc(game.title)}</span></nav><section class="pp5-mg-board"><header class="pp5-mg-board-head"><span class="pp5-mg-game-icon">${GAME_ICONS[game.icon_key] || GAME_ICONS[game.kind] || GAME_ICONS.code}</span><div><p>${esc(GAME_GROUPS[game.kind] || GAME_GROUPS.code)}</p><h1>${esc(game.title)}</h1></div></header>${progress && total ? `<div class="pp5-mg-progress"><div><span>ภารกิจ</span><strong>${Math.min(current + 1, total)} / ${total}</strong></div><span class="pp5-mg-progress-track"><i style="transform:scaleX(${Math.min(100, Math.round(current / total * 100)) / 100})"></i></span></div>` : ''}${game.deadlineAt ? `<div class="pp5-mg-timer"><span>เวลาที่เหลือ</span><strong>${formatTime(Math.max(0, Math.ceil((game.deadlineAt - Date.now()) / 1000)))}</strong></div>` : ''}${game.bonusNotice ? `<p class="pp5-mg-bonus-notice" role="status">${esc(game.bonusNotice)}</p>` : ''}${content}${renderBonusToolbar()}</section></main>`
+    root.innerHTML = `<main class="pp5-mg-play"><nav class="pp5-mg-play-nav"><button type="button" data-action="home" aria-label="กลับหน้ารวมเกม"><span aria-hidden="true">←</span> เกมทั้งหมด</button><span>${esc(game.title)}</span></nav><section class="pp5-mg-board"><header class="pp5-mg-board-head"><span class="pp5-mg-game-icon">${gameIconMarkup(game)}</span><div><p>${esc(GAME_GROUPS[game.kind] || GAME_GROUPS.code)}</p><h1>${esc(game.title)}</h1></div></header>${progress && total ? `<div class="pp5-mg-progress"><div><span>ภารกิจ</span><strong>${Math.min(current + 1, total)} / ${total}</strong></div><span class="pp5-mg-progress-track"><i style="transform:scaleX(${Math.min(100, Math.round(current / total * 100)) / 100})"></i></span></div>` : ''}${game.deadlineAt ? `<div class="pp5-mg-timer"><span>เวลาที่เหลือ</span><strong>${formatTime(Math.max(0, Math.ceil((game.deadlineAt - Date.now()) / 1000)))}</strong></div>` : ''}${game.bonusNotice ? `<p class="pp5-mg-bonus-notice" role="status">${esc(game.bonusNotice)}</p>` : ''}${content}${renderBonusToolbar()}</section></main>`
     if (game.kind === 'code') mountGameCode(root.querySelector('iframe'))
   }
 

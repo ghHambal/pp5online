@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1282'
+import { APP_VERSION } from './version.js?v=10.22.1283'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1283': [
+    'ปรับหน้ามินิเกมให้กระชับ ใช้อิโมจิเป็นไอคอน และเพิ่มตัวเลือกตั้งค่าอิโมจิหรืออัปโหลด PNG ในคลังเกม',
+  ],
   '10.22.1282': [
     'มินิเกมเรียนรู้: ปรับหน้าเลือกเกมเป็นกริดแตะเล่นได้ทั้งการ์ด และปรับหน้าขณะเล่นให้กระชับบนมือถือ',
     'เพิ่มคลังคำถามร่วมสำหรับครูทุกคน พร้อมเพิ่ม/แก้ไข/นำออก/กู้คืนคำถาม และตัวช่วย AI สำหรับร่างคำถามกับสร้างเกมจากโค้ดที่ตรวจตัวอย่างใน sandbox ก่อนเผยแพร่',

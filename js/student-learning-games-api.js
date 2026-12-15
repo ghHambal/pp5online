@@ -67,3 +67,18 @@ export async function restoreLearningGameQuestion(id) {
   const { error } = await supabase.from('student_learning_game_questions').update({ is_active: true }).eq('id', id)
   if (error) throw error
 }
+
+export async function uploadLearningGameIcon(gameKey, file) {
+  if (!file || file.type !== 'image/png') throw new Error('เลือกไฟล์ PNG เท่านั้น')
+  if (file.size > 512 * 1024) throw new Error('รูปต้องมีขนาดไม่เกิน 512 KB')
+  const signature = new Uint8Array(await file.slice(0, 8).arrayBuffer())
+  const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10]
+  if (!pngSignature.every((byte, index) => signature[index] === byte)) throw new Error('ไฟล์นี้ไม่ใช่ PNG ที่ถูกต้อง')
+  const safeKey = String(gameKey || '').replace(/[^a-z0-9_-]/gi, '')
+  if (!safeKey) throw new Error('รหัสเกมไม่ถูกต้อง')
+  const fileName = `${safeKey}/${Date.now()}-${Math.random().toString(36).slice(2, 9)}.png`
+  const { error } = await supabase.storage.from('student-learning-game-icons').upload(fileName, file, { contentType: 'image/png', upsert: false })
+  if (error) throw error
+  const { data } = supabase.storage.from('student-learning-game-icons').getPublicUrl(fileName)
+  return data.publicUrl
+}

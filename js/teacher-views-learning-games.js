@@ -1,7 +1,7 @@
 import '../css/student-minigames.css'
 import {
   getLearningGames, getLearningGameQuestions, createLearningGame, updateLearningGame,
-  createLearningGameQuestion, createLearningGameQuestions, updateLearningGameQuestion, removeLearningGameQuestion, restoreLearningGameQuestion,
+  createLearningGameQuestion, createLearningGameQuestions, updateLearningGameQuestion, removeLearningGameQuestion, restoreLearningGameQuestion, uploadLearningGameIcon,
 } from './student-learning-games-api.js'
 import { showToast, showDangerConfirm, getFriendlyErrorMessage } from './ui.js'
 import { setContent, setTitle, setActiveNav, _htmlEsc } from './teacher-views-utils.js'
@@ -35,9 +35,9 @@ function renderGameList() {
   setTitle('คลังเกมการเรียนรู้')
   const activeCount = gameRows.filter(game => game.is_active && game.is_published).length
   setContent(`<main class="pp5-mg-teacher">
-    <header class="pp5-mg-teacher-head"><div><p class="pp5-mg-kicker">พื้นที่ร่วมของครูทั้งโรงเรียน</p><h1>คลังเกมการเรียนรู้</h1><p>จัดการคำถามร่วมกัน หรือสร้างเกมใหม่ด้วย AI แล้วตรวจตัวอย่างก่อนเผยแพร่</p></div><button type="button" data-mg-action="new-game">สร้างเกมด้วย AI</button></header>
-    <section class="pp5-mg-teacher-summary"><strong>${gameRows.length} เกม</strong><span>เผยแพร่ให้นักเรียน ${activeCount} เกม</span><span>ครูทุกคนเพิ่ม แก้ไข และนำคำถามออกจากคลังร่วมได้</span></section>
-    <section class="pp5-mg-teacher-grid">${gameRows.map(game => `<article class="pp5-mg-teacher-game ${game.is_active ? '' : 'is-archived'}"><div class="pp5-mg-teacher-game-icon">${gameIcon(game.kind)}</div><div class="pp5-mg-teacher-game-copy"><span>${esc(KIND_LABELS[game.kind] || 'เกม')} · ${game.is_active ? (game.is_published ? 'เผยแพร่แล้ว' : 'ฉบับร่าง') : 'นำออกจากนักเรียน'}</span><h2>${esc(game.title)}</h2><p>${esc(game.subtitle)}</p></div><div class="pp5-mg-teacher-game-actions"><button data-mg-action="manage" data-id="${esc(game.id)}">จัดการคำถาม</button><button data-mg-action="edit-game" data-id="${esc(game.id)}" aria-label="แก้ไขเกม ${esc(game.title)}">ตั้งค่า</button>${game.is_active ? '' : `<button data-mg-action="toggle-active" data-id="${esc(game.id)}">กู้คืนเกม</button>`}</div></article>`).join('')}</section>
+    <header class="pp5-mg-teacher-head"><div><h1>คลังเกม</h1><p>คำถามและไอคอนของเกม</p></div><button type="button" data-mg-action="new-game">สร้างเกมด้วย AI</button></header>
+    <section class="pp5-mg-teacher-summary"><strong>${gameRows.length} เกม</strong><span>เผยแพร่ ${activeCount}</span></section>
+    <section class="pp5-mg-teacher-grid">${gameRows.map(game => `<article class="pp5-mg-teacher-game ${game.is_active ? '' : 'is-archived'}"><div class="pp5-mg-teacher-game-icon">${gameIcon(game)}</div><div class="pp5-mg-teacher-game-copy"><span>${game.is_active ? (game.is_published ? 'เผยแพร่' : 'ฉบับร่าง') : 'นำออกจากนักเรียน'}</span><h2>${esc(game.title)}</h2></div><div class="pp5-mg-teacher-game-actions"><button data-mg-action="manage" data-id="${esc(game.id)}">คำถาม</button><button data-mg-action="edit-icon" data-id="${esc(game.id)}">ไอคอน</button><button data-mg-action="edit-game" data-id="${esc(game.id)}" aria-label="ตั้งค่าเกม ${esc(game.title)}">ตั้งค่า</button>${game.is_active ? '' : `<button data-mg-action="toggle-active" data-id="${esc(game.id)}">กู้คืน</button>`}</div></article>`).join('')}</section>
   </main>`)
   if (root()) root().onclick = onListClick
 }
@@ -48,6 +48,7 @@ function onListClick(event) {
   if (button.dataset.mgAction === 'manage') openGame(button.dataset.id)
   if (button.dataset.mgAction === 'new-game') openAIGameBuilder()
   if (button.dataset.mgAction === 'edit-game') editGame(button.dataset.id)
+  if (button.dataset.mgAction === 'edit-icon') openGameIconEditor(button.dataset.id)
   if (button.dataset.mgAction === 'toggle-active') restoreGame(button.dataset.id)
 }
 
@@ -396,6 +397,74 @@ function editGame(id) {
   })
 }
 
+function openGameIconEditor(id) {
+  const game = gameRows.find(item => item.id === id)
+  if (!game) return
+  const presets = ['🎮', '🧠', '📚', '🔍', '💧', '🎯', '🧩', '🗺️', '🚀', '🎨', '🧮', '⚡', '🐾', '🌱', '🔬', '🏆']
+  const currentEmoji = presets.includes(game.icon_key) ? game.icon_key : ({ match: '🧠', sort: '🔍', sequence: '💧', quiz: '🎯', code: '🧩', spark: '✨' }[game.icon_key] || '🎮')
+  const overlay = document.createElement('div')
+  overlay.className = 'pp5-mg-modal-backdrop'
+  overlay.innerHTML = `<section class="pp5-mg-modal" role="dialog" aria-modal="true" aria-labelledby="mg-icon-title"><header><div><p class="pp5-mg-kicker">ตั้งค่าการ์ดเกม</p><h2 id="mg-icon-title">ไอคอนเกม</h2></div><button type="button" data-mg-close aria-label="ปิด">×</button></header><div class="pp5-mg-icon-editor"><div class="pp5-mg-icon-preview" id="mg-icon-preview"></div><label>เลือกอิโมจิ<input id="mg-icon-emoji" maxlength="12" value="${esc(game.icon_key && !['match','sort','sequence','quiz','code'].includes(game.icon_key) ? game.icon_key : currentEmoji)}"></label><div class="pp5-mg-emoji-grid">${presets.map(emoji => `<button type="button" data-emoji="${emoji}" aria-label="เลือก ${emoji}">${emoji}</button>`).join('')}</div><label class="pp5-mg-upload-label">หรือเลือกรูป PNG<input id="mg-icon-file" type="file" accept="image/png,.png"><small>PNG ไม่เกิน 512 KB</small></label><div class="pp5-mg-dialog-actions"><button type="button" data-mg-close>ยกเลิก</button><button type="button" id="mg-icon-save">บันทึก</button></div></div></section>`
+  document.body.append(overlay)
+  const emojiInput = overlay.querySelector('#mg-icon-emoji')
+  const fileInput = overlay.querySelector('#mg-icon-file')
+  const preview = overlay.querySelector('#mg-icon-preview')
+  let previewUrl = null
+  let removeCurrentImage = false
+  const close = () => { if (previewUrl) URL.revokeObjectURL(previewUrl); overlay.remove() }
+  const renderPreview = imageUrl => {
+    preview.innerHTML = imageUrl
+      ? `<img src="${esc(imageUrl)}" alt="ตัวอย่างไอคอน">`
+      : `<span>${esc(emojiInput.value.trim() || '🎮')}</span>`
+  }
+  renderPreview(game.settings?.icon_url || '')
+  overlay.querySelectorAll('[data-mg-close]').forEach(button => button.addEventListener('click', close))
+  overlay.addEventListener('click', event => { if (event.target === overlay) close() })
+  overlay.querySelectorAll('[data-emoji]').forEach(button => button.addEventListener('click', () => {
+    emojiInput.value = button.dataset.emoji
+    fileInput.value = ''
+    removeCurrentImage = true
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    previewUrl = null
+    renderPreview('')
+  }))
+  emojiInput.addEventListener('input', () => {
+    fileInput.value = ''
+    removeCurrentImage = true
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    previewUrl = null
+    renderPreview('')
+  })
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0]
+    if (!file) return
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    previewUrl = URL.createObjectURL(file)
+    removeCurrentImage = false
+    renderPreview(previewUrl)
+  })
+  overlay.querySelector('#mg-icon-save').addEventListener('click', async event => {
+    const button = event.currentTarget
+    button.disabled = true
+    try {
+      const settings = { ...game.settings }
+      const file = fileInput.files?.[0]
+      if (file) settings.icon_url = await uploadLearningGameIcon(game.game_key, file)
+      else if (removeCurrentImage) delete settings.icon_url
+      const iconKey = emojiInput.value.trim() || currentEmoji
+      if (!file && !removeCurrentImage && game.settings?.icon_url) settings.icon_url = game.settings.icon_url
+      await updateLearningGame(game.id, { icon_key: iconKey, settings })
+      gameRows = await getLearningGames()
+      close()
+      renderGameList()
+      showToast('บันทึกไอคอนแล้ว', 'success')
+    } catch (error) {
+      button.disabled = false
+      showToast(`บันทึกรูปไม่ได้: ${getFriendlyErrorMessage(error)}`, 'error')
+    }
+  })
+}
+
 async function saveGameSettings() {
   const categories = (root()?.querySelector('#mg-categories')?.value || '').split(',').map(value => value.trim()).filter(Boolean)
   if (categories.length < 2) return showToast('เกมจัดหมวดต้องมีอย่างน้อย 2 หมวด', 'warning')
@@ -441,13 +510,10 @@ async function restoreGame(id) {
   } catch (error) { showToast(`กู้คืนเกมไม่ได้: ${getFriendlyErrorMessage(error)}`, 'error') }
 }
 
-function gameIcon(kind) {
-  const paths = {
-    match: '<path d="M9 13h13v10H9zM26 25h13v10H26z"/><path d="M22 18h5a6 6 0 0 1 0 12h-1"/>',
-    sort: '<path d="M8 11h14v11H8zM26 11h14v11H26zM17 26h14v11H17z"/>',
-    sequence: '<path d="M11 13h10v9H11zM27 26h10v9H27z"/><path d="M21 17h8m-3-3 3 3-3 3"/>',
-    quiz: '<path d="M24 8 39 16v16l-15 8-15-8V16z"/><path d="M19 20a5 5 0 1 1 8 4c-2 1-3 2-3 4m0 5h.1"/>',
-    code: '<path d="m17 14-10 10 10 10m14-20 10 10-10 10m-5-24-5 28"/>',
-  }
-  return `<svg viewBox="0 0 48 48" aria-hidden="true">${paths[kind] || paths.code}</svg>`
+function gameIcon(game) {
+  const url = game.settings?.icon_url
+  if (typeof url === 'string' && url.startsWith('https://')) return `<span class="pp5-mg-card-mark"><img src="${esc(url)}" alt=""></span>`
+  const defaults = { match: '🧠', sort: '🔍', sequence: '💧', quiz: '🎯', code: '🧩', spark: '✨' }
+  const emoji = Object.values(defaults).includes(game.icon_key) ? game.icon_key : defaults[game.icon_key] || game.icon_key || defaults[game.kind] || '🎮'
+  return `<span class="pp5-mg-card-mark" aria-hidden="true">${esc(emoji)}</span>`
 }
