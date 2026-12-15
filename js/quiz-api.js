@@ -414,10 +414,11 @@ export async function rpcSubmitQuizAnswer(attemptId, sessionToken, questionId, c
   return data?.[0] ?? null
 }
 
-export async function rpcUseQuizBonus(attemptId, sessionToken, bonusType, questionId = null) {
+export async function rpcUseQuizBonus(attemptId, sessionToken, bonusType, questionId = null, selectedBonusType = null) {
   const { data, error } = await supabase.rpc('use_quiz_bonus', {
     p_attempt_id: attemptId, p_session_token: sessionToken,
     p_bonus_type: bonusType, p_question_id: questionId,
+    p_selected_bonus_type: selectedBonusType,
   })
   if (error) throw error
   return data?.[0] ?? null

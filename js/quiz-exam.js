@@ -4,7 +4,7 @@ import {
   rpcRecordViolation, rpcClaimSession, rpcHeartbeat, rpcGetMyRank,
   rpcSubmitQuizAnswer, rpcUseQuizBonus, getMyQuizAttemptHistory,
   rpcStartAttempt, rpcConfirmQuizFinal, getQuizFinalization,
-} from './quiz-api.js?v=10.22.1132'
+} from './quiz-api.js?v=10.22.1277'
 import { loadKaTeX, renderMathIn } from './katex-loader.js'
 import { loadConfetti, fireConfetti } from './confetti-loader.js'
 import { showToast, showDangerConfirm, setButtonLoading, getFriendlyErrorMessage } from './ui.js'
@@ -50,7 +50,7 @@ const BONUS_META = {
   extra_time:    { icon: '⏱️', label: '+30 วิ' },
   reveal_answer: { icon: '🔑', label: 'เปิดเฉลย' },
   teacher_hint:  { icon: '💡', label: 'คำใบ้ครู' },
-  retry_answer:  { icon: '↩️', label: 'แก้ข้อถูก' },
+  choose_any:    { icon: '🃏', label: 'เลือกได้' },
   streak_guard:  { icon: '🛡️', label: 'เซฟสตรีค' },
 }
 
@@ -507,7 +507,9 @@ function _renderBonusToolbar() {
   const el = document.getElementById('quiz-bonus-toolbar')
   if (!el) return
   el.innerHTML = Object.entries(BONUS_META).map(([key, meta]) => {
-    const count = _bonusInventory[key] ?? 0
+    const count = key === 'choose_any'
+      ? (_bonusInventory.choose_any ?? 0) + (_bonusInventory.retry_answer ?? 0)
+      : (_bonusInventory[key] ?? 0)
     const passive = key === 'streak_guard'
     const hasHintTarget = key !== 'teacher_hint' || _questions.some(q => q.hint_available && _answers[q.question_id] === undefined)
     const ready = count > 0 && !passive && hasHintTarget
@@ -544,27 +546,51 @@ function _showBonusPopup(awarded) {
   loadConfetti().then(() => fireConfetti('mid')).catch(() => {})
 }
 
-function _onBonusClick(bonusType) {
-  if (bonusType === 'extra_time') { _useBonus('extra_time', null); return }
+function _onBonusClick(bonusType, useWildcard = false) {
+  if (bonusType === 'choose_any') { _openChooseAnyPicker(); return }
+  if (bonusType === 'streak_guard' && useWildcard) { _useBonus('choose_any', null, 'streak_guard'); return }
+  if (bonusType === 'extra_time') { _useBonus(useWildcard ? 'choose_any' : 'extra_time', null, useWildcard ? 'extra_time' : null); return }
   if (bonusType === 'fifty_fifty' || bonusType === 'reveal_answer') {
     const q = _questions[_currentIdx]
     if (_answers[q.question_id] !== undefined) {
       showToast('ใช้ได้เฉพาะข้อที่ยังไม่ได้ตอบ — ไปที่ข้อนั้นก่อนแล้วค่อยใช้โบนัส', 'warning')
       return
     }
-    _useBonus(bonusType, q.question_id)
+    _useBonus(useWildcard ? 'choose_any' : bonusType, q.question_id, useWildcard ? bonusType : null)
     return
   }
-  if (bonusType === 'fix_wrong') _openFixWrongPicker()
-  if (bonusType === 'retry_answer') _openRetryAnswerPicker()
+  if (bonusType === 'fix_wrong') _openFixWrongPicker(useWildcard)
   if (bonusType === 'teacher_hint') {
     const q = _questions[_currentIdx]
-    if (_answers[q.question_id] === undefined && q.hint_available) _useBonus(bonusType, q.question_id)
-    else _openHintPicker()
+    if (_answers[q.question_id] === undefined && q.hint_available) _useBonus(useWildcard ? 'choose_any' : bonusType, q.question_id, useWildcard ? bonusType : null)
+    else _openHintPicker(useWildcard)
   }
 }
 
-function _openHintPicker() {
+function _openChooseAnyPicker() {
+  const options = ['fifty_fifty', 'fix_wrong', 'extra_time', 'teacher_hint', 'streak_guard']
+  const modal = document.createElement('div')
+  modal.className = 'fixed inset-0 z-[98] bg-black/40 flex items-center justify-center p-4'
+  modal.innerHTML = `
+    <div class="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl">
+      <p class="font-bold text-gray-800 text-sm mb-1">เลือกโบนัสที่ต้องการใช้</p>
+      <p class="text-[11px] text-gray-500 mb-3">เลือกได้ทุกโบนัส ยกเว้นเปิดเฉลย</p>
+      <div class="grid grid-cols-2 gap-2 mb-4">
+        ${options.map(key => `<button class="choose-bonus flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-left text-xs font-bold text-amber-800 hover:bg-amber-100" data-bonus="${key}"><span class="text-lg">${BONUS_META[key].icon}</span>${BONUS_META[key].label}</button>`).join('')}
+      </div>
+      <button id="choose-bonus-cancel" class="w-full py-2 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold">ยกเลิก</button>
+    </div>
+  `
+  document.body.appendChild(modal)
+  modal.querySelector('#choose-bonus-cancel').addEventListener('click', () => modal.remove())
+  modal.querySelectorAll('.choose-bonus').forEach(btn => btn.addEventListener('click', () => {
+    const selected = btn.dataset.bonus
+    modal.remove()
+    _onBonusClick(selected, true)
+  }))
+}
+
+function _openHintPicker(useWildcard = false) {
   const hintIdxs = _questions.map((_, i) => i).filter(i =>
     !!_questions[i].hint_available && _answers[_questions[i].question_id] === undefined)
   if (!hintIdxs.length) { showToast('ไม่มีข้อที่ยังไม่ตอบและมีคำใบ้จากครู', 'warning'); return }
@@ -586,11 +612,11 @@ function _openHintPicker() {
     const idx = parseInt(btn.dataset.idx, 10)
     modal.remove()
     _goTo(idx)
-    await _useBonus('teacher_hint', _questions[idx].question_id)
+    await _useBonus(useWildcard ? 'choose_any' : 'teacher_hint', _questions[idx].question_id, useWildcard ? 'teacher_hint' : null)
   }))
 }
 
-function _openFixWrongPicker() {
+function _openFixWrongPicker(useWildcard = false) {
   const wrongIdxs = _questions.map((_, i) => i).filter(i =>
     _answerCorrectness[_questions[i].question_id] === false && !_unlockedForEdit.has(_questions[i].question_id))
   if (!wrongIdxs.length) { showToast('ยังไม่มีข้อที่ตอบผิดให้แก้ไข', 'warning'); return }
@@ -610,58 +636,32 @@ function _openFixWrongPicker() {
   modal.querySelectorAll('.fix-pick').forEach(btn => btn.addEventListener('click', async () => {
     const idx = parseInt(btn.dataset.idx, 10)
     modal.remove()
-    await _useBonus('fix_wrong', _questions[idx].question_id)
+    await _useBonus(useWildcard ? 'choose_any' : 'fix_wrong', _questions[idx].question_id, useWildcard ? 'fix_wrong' : null)
     _goTo(idx)
   }))
 }
 
-function _openRetryAnswerPicker() {
-  const correctIdxs = _questions.map((_, i) => i).filter(i =>
-    _answerCorrectness[_questions[i].question_id] === true && !_unlockedForEdit.has(_questions[i].question_id))
-  if (!correctIdxs.length) { showToast('ยังไม่มีข้อที่ตอบถูกและล็อกไว้ให้แก้ไข', 'warning'); return }
-  const modal = document.createElement('div')
-  modal.className = 'fixed inset-0 z-[98] bg-black/40 flex items-center justify-center p-4'
-  modal.innerHTML = `
-    <div class="bg-white rounded-3xl p-5 w-full max-w-xs shadow-2xl">
-      <p class="font-bold text-gray-800 text-sm mb-1">เลือกข้อที่ตอบถูกเพื่อแก้คำตอบ</p>
-      <p class="text-[11px] text-gray-500 mb-3">โบนัสนี้ใช้ได้หนึ่งครั้งกับข้อที่ล็อกคำตอบแล้ว</p>
-      <div class="flex flex-wrap gap-2 mb-4">
-        ${correctIdxs.map(i => `<button class="retry-pick w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-xs" data-idx="${i}">${i + 1}</button>`).join('')}
-      </div>
-      <button id="retry-cancel" class="w-full py-2 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold">ยกเลิก</button>
-    </div>
-  `
-  document.body.appendChild(modal)
-  modal.querySelector('#retry-cancel').addEventListener('click', () => modal.remove())
-  modal.querySelectorAll('.retry-pick').forEach(btn => btn.addEventListener('click', async () => {
-    const idx = parseInt(btn.dataset.idx, 10)
-    modal.remove()
-    const q = _questions[idx]
-    const ok = await _useBonus('retry_answer', q.question_id)
-    if (ok) _goTo(idx)
-  }))
-}
-
-async function _useBonus(bonusType, questionId) {
+async function _useBonus(bonusType, questionId, selectedBonusType = null) {
   try {
-    const result = await rpcUseQuizBonus(_attempt.id, _sessionToken, bonusType, questionId)
+    const effectType = selectedBonusType ?? bonusType
+    const result = await rpcUseQuizBonus(_attempt.id, _sessionToken, bonusType, questionId, selectedBonusType)
     if (!result?.ok) { showToast(result?.message ?? 'ใช้โบนัสไม่สำเร็จ', 'warning'); return false }
     _bonusInventory = result.bonus_inventory ?? _bonusInventory
-    if (bonusType === 'fifty_fifty' && result.eliminated_indices) {
+    if (effectType === 'fifty_fifty' && result.eliminated_indices) {
       _eliminatedChoices[questionId] = result.eliminated_indices
     }
-    if (bonusType === 'fix_wrong' || bonusType === 'retry_answer') {
+    if (effectType === 'fix_wrong' || effectType === 'retry_answer') {
       _unlockedForEdit.add(questionId)
     }
-    if (bonusType === 'extra_time' && result.new_time_remaining_sec != null) {
+    if (effectType === 'extra_time' && result.new_time_remaining_sec != null) {
       _deadlineMs += 30000
       _updateTimerDisplay()
     }
-    if (bonusType === 'reveal_answer' && result.revealed_index != null) {
+    if (effectType === 'reveal_answer' && result.revealed_index != null) {
       _answers[questionId] = result.revealed_index
       _answerCorrectness[questionId] = true
     }
-    if (bonusType === 'teacher_hint') {
+    if (effectType === 'teacher_hint') {
       _revealedHints[questionId] = result.message || _questions.find(q => q.question_id === questionId)?.hint || ''
       const question = _questions.find(q => q.question_id === questionId)
       if (question) question.hint = _revealedHints[questionId]
