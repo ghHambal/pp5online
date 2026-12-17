@@ -5,7 +5,7 @@ import {
   rpcSubmitQuizAnswer, rpcUseQuizBonus, getMyQuizAttemptHistory,
   rpcAskQuizTeacher, rpcGetMyQuizTeacherQuestions,
   rpcStartAttempt, rpcConfirmQuizFinal, getQuizFinalization,
-} from './quiz-api.js?v=10.22.1283'
+} from './quiz-api.js?v=10.22.1284'
 import { loadKaTeX, renderMathIn } from './katex-loader.js'
 import { loadConfetti, fireConfetti } from './confetti-loader.js'
 import { showToast, showDangerConfirm, setButtonLoading, getFriendlyErrorMessage } from './ui.js'

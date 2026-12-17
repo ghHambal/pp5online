@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1283'
-import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js?v=10.22.1283'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1284'
+import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js?v=10.22.1284'
 import { assertScanMethodEnabled } from './scan-methods.js'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]))

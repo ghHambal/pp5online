@@ -6,6 +6,7 @@ import { getQuizBanks, getQuizzesForBank, getQuizzesForClasses, getQuizQuestions
 import { showToast, showDangerConfirm, showQuizCloseChoice, getFriendlyErrorMessage } from './ui.js'
 import { setContent, setTitle, _htmlEsc } from './teacher-views-utils.js'
 import { loadKaTeX, renderMathIn } from './katex-loader.js'
+import { openQuizStartRosterPicker } from './quiz-start-roster.js'
 
 const STATUS_LABEL = {
   draft: { label: 'ร่าง', cls: 'bg-gray-100 text-gray-600' },
@@ -464,15 +465,17 @@ export async function renderBankQuizzes(teacher, bank, preferredClassId = null) 
   document.querySelectorAll('.btn-start-quiz').forEach(btn =>
     btn.addEventListener('click', async () => {
       if (!canStartFree) { _showQuizStartPaywall(freeStartLimit); return }
-      const ok = await showDangerConfirm({
-        title: 'เริ่มสอบเลยหรือไม่?',
-        message: 'นักเรียนในห้องจะเริ่มเข้าทำแบบทดสอบได้ทันที',
-        confirmText: 'เริ่มสอบ'
-      })
-      if (!ok) return
-      await startQuizLive(btn.dataset.id)
-      showToast('เริ่มสอบแล้ว', 'success')
-      renderBankQuizzes(teacher, bank)
+      const quiz = quizzes.find(item => item.id === btn.dataset.id)
+      if (!quiz) return
+      try {
+        const targets = await openQuizStartRosterPicker(quiz)
+        if (!targets) return
+        const count = await startQuizLive(quiz.id, targets.studentIds)
+        showToast(`เริ่มสอบให้นักเรียน ${count} คนแล้ว`, 'success')
+        renderBankQuizzes(teacher, bank)
+      } catch (error) {
+        showToast('เริ่มสอบไม่สำเร็จ: ' + getFriendlyErrorMessage(error), 'error')
+      }
     }))
 
   document.querySelectorAll('.btn-close-quiz').forEach(btn =>

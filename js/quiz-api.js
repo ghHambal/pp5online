@@ -185,12 +185,13 @@ export async function updateQuiz(id, payload) {
   if (error) throw error
 }
 
-export async function startQuizLive(id) {
-  const { error } = await supabase
-    .from('quizzes')
-    .update({ status: 'started', started_at: new Date().toISOString() })
-    .eq('id', id)
+export async function startQuizLive(id, studentIds = null) {
+  const { data, error } = await supabase.rpc('teacher_start_quiz', {
+    p_quiz_id: id,
+    p_student_ids: studentIds,
+  })
   if (error) throw error
+  return Number(data) || 0
 }
 
 export async function closeQuiz(id, { writeScores = false } = {}) {

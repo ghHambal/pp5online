@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1283'
+import { APP_VERSION } from './version.js?v=10.22.1284'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1284': [
+    'แบบทดสอบออนไลน์: เลือกได้ว่าจะเปิดสอบทั้งห้อง เฉพาะผู้มาเรียนวันนี้ หรือกำหนดรายชื่อนักเรียนเอง พร้อมบังคับรายชื่อผู้มีสิทธิ์ในระบบบันทึกการสอบ',
+    'แก้การเริ่มสอบและบันทึกคำตอบที่ฐานข้อมูลขาดตารางแหล่งคลังข้อสอบ quiz_source_banks',
+  ],
   '10.22.1283': [
     'ปรับหน้ามินิเกมให้กระชับ ใช้อิโมจิเป็นไอคอน และเพิ่มตัวเลือกตั้งค่าอิโมจิหรืออัปโหลด PNG ในคลังเกม',
   ],

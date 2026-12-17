@@ -133,6 +133,8 @@ html, body { overflow-x: clip; }
 .qm-settings-label { color: var(--qm-ink); font-size: 15px; font-weight: 700; }
 .qm-settings-status { color: var(--qm-text); font-size: 14px; }
 .qm-settings-help { min-height: 1lh; color: var(--qm-muted); font-size: 13px; }
+.quiz-start-roster-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 2px; }
+.quiz-start-roster-modes [aria-pressed="true"] { border-color: var(--qm-accent); background: var(--qm-accent-soft); }
 .qm-secondary-button,
 .qm-select-all {
   display: inline-flex;

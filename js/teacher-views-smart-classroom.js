@@ -29,6 +29,8 @@ import {
 import { renderGradesGrid } from './teacher-views-grades.js'
 import { openQuizMonitor } from './teacher-views-quiz-monitor.js'
 import { openQuizAnalytics } from './teacher-views-quiz-analytics.js'
+import '../css/quiz-makeup-modal.css'
+import { openQuizStartRosterPicker } from './quiz-start-roster.js'
 import { openClassDashboard } from './teacher-views-dashboard.js'
 import { openTimerModal } from './timer-overlay.js'
 import { _openRandomPickerModal, renderClassDetail, openClassPromptGenModal } from './teacher-views-classes.js'
@@ -2154,7 +2156,15 @@ export async function renderSmartClassroom(teacher, classId) {
     const closeBtn = e.target.closest('.sc-quiz-close')
     const analyticsBtn = e.target.closest('.sc-quiz-analytics')
     if (startBtn) {
-      try { await startQuizLive(startBtn.dataset.qid); showToast('เริ่มควิซให้ห้องนี้แล้ว 🧠', 'success'); _reload() }
+      const quiz = quizzes.find(item => item.id === startBtn.dataset.qid)
+      if (!quiz) return
+      try {
+        const targets = await openQuizStartRosterPicker(quiz, students)
+        if (!targets) return
+        const count = await startQuizLive(quiz.id, targets.studentIds)
+        showToast(`เริ่มควิซให้นักเรียน ${count} คนแล้ว 🧠`, 'success')
+        _reload()
+      }
       catch (err) { showToast('เริ่มควิซไม่สำเร็จ: ' + (getFriendlyErrorMessage(err)), 'error') }
     } else if (monitorBtn) {
       const q = quizzes.find(x => x.id === monitorBtn.dataset.qid)
