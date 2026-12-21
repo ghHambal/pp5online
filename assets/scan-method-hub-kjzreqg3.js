@@ -1,0 +1,23 @@
+import{b as h,aJ as v}from"./api-BBfYwJPH.js";import{a as b}from"./ui-D2xtpMx_.js";import{n as f,S as u,b as $,c as w}from"./scan-methods-_XCMfEFx.js";import"./supabase-BV-W2lsh.js";import"./supabase-errors-BniCCodr.js";import"./skill-groups-BY1NTbf4.js";const x=o=>String(o??"").replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[t]);async function T(){document.querySelectorAll("[data-nav]").forEach(e=>{const s=e.dataset.nav==="scan-methods";e.classList.toggle("bg-indigo-800",s),e.classList.toggle("text-white",s),e.classList.toggle("text-indigo-200",!s)}),document.getElementById("page-title").textContent="ฮับวิธีสแกน";const o=document.getElementById("main-content");o.innerHTML='<div class="mx-auto max-w-5xl rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-500">กำลังโหลดการตั้งค่าวิธีสแกน…</div>';let t,m=!0;try{const e=await h();t=f(e==null?void 0:e[u])}catch{m=!1,t=f(null),b("อ่านค่ากลางไม่สำเร็จ ปุ่มจะยังไม่ให้บันทึกจนกว่าจะโหลดค่าได้","warning")}let d=!1;const y=(e,s,n)=>`<button type="button" role="switch" aria-checked="${n}" aria-label="${s==="qr"?"สแกน QR Code":"สแกนใบหน้า"} · ${x(e)}" data-scan-toggle="${e}" data-method="${s}" class="inline-flex min-h-11 min-w-[104px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-wait disabled:opacity-60 ${n?"border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100":"border-gray-200 bg-gray-50 text-gray-500 hover:bg-gray-100"}" ${d||!m?"disabled":""}>
+    <span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full ${n?"bg-emerald-600":"bg-gray-400"}"><span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition ${n?"translate-x-4":"translate-x-0.5"}"></span></span>
+    <span>${s==="qr"?"QR Code":"ใบหน้า"} · ${n?"เปิด":"ปิด"}</span>
+  </button>`,p=()=>{const e=Object.values(t).flatMap(a=>[a.qr,a.face]),s=e.filter(Boolean).length,n=e.length;o.innerHTML=`<div class="mx-auto max-w-5xl space-y-5 pb-8">
+      <section class="rounded-2xl border border-indigo-100 bg-indigo-50 p-5 sm:p-6">
+        <h2 class="text-xl font-bold text-gray-900">ฮับวิธีสแกน</h2>
+        <p class="mt-2 max-w-3xl text-sm leading-relaxed text-gray-700">กำหนดวิธีสแกนแยกตามงานที่เชื่อมระบบแล้ว ครูจะเห็นและใช้ได้เฉพาะวิธีที่เปิดไว้ การสแกนใบหน้ายังต้องผ่านสิทธิ์ รายชื่อนักเรียน และความยินยอมของงานนั้น</p>
+        <p class="mt-3 text-sm font-semibold text-indigo-800">เปิดใช้งาน ${s} จาก ${n} วิธี</p>
+      </section>
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-xs font-semibold text-gray-600" aria-label="คำอธิบายวิธีสแกน">
+        <span>สลับปุ่มเพื่อเปิดหรือปิดวิธีของงานนั้น</span>
+        <span class="text-gray-400">ค่าเริ่มต้นคือ QR และใบหน้าเปิดอยู่</span>
+      </div>
+      ${m?"":'<p class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">ยังอ่านค่ากลางไม่ได้ โปรดโหลดหน้านี้ใหม่ก่อนปรับ เพื่อป้องกันการเขียนทับค่าที่ตั้งไว้</p>'}
+      ${$.map(a=>`<section class="overflow-hidden rounded-2xl border border-gray-200 bg-white">
+        <header class="border-b border-gray-100 px-4 py-4 sm:px-5"><h3 class="font-bold text-gray-900">${x(a.title)}</h3></header>
+        <div class="divide-y divide-gray-100">${a.rows.map(([r,c,g])=>{var l,i;return`<article class="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5">
+          <div class="min-w-0"><h4 class="font-semibold text-gray-800">${x(c)}</h4><p class="mt-1 text-sm leading-relaxed text-gray-500">${x(g)}</p></div>
+          <div class="grid grid-cols-2 gap-2 sm:flex sm:justify-end">${y(r,"qr",((l=t[r])==null?void 0:l.qr)!==!1)}${y(r,"face",((i=t[r])==null?void 0:i.face)!==!1)}</div>
+        </article>`}).join("")}</div>
+      </section>`).join("")}
+      <p class="rounded-xl bg-gray-50 px-4 py-3 text-xs leading-relaxed text-gray-600">การปิดวิธีสแกนจะไม่เปลี่ยนสิทธิ์ครูหรือข้อมูลเดิม และไม่ปิดการกรอกรหัสด้วยตนเอง ส่วนที่ยังไม่เชื่อมสแกนใบหน้าจะไม่ปรากฏในรายการนี้</p>
+    </div>`,o.querySelectorAll("[data-scan-toggle]").forEach(a=>a.addEventListener("click",async()=>{var l;if(d)return;const r=a.dataset.scanToggle,c=a.dataset.method,g={...t,[r]:{...t[r],[c]:((l=t[r])==null?void 0:l[c])===!1}};d=!0,p();try{await v(u,JSON.stringify(g)),t=g,w(),b(`บันทึก “${a.getAttribute("aria-label")}” แล้ว`,"success")}catch(i){b(`บันทึกไม่สำเร็จ: ${(i==null?void 0:i.message)||"เกิดข้อผิดพลาด"}`,"error")}finally{d=!1,p()}}))};p()}export{T as renderScanMethodHub};
