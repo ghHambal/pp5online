@@ -22,7 +22,7 @@ import { getMyTeacherProfile, getMySubjects, getMyClasses, getMasterSubjects,
 import { promptpayQRDataURL } from './promptpay.js'
 import { COPY_TEMPLATE_CONFIG, getCopyTemplateId } from './sync.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1284'
+import { APP_VERSION } from './version.js?v=10.22.1285'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openTeacherAppSettings } from './teacher-app-settings.js'
@@ -294,7 +294,7 @@ const ROUTES = {
       _pickRoom(rooms, picked => m.renderPrayerScore(_teacher, rooms.filter(r => r.main_room === picked)))
     }
   }),
-  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1284').then(m =>
+  'asr-prayer': () => import('./asr-prayer.js?v=10.22.1285').then(m =>
     m.renderAsrPrayerView(document.getElementById('main-content'), _teacher)
   ),
   'prayer-monitor':   () => import('./teacher-views.js').then(m => {
@@ -318,7 +318,7 @@ const ROUTES = {
   'flashcards':  () => import('./teacher-views-flashcards.js').then(m => m.renderFlashcardDecks(_teacher)),
   'certificates': () => import('./teacher-views-certificates.js').then(m => m.renderCertificateManager(_teacher)),
   'quiz-system': () => import('./teacher-views-quiz-banks.js').then(m => m.renderQuizBanks(_teacher)),
-  'learning-games': () => import('./teacher-views-learning-games.js?v=10.22.1284').then(m => m.renderLearningGamesHub(_teacher)),
+  'learning-games': () => import('./teacher-views-learning-games.js?v=10.22.1285').then(m => m.renderLearningGamesHub(_teacher)),
   'active-battle': () => import('./teacher-views-active-battle.js?v=10.22.1245').then(m => m.renderActiveBattle(_teacher)),
   'exam-docs':   () => import('./teacher-views-exam-docs.js?v=10.22.682').then(m => m.renderExamDocuments(_teacher)),
   'grade-day':   () => import('./teacher-views-grade-day.js?v=grade-day-1').then(m => m.renderGradeDayDocuments(_teacher)),
@@ -353,7 +353,7 @@ const ROUTES = {
     import('./teacher-views-classes.js').then(m => m.renderStudentQRPrint(_teacher, classId, { isQrManager: _isQrReissueManager }))
   },
   'student-leave-scanner': () => {
-    import('./teacher-views-leave-scanner.js?v=10.22.1284').then(m => m.renderStudentLeaveScanner(_teacher))
+    import('./teacher-views-leave-scanner.js?v=10.22.1285').then(m => m.renderStudentLeaveScanner(_teacher))
   },
   'smart-classroom': () => {
     const classId = window._pendingSmartClassroomId

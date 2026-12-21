@@ -437,12 +437,6 @@ export async function rpcAskQuizTeacher(attemptId, sessionToken, questionId, mes
   return data
 }
 
-export async function rpcGetMyQuizTeacherQuestions(attemptId) {
-  const { data, error } = await supabase.rpc('get_my_quiz_teacher_questions', { p_attempt_id: attemptId })
-  if (error) throw error
-  return data ?? []
-}
-
 export async function rpcGetTeacherQuizQuestions(quizId) {
   const { data, error } = await supabase.rpc('get_teacher_quiz_questions', { p_quiz_id: quizId })
   if (error) throw error
@@ -453,6 +447,14 @@ export async function rpcAnswerQuizTeacherQuestion(questionId, response) {
   const { data, error } = await supabase.rpc('answer_quiz_teacher_question', {
     p_question_id: questionId,
     p_response: response,
+  })
+  if (error) throw error
+  return data === true
+}
+
+export async function rpcResolveQuizTeacherQuestion(questionId) {
+  const { data, error } = await supabase.rpc('resolve_quiz_teacher_question', {
+    p_question_id: questionId,
   })
   if (error) throw error
   return data === true

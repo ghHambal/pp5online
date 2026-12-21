@@ -1,7 +1,7 @@
 // js/teacher-views-quiz-monitor.js
 import { getClassStudents } from './api.js'
 import { getQuizAttemptsForMonitor, rpcUnlockAttempt, getQuizQuestionSources, getQuizQuestionPool, getQuizQuestions,
-  rpcGetTeacherQuizQuestions, rpcAnswerQuizTeacherQuestion } from './quiz-api.js'
+  rpcGetTeacherQuizQuestions, rpcResolveQuizTeacherQuestion } from './quiz-api.js'
 import { supabase } from './supabase.js'
 import { showToast, showDangerConfirm, getFriendlyErrorMessage } from './ui.js'
 import { _htmlEsc } from './teacher-views-utils.js'
@@ -10,6 +10,7 @@ let _channel = null
 let _pollInterval = null
 let _lastRefreshAt = 0
 const REFRESH_MIN_INTERVAL_MS = 1000
+let _seenHelpRequests = new Set()
 
 const STATUS_LABEL = {
   in_progress: { label: 'กำลังทำ', cls: 'bg-emerald-100 text-emerald-700' },
@@ -31,6 +32,7 @@ function _avatarHtml(s) {
 
 export async function openQuizMonitor(quiz) {
   _teardown() // release any previous quiz's channel/poll before opening a new one
+  _seenHelpRequests = new Set()
   document.getElementById('quiz-monitor-modal')?.remove()
   const m = document.createElement('div')
   m.id = 'quiz-monitor-modal'
@@ -99,10 +101,11 @@ async function _refresh(quiz, students, questionsById = {}) {
   const body = document.getElementById('qm-body')
   if (!body) { _teardown(); return }
 
-  const [attempts, teacherQuestions] = await Promise.all([
+  const [attempts, questionResult] = await Promise.all([
     getQuizAttemptsForMonitor(quiz.id).catch(() => []),
-    rpcGetTeacherQuizQuestions(quiz.id).catch(() => []),
+    rpcGetTeacherQuizQuestions(quiz.id).then(rows => ({ rows, error: null })).catch(error => ({ rows: [], error })),
   ])
+  const teacherQuestions = questionResult.rows
   const attemptByStudent = {}
   attempts.forEach(a => { attemptByStudent[a.student_id] = a }) // ascending order → latest wins
 
@@ -144,7 +147,7 @@ async function _refresh(quiz, students, questionsById = {}) {
 
       ${questionTallyHtml}
 
-      ${_renderTeacherQuestions(teacherQuestions)}
+      ${_renderTeacherQuestions(teacherQuestions, questionResult.error)}
 
       <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-50">
         ${students.map(s => {
@@ -172,44 +175,71 @@ async function _refresh(quiz, students, questionsById = {}) {
 
   body.querySelectorAll('.btn-unlock').forEach(btn =>
     btn.addEventListener('click', () => _openUnlockChoice(btn.dataset.attempt, quiz, students, questionsById)))
-  body.querySelectorAll('.btn-answer-teacher-question').forEach(btn =>
+  body.querySelectorAll('.btn-resolve-teacher-question').forEach(btn =>
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id
-      const response = body.querySelector(`[data-response-for="${id}"]`)?.value?.trim()
-      if (!response) { showToast('พิมพ์คำตอบก่อนส่ง', 'warning'); return }
       btn.disabled = true
       try {
-        const updated = await rpcAnswerQuizTeacherQuestion(id, response)
-        if (!updated) { showToast('คำถามนี้มีครูตอบไปแล้ว', 'warning'); return }
-        showToast('ส่งคำตอบถึงนักเรียนแล้ว', 'success')
+        const updated = await rpcResolveQuizTeacherQuestion(id)
+        if (!updated) { showToast('รายการนี้ถูกทำเครื่องหมายแล้ว', 'warning'); return }
+        showToast('ทำเครื่องหมายว่าช่วยแล้ว', 'success')
         await _refresh(quiz, students, questionsById)
       } catch (err) {
-        showToast('ส่งคำตอบไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+        showToast('บันทึกสถานะไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
         btn.disabled = false
       }
     }))
+  const freshRequests = teacherQuestions.filter(row => !row.resolved_at && !_seenHelpRequests.has(row.id))
+  teacherQuestions.forEach(row => _seenHelpRequests.add(row.id))
+  if (freshRequests.length) _openHelpRequestPopup(freshRequests, quiz, students, questionsById)
 }
 
-function _renderTeacherQuestions(rows) {
+function _renderTeacherQuestions(rows, error = null) {
+  if (error) return `<section class="bg-red-50 rounded-2xl border border-red-200 p-4"><p class="text-sm font-bold text-red-800">โหลดคำขอช่วยเหลือไม่สำเร็จ</p><p class="mt-1 text-xs text-red-700">${_htmlEsc(getFriendlyErrorMessage(error))}</p><p class="mt-1 text-[11px] text-red-600">ตรวจสอบว่าติดตั้ง migration ระบบถามครูแล้ว</p></section>`
+  const pending = rows.filter(row => !row.resolved_at)
+  const completed = rows.filter(row => row.resolved_at)
   return `
   <section class="bg-white rounded-2xl border border-violet-100 shadow-sm p-4">
     <div class="flex items-center justify-between gap-2 mb-3">
-      <p class="text-sm font-bold text-violet-800">🙋 คำถามถึงครู</p>
-      <span class="text-[11px] rounded-full bg-violet-50 px-2 py-1 text-violet-700">รอตอบ ${rows.filter(r => !r.response).length}</span>
+      <p class="text-sm font-bold text-violet-800">🙋 ขอความช่วยเหลือสด</p>
+      <span class="text-[11px] rounded-full bg-violet-50 px-2 py-1 text-violet-700">รอช่วย ${pending.length} · ช่วยแล้ว ${completed.length}</span>
     </div>
     ${rows.length ? `<div class="space-y-3">${rows.map(row => `
       <article class="rounded-xl border border-gray-100 p-3">
         <div class="flex items-center justify-between gap-2 text-xs">
           <span class="font-bold text-gray-800">${_htmlEsc(row.student_name)} · ข้อ ${row.question_number}</span>
-          <span class="text-gray-400">${row.response ? 'ตอบแล้ว' : 'รอตอบ'}</span>
+          <span class="${row.resolved_at ? 'text-emerald-700' : 'text-amber-700'}">${row.resolved_at ? '✓ ช่วยแล้ว' : '● รอช่วย'}</span>
         </div>
         <p class="mt-2 text-xs text-gray-600">โจทย์: ${_htmlEsc(row.question_text)}</p>
-        <p class="mt-1 rounded-lg bg-violet-50 p-2 text-sm text-violet-900 whitespace-pre-wrap">${_htmlEsc(row.message)}</p>
-        ${row.response
-          ? `<p class="mt-2 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800 whitespace-pre-wrap">คำตอบ: ${_htmlEsc(row.response)}</p>`
-          : `<textarea data-response-for="${row.id}" maxlength="500" rows="2" class="mt-2 w-full rounded-lg border border-gray-200 p-2 text-sm" placeholder="พิมพ์คำตอบถึงนักเรียน"></textarea><button class="btn-answer-teacher-question mt-2 rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white" data-id="${row.id}">ส่งคำตอบ</button>`}
-      </article>`).join('')}</div>` : '<p class="text-xs text-gray-400">ยังไม่มีคำถามจากนักเรียน</p>'}
+        ${row.resolved_at ? '' : `<button class="btn-resolve-teacher-question mt-3 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white" data-id="${row.id}">✓ ช่วยแล้ว</button>`}
+      </article>`).join('')}</div>` : '<p class="text-xs text-gray-400">ยังไม่มีนักเรียนขอความช่วยเหลือ</p>'}
   </section>`
+}
+
+function _openHelpRequestPopup(rows, quiz, students, questionsById) {
+  document.getElementById('quiz-help-request-popup')?.remove()
+  const modal = document.createElement('div')
+  modal.id = 'quiz-help-request-popup'
+  modal.className = 'fixed inset-0 z-[110] flex items-center justify-center bg-black/50 p-4'
+  modal.innerHTML = `<section class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl">
+    <div class="mb-3 flex items-center justify-between gap-3"><div><p class="text-lg font-extrabold text-violet-800">🙋 มีนักเรียนขอให้ช่วย</p><p class="text-xs text-gray-500">รายการใหม่ ${rows.length} คน</p></div><button class="help-popup-close rounded-xl border px-3 py-2 text-sm text-gray-500">ปิด</button></div>
+    <div class="space-y-2">${rows.map(row => `<article class="rounded-2xl border border-violet-100 bg-violet-50/50 p-3"><p class="font-bold text-gray-800">${_htmlEsc(row.student_name)} · ข้อ ${row.question_number}</p><p class="mt-1 line-clamp-3 text-xs text-gray-600">${_htmlEsc(row.question_text)}</p><button class="help-popup-resolve mt-3 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white" data-id="${row.id}">✓ ช่วยแล้ว</button></article>`).join('')}</div>
+  </section>`
+  document.body.appendChild(modal)
+  modal.querySelector('.help-popup-close').addEventListener('click', () => modal.remove())
+  modal.querySelectorAll('.help-popup-resolve').forEach(button => button.addEventListener('click', async () => {
+    button.disabled = true
+    try {
+      await rpcResolveQuizTeacherQuestion(button.dataset.id)
+      showToast('ทำเครื่องหมายว่าช่วยแล้ว', 'success')
+      button.closest('article')?.remove()
+      if (!modal.querySelector('.help-popup-resolve')) modal.remove()
+      _refresh(quiz, students, questionsById).catch(() => {})
+    } catch (err) {
+      button.disabled = false
+      showToast('บันทึกสถานะไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+    }
+  }))
 }
 
 // Compact live tally per question — only meaningful once answers lock in
