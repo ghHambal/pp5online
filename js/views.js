@@ -65,6 +65,7 @@ import { confirmStudentSyncPreview } from './student-sync-preview.js'
 import { READING_GRADES, _readingGrade, applyReadingGradesFromConfig, _htmlEsc, _dateInputValue, SUBJECT_VISUAL_PRESETS, parseSubjectVisuals } from './teacher-views-utils.js'
 import { academicTermKey, collectAcademicTerms, currentAcademicTerm, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { mountLifeSkillZeroWasteCheck } from './life-skill-zerowaste.js'
+import { mountLifeSkillParadeImport } from './life-skill-parade-import.js'
 
 // ─── Filter helpers ───────────────────────────────────────────────────────────
 function _grade(room) {
@@ -6728,7 +6729,7 @@ function _showRejectModal(id, onConfirm) {
 }
 
 // ─── Admin: จัดการคอลัมน์คะแนนทักษะชีวิต ─────────────────────────────────────
-export async function renderLifeSkillAdmin({ canManageCleanliness = false } = {}) {
+export async function renderLifeSkillAdmin({ canManageLifeSkillScores = false } = {}) {
   setActiveNav('life-skill-admin')
   document.getElementById('page-title').textContent = 'คะแนนทักษะชีวิต'
 
@@ -6826,9 +6827,13 @@ export async function renderLifeSkillAdmin({ canManageCleanliness = false } = {}
           class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
           ⚙️ ตั้งค่าคอลัมน์
         </button>
-        ${canManageCleanliness ? `<button id="lsk-tab-cleanliness" data-tab="cleanliness"
+        ${canManageLifeSkillScores ? `<button id="lsk-tab-cleanliness" data-tab="cleanliness"
           class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
           ความสะอาด
+        </button>
+        <button id="lsk-tab-parade" data-tab="parade"
+          class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
+          เดินสวนสนาม
         </button>` : ''}
       </div>
       <!-- Tab content -->
@@ -7204,6 +7209,19 @@ export async function renderLifeSkillAdmin({ canManageCleanliness = false } = {}
       })
     }
 
+    const _showParade = () => {
+      document.getElementById('lsk-tab-actions').replaceChildren()
+      const content = document.getElementById('lsk-tab-content')
+      const maxScore = Number(samaiCols.find(col => col.name === 'เดินสวนสนาม')?.max_score)
+      if (!Number(cfg.academicYear) || ![1, 2].includes(Number(cfg.semester))) {
+        content.innerHTML = '<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">โหลดภาคเรียนปัจจุบันไม่สำเร็จ กรุณาเปิดหน้านี้ใหม่</p>'
+      } else if (!(maxScore > 0)) {
+        content.innerHTML = '<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">กรุณาเพิ่มหัวข้อและคะแนนเต็มเดินสวนสนามในแท็บตั้งค่าคอลัมน์ก่อนนำเข้า</p>'
+      } else {
+        mountLifeSkillParadeImport(content, { year, semester: sem, maxScore })
+      }
+    }
+
     const _switchTab = (tab) => {
       document.querySelectorAll('#lsk-tabs [data-tab]').forEach(b => {
         const isActive = b.dataset.tab === tab
@@ -7214,11 +7232,13 @@ export async function renderLifeSkillAdmin({ canManageCleanliness = false } = {}
       })
       if (tab === 'scores') _showScores()
       else if (tab === 'cleanliness') _showCleanliness()
+      else if (tab === 'parade') _showParade()
       else _showConfig()
     }
     document.getElementById('lsk-tab-scores').addEventListener('click', () => _switchTab('scores'))
     document.getElementById('lsk-tab-config').addEventListener('click', () => _switchTab('config'))
     document.getElementById('lsk-tab-cleanliness')?.addEventListener('click', () => _switchTab('cleanliness'))
+    document.getElementById('lsk-tab-parade')?.addEventListener('click', () => _switchTab('parade'))
     _switchTab(activeTab)
 
   }
@@ -9828,7 +9848,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1286').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1287').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='face-enrollment') {
