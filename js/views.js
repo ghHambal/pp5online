@@ -7177,7 +7177,7 @@ export async function renderLifeSkillAdmin({ canManageLifeSkillScores = false } 
             <button type="submit" class="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">บันทึกการตั้งค่า</button>
           </div>
         </form>`
-      if (year === 2569 && sem === 2) mountLifeSkillZeroWasteCheck(content)
+      mountLifeSkillZeroWasteCheck(content, { year, semester: sem })
       const form = content.querySelector('form')
       const status = form.querySelector('[role="status"]')
       const button = form.querySelector('button[type="submit"]')
@@ -9848,7 +9848,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1287').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1288').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='face-enrollment') {

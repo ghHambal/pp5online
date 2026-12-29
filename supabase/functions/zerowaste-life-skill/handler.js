@@ -1,5 +1,7 @@
-const term = { academicYear: '2569', semester: '2', id: '01a18051-ecaf-7a1f-9663-c3736a25333e' }
+const origin = 'https://zerowaste.azizstan.net'
+const knownTermId = '01a18051-ecaf-7a1f-9663-c3736a25333e'
 const resources = ['students', 'classes']
+const pathPattern = /^\/api\/v1\/pp5\/terms\/([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})\/(students|classes)\/?$/i
 const headers = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -9,6 +11,30 @@ const headers = {
 }
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers })
 const authOptions = { persistSession: false, autoRefreshToken: false }
+
+export function normalizeZeroWasteEndpoints(input) {
+  const endpoints = {}
+  let termId
+  for (const resource of resources) {
+    const label = resource === 'students' ? 'รายนักเรียน' : 'รายห้อง'
+    let url
+    try {
+      if (typeof input?.[resource] !== 'string') throw new Error()
+      url = new URL(input[resource].trim())
+    } catch {
+      throw new Error(`กรุณากรอก URL API ${label}`)
+    }
+    const match = url.pathname.match(pathPattern)
+    if (url.origin !== origin || url.username || url.password || !match || match[2] !== resource) {
+      throw new Error(`URL ${label} ต้องเป็น API ${label} ของ zerowaste.azizstan.net`)
+    }
+    const id = match[1].toLowerCase()
+    if (termId && termId !== id) throw new Error('ลิงก์รายนักเรียนและรายห้องต้องใช้รหัสภาคเรียน ZeroWaste เดียวกัน')
+    termId = id
+    endpoints[resource] = `${origin}/api/v1/pp5/terms/${id}/${resource}?format=json`
+  }
+  return endpoints
+}
 
 // Send a small outline of the response so the score and student identifiers can be mapped.
 // Never include response values or use the payload to write scores during this check.
@@ -23,8 +49,8 @@ function describeShape(value, depth = 0) {
   return Object.fromEntries(keys.map(key => [key, describeShape(value[key], depth + 1)]))
 }
 
-async function checkResource(resource, token, fetchImpl) {
-  const url = new URL(`https://zerowaste.azizstan.net/api/v1/pp5/terms/${term.id}/${resource}`)
+async function checkResource(resource, endpoint, token, fetchImpl) {
+  const url = new URL(endpoint)
   url.searchParams.set('token', token)
   let response
   try {
@@ -70,20 +96,54 @@ export function createZeroWasteHandler({ createClient, env, fetchImpl = fetch })
         .select('role,is_also_admin').eq('id', user.id).maybeSingle()
       if (profileError) return reply({ error: 'ตรวจสิทธิ์ผู้ดูแลระบบไม่สำเร็จ' }, 503)
       if (profile?.role !== 'admin' && profile?.is_also_admin !== true) {
-        return reply({ error: 'เฉพาะผู้ดูแลระบบที่ตรวจการเชื่อมต่อ ZeroWaste ได้' }, 403)
+        return reply({ error: 'เฉพาะผู้ดูแลระบบที่ตั้งค่าและตรวจการเชื่อมต่อ ZeroWaste ได้' }, 403)
       }
 
+      const body = await request.json().catch(() => null)
+      const operation = body?.operation ?? 'check'
+      if (!body || typeof body !== 'object' || Array.isArray(body) || !['load', 'save', 'check'].includes(operation)) {
+        return reply({ error: 'คำขอจัดการ ZeroWaste ไม่ถูกต้อง' }, 400)
+      }
       const { data: configRows, error: configError } = await admin.from('system_config')
         .select('key,value').in('key', ['academicYear', 'semester'])
       if (configError) return reply({ error: 'โหลดภาคเรียนปัจจุบันไม่สำเร็จ' }, 503)
       const config = Object.fromEntries((configRows ?? []).map(row => [row.key, String(row.value)]))
-      if (config.academicYear !== term.academicYear || config.semester !== term.semester) {
-        return reply({ error: 'ลิงก์ ZeroWaste ที่ตั้งไว้ใช้เฉพาะภาคเรียน 2/2569' }, 409)
+      const { academicYear, semester } = config
+      if (!/^\d{4}$/.test(academicYear) || !['1', '2'].includes(semester)) {
+        return reply({ error: 'ไม่พบภาคเรียนปัจจุบันในระบบ' }, 503)
       }
+      if ((operation !== 'check' || body.term) &&
+          (String(body.term?.year) !== academicYear || String(body.term?.semester) !== semester)) {
+        return reply({ error: 'ภาคเรียนเปลี่ยนแล้ว กรุณาเปิดแท็บความสะอาดใหม่' }, 409)
+      }
+      const key = `zeroWasteEndpoints:${academicYear}:${semester}`
+
+      if (operation === 'save') {
+        let endpoints
+        try { endpoints = normalizeZeroWasteEndpoints(body.endpoints) }
+        catch (error) { return reply({ error: error.message }, 400) }
+        const { error } = await admin.from('system_config').upsert({
+          key, value: JSON.stringify(endpoints), updated_at: new Date().toISOString(),
+        }, { onConflict: 'key' })
+        if (error) return reply({ error: 'บันทึกลิงก์ ZeroWaste ไม่สำเร็จ' }, 503)
+        return reply({ endpoints, saved: true })
+      }
+
+      const { data: setting, error: settingError } = await admin.from('system_config').select('value').eq('key', key).maybeSingle()
+      if (settingError) return reply({ error: 'โหลดลิงก์ ZeroWaste ไม่สำเร็จ' }, 503)
+      let endpoints = null
+      if (setting) {
+        try { endpoints = normalizeZeroWasteEndpoints(JSON.parse(setting.value)) }
+        catch { return reply({ error: 'ลิงก์ที่บันทึกไว้ไม่ถูกต้อง กรุณาบันทึกลิงก์ใหม่' }, 409) }
+      } else if (academicYear === '2569' && semester === '2') {
+        endpoints = Object.fromEntries(resources.map(resource => [resource, `${origin}/api/v1/pp5/terms/${knownTermId}/${resource}?format=json`]))
+      }
+      if (operation === 'load') return reply({ endpoints, saved: Boolean(setting) })
+      if (!endpoints) return reply({ error: 'กรุณาบันทึกลิงก์ ZeroWaste ของภาคเรียนนี้ก่อนตรวจการเชื่อมต่อ' }, 409)
       const token = env.zeroWasteToken?.trim()
       if (!token) return reply({ error: 'ยังไม่พบ Secret ZEROWASTE_API_TOKEN ใน Supabase' }, 503)
 
-      const checks = await Promise.all(resources.map(resource => checkResource(resource, token, fetchImpl)))
+      const checks = await Promise.all(resources.map(resource => checkResource(resource, endpoints[resource], token, fetchImpl)))
       return reply({ checks })
     } catch {
       return reply({ error: 'ตรวจการเชื่อมต่อ ZeroWaste ไม่สำเร็จ กรุณาลองใหม่' }, 503)

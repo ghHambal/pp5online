@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1287'
+import { APP_VERSION } from './version.js?v=10.22.1288'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1288': [
+    'คะแนนความสะอาด: เพิ่มการบันทึกลิงก์ API ZeroWaste รายห้องและรายนักเรียนแยกตามภาคเรียน',
+    'ตรวจการเชื่อมต่อผ่านลิงก์ที่บันทึกไว้ด้วยรูปแบบ JSON โดยใช้โทเคนจาก Supabase',
+  ],
   '10.22.1287': [
     'คะแนนทักษะชีวิต: เพิ่มแท็บเดินสวนสนาม คัดลอกคำสั่ง AI สำหรับไฟล์ Excel หลายห้อง และวาง JSON เพื่อเติมคะแนนรายห้องหรือรายนักเรียน',
     'ตรวจผลจับคู่และคะแนนก่อนบันทึก ค่าเริ่มต้นเติมเฉพาะช่องว่าง และให้เลือกเขียนทับคะแนนเดิมได้',
