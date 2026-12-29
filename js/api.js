@@ -3199,7 +3199,7 @@ export async function getAllPeriods() {
 // ─── Life Skill Columns (admin) ───────────────────────────────────────────────
 export async function getLifeSkillColumns(academicYear, semester, category = null) {
   let q = supabase.from('life_skill_columns')
-    .select('id, name, max_score, sheet_col, sort_order, category, academic_year, semester')
+    .select('id, name, max_score, sheet_col, sort_order, category, academic_year, semester, show_to_students')
     .eq('academic_year', academicYear).eq('semester', semester)
     .order('sort_order').order('id')
   if (category) q = q.eq('category', category)

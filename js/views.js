@@ -64,6 +64,7 @@ import {
 import { confirmStudentSyncPreview } from './student-sync-preview.js'
 import { READING_GRADES, _readingGrade, applyReadingGradesFromConfig, _htmlEsc, _dateInputValue, SUBJECT_VISUAL_PRESETS, parseSubjectVisuals } from './teacher-views-utils.js'
 import { academicTermKey, collectAcademicTerms, currentAcademicTerm, renderAcademicTermOptions } from './academic-term-switcher.js'
+import { mountLifeSkillZeroWasteCheck } from './life-skill-zerowaste.js'
 
 // ─── Filter helpers ───────────────────────────────────────────────────────────
 function _grade(room) {
@@ -6727,7 +6728,7 @@ function _showRejectModal(id, onConfirm) {
 }
 
 // ─── Admin: จัดการคอลัมน์คะแนนทักษะชีวิต ─────────────────────────────────────
-export async function renderLifeSkillAdmin() {
+export async function renderLifeSkillAdmin({ canManageCleanliness = false } = {}) {
   setActiveNav('life-skill-admin')
   document.getElementById('page-title').textContent = 'คะแนนทักษะชีวิต'
 
@@ -6736,8 +6737,12 @@ export async function renderLifeSkillAdmin() {
   const sem  = parseInt(cfg.semester ?? 1)
 
   const _reload = async (activeTab = 'scores') => {
-    const samaiCols = await getLifeSkillColumns(year, sem, 'สามัญ').catch(()=>[])
-    _render(samaiCols, activeTab)
+    try {
+      const samaiCols = await getLifeSkillColumns(year, sem, 'สามัญ')
+      _render(samaiCols, activeTab)
+    } catch (error) {
+      setContent(`<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="alert">โหลดหัวข้อทักษะชีวิตไม่สำเร็จ ${_esc(getFriendlyErrorMessage(error))}</p>`)
+    }
   }
 
   const _render = (samaiCols, activeTab = 'scores') => {
@@ -6812,7 +6817,7 @@ export async function renderLifeSkillAdmin() {
       </div>
       <!-- Tabs -->
       <p class="text-xs text-emerald-700 mb-4">คะแนนที่บันทึกจะส่งเข้ารายวิชาทักษะชีวิตในภาคเรียนเดียวกันอัตโนมัติ ปุ่มซ่อมใช้กรณีต้องการเติมข้อมูลย้อนหลังเท่านั้น</p>
-      <div class="flex gap-1 mb-4 bg-gray-100 rounded-xl p-1 w-fit">
+      <div class="flex flex-wrap gap-1 mb-4 bg-gray-100 rounded-xl p-1 w-fit" id="lsk-tabs">
         <button id="lsk-tab-scores" data-tab="scores"
           class="px-4 py-1.5 rounded-lg text-sm font-medium transition bg-white shadow text-indigo-700">
           📊 คะแนน
@@ -6821,6 +6826,10 @@ export async function renderLifeSkillAdmin() {
           class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
           ⚙️ ตั้งค่าคอลัมน์
         </button>
+        ${canManageCleanliness ? `<button id="lsk-tab-cleanliness" data-tab="cleanliness"
+          class="px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700">
+          ความสะอาด
+        </button>` : ''}
       </div>
       <!-- Tab content -->
       <div id="lsk-tab-content"></div>
@@ -6867,10 +6876,12 @@ export async function renderLifeSkillAdmin() {
           <div id="lsk-score-table"><div class="p-10 text-center text-gray-400">กำลังโหลด...</div></div>
         </div>`
 
+      const gradeEl = document.getElementById('lsk-filter-grade')
       const [{ columns: rawColumns, scores }, roster] = await Promise.all([
         getAllLifeSkillScores(year, sem).catch(()=>({ columns:[], scores:[] })),
         getStudents().catch(()=>[]),
       ])
+      if (!gradeEl.isConnected) return
       const columns = (rawColumns ?? []).filter(c => c.category === 'สามัญ')
       const scoreMap = {}
       for (const s of scores) {
@@ -6881,7 +6892,6 @@ export async function renderLifeSkillAdmin() {
         .filter(s => s?.id && s?.student_code && s?.main_room)
         .sort((a,b) => (a.main_room??'').localeCompare(b.main_room??'',undefined,{numeric:true}) || (a.student_code??'').localeCompare(b.student_code??''))
 
-      const gradeEl = document.getElementById('lsk-filter-grade')
       const roomEl = document.getElementById('lsk-filter-room')
       gradeEl.innerHTML = '<option value="">ทุกระดับชั้น</option>' +
         _opts(allStudents.map(s => _grade(s.main_room))).map(g => `<option value="${g}">${g}</option>`).join('')
@@ -7124,18 +7134,91 @@ export async function renderLifeSkillAdmin() {
       })
     }
 
+    const _showCleanliness = () => {
+      document.getElementById('lsk-tab-actions').replaceChildren()
+      const content = document.getElementById('lsk-tab-content')
+      const column = samaiCols.find(col => col.name === 'ความสะอาด')
+      if (!Number(cfg.academicYear) || !Number(cfg.semester)) {
+        content.innerHTML = '<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">โหลดภาคเรียนปัจจุบันไม่สำเร็จ กรุณาเปิดหน้านี้ใหม่</p>'
+        return
+      }
+      if (!column) {
+        content.innerHTML = '<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">ภาคเรียนนี้ยังไม่มีหัวข้อความสะอาด เพิ่มหัวข้อได้ในแท็บตั้งค่าคอลัมน์</p>'
+        return
+      }
+      content.innerHTML = `
+        <form id="lsk-cleanliness-form" class="max-w-2xl space-y-5 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+          <div>
+            <h2 class="font-semibold text-gray-900">จัดการคะแนนความสะอาด</h2>
+            <p class="mt-1 text-sm text-gray-600">ภาคเรียน ${sem}/${year} · ทักษะชีวิต สามัญ</p>
+          </div>
+          <label class="block">
+            <span class="block text-sm font-medium text-gray-800">คะแนนเต็ม</span>
+            <span class="mt-2 flex items-center gap-2 text-sm text-gray-600">
+              <input name="maxScore" type="number" min="1" max="100" step="1" required value="${Number(column.max_score) || 20}"
+                class="w-28 rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200" /> คะแนน
+            </span>
+          </label>
+          <div class="rounded-xl border border-gray-200 p-4">
+            <label class="flex items-center gap-3 text-sm font-medium text-gray-800">
+              <input name="showToStudents" type="checkbox" ${column.show_to_students ? 'checked' : ''}
+                aria-describedby="lsk-cleanliness-visibility-help" class="h-4 w-4 rounded border-gray-300 accent-indigo-600" />
+              แสดงรายการคะแนนความสะอาดให้นักเรียนเห็น
+            </label>
+            <p id="lsk-cleanliness-visibility-help" class="mt-2 text-xs leading-relaxed text-gray-600">เมื่อซ่อน ระบบยังใช้คะแนนความสะอาดในการคิดคะแนนรวมตามปกติ ครูและผู้ดูแลยังดูคะแนนได้</p>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-3 border-t border-gray-100 pt-4">
+            <p id="lsk-cleanliness-status" role="status" class="mr-auto text-sm text-gray-700"></p>
+            <button type="submit" class="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">บันทึกการตั้งค่า</button>
+          </div>
+        </form>`
+      if (year === 2569 && sem === 2) mountLifeSkillZeroWasteCheck(content)
+      const form = content.querySelector('form')
+      const status = form.querySelector('[role="status"]')
+      const button = form.querySelector('button[type="submit"]')
+      const inputs = [...form.querySelectorAll('input')]
+      form.addEventListener('submit', async event => {
+        event.preventDefault()
+        if (button.disabled) return
+        const fields = new FormData(form)
+        button.disabled = true
+        inputs.forEach(input => { input.disabled = true })
+        status.textContent = 'กำลังบันทึก…'
+        try {
+          const { data, error } = await supabase.rpc('save_life_skill_cleanliness_settings', {
+            p_column_id: column.id,
+            p_max_score: Number(fields.get('maxScore')),
+            p_show_to_students: fields.has('showToStudents'),
+            p_expected_max_score: column.max_score,
+            p_expected_show_to_students: column.show_to_students,
+          })
+          if (error) throw error
+          Object.assign(column, data)
+          if (form.isConnected) status.textContent = 'บันทึกแล้ว'
+        } catch (error) {
+          if (form.isConnected) status.textContent = getFriendlyErrorMessage(error)
+        } finally {
+          button.disabled = false
+          inputs.forEach(input => { input.disabled = false })
+        }
+      })
+    }
+
     const _switchTab = (tab) => {
-      document.querySelectorAll('[data-tab]').forEach(b => {
+      document.querySelectorAll('#lsk-tabs [data-tab]').forEach(b => {
         const isActive = b.dataset.tab === tab
+        b.setAttribute('aria-pressed', String(isActive))
         b.className = isActive
           ? 'px-4 py-1.5 rounded-lg text-sm font-medium transition bg-white shadow text-indigo-700'
           : 'px-4 py-1.5 rounded-lg text-sm font-medium transition text-gray-500 hover:text-gray-700'
       })
       if (tab === 'scores') _showScores()
+      else if (tab === 'cleanliness') _showCleanliness()
       else _showConfig()
     }
     document.getElementById('lsk-tab-scores').addEventListener('click', () => _switchTab('scores'))
     document.getElementById('lsk-tab-config').addEventListener('click', () => _switchTab('config'))
+    document.getElementById('lsk-tab-cleanliness')?.addEventListener('click', () => _switchTab('cleanliness'))
     _switchTab(activeTab)
 
   }
@@ -9745,7 +9828,7 @@ export async function renderPrayerAdmin(teacher, options = {}) {
     else if (tab==='scanners') _showScanners();
     else if (tab==='asr-prayer') {
       document.getElementById('pr-tab-actions').innerHTML = ''
-      import('./asr-prayer.js?v=10.22.1285').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
+      import('./asr-prayer.js?v=10.22.1286').then(({ renderAsrPrayerView }) => renderAsrPrayerView(document.getElementById('pr-tab-content'), activeTeacher))
         .catch(error => { document.getElementById('pr-tab-content').innerHTML = `<div class="rounded-xl bg-red-50 p-4 text-sm text-red-700">เปิดระบบอัซรีไม่สำเร็จ: ${getFriendlyErrorMessage(error)}</div>` })
     }
     else if (tab==='face-enrollment') {

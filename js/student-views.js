@@ -1,5 +1,5 @@
 import { renderStudentImageReviews } from './assignment-review-view.js'
-import { getClassScoreRounding } from './api.js'
+import { getClassScoreRounding, getLifeSkillColumns } from './api.js'
 import { isBonus, isFinal, isGradeColumn, roundKey, displayScore, scoreForGrade, effectiveScore } from './score-display.js'
 import {
   getMyEnrolledClasses, getMyScores, getMyAttendance,
@@ -33,14 +33,14 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1285'
+import { APP_VERSION } from './version.js?v=10.22.1286'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
 import { openMyCertificatesModal } from './student-certificates-modal.js'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1285'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1286'
 import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1230'
-import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js?v=10.22.1285'
+import { PRAYER_FACE_MATCH_MODE_KEY, getPrayerFaceEmbeddings, getPrayerFaceModel, loadPrayerFaceMatchTemplates, matchPrayerFaceEmbeddingsLocally, matchRecentPrayerFaceTracks, preparePrayerFaceLiveness, renderPrayerFaceOverlays, startPrayerFaceCamera, stopPrayerFaceCamera } from './prayer-face.js?v=10.22.1286'
 import { assertScanMethodEnabled } from './scan-methods.js'
 import { academicTermKey, collectAcademicTerms, renderAcademicTermOptions } from './academic-term-switcher.js'
 import { renderRegradeMenuCta, startRegradeMenuCountdowns } from './regrade-menu-window.js'
@@ -1985,7 +1985,8 @@ export async function renderStudentSubjectDetail(student, classId, tab = 'todo',
   if (!cls) { setContent(`<p class="text-center py-10 text-gray-400">ไม่พบรายวิชา</p>`); return }
 
   const { getClassAnnouncements: _getClassAnn } = await import('./api.js').catch(() => ({}))
-  const [{ columns, scores }, attendance, requestsAll, classAnns, quizzes, assignments, syllabusItems] = await Promise.all([
+  const lifeSkillClass = isLifeSkillGroup(cls.skill_group)
+  const [{ columns, scores }, attendance, requestsAll, classAnns, quizzes, assignments, syllabusItems, lifeSkillColumns] = await Promise.all([
     getMyScores(student.id, classId).catch(()=>({ columns:[], scores:[] })),
     getMyAttendance(student.id, classId).catch(()=>[]),
     getMyExamRequests(student.id).catch(()=>[]),
@@ -1993,7 +1994,16 @@ export async function renderStudentSubjectDetail(student, classId, tab = 'todo',
     getQuizzesForStudentClass(classId, student.id).catch(()=>[]),
     getMyClassAssignments(classId, student.id).catch(()=>[]),
     getClassSyllabus(classId).catch(()=>[]),
+    lifeSkillClass
+      ? getLifeSkillColumns(cls.academic_year, cls.semester, 'สามัญ').catch(() => null)
+      : Promise.resolve([]),
   ])
+  const centralScoreSlots = ['EH', 'EI', 'EJ']
+  const cleanlinessSlot = lifeSkillColumns?.slice(0, 3).findIndex(col => col.name === 'ความสะอาด') ?? -1
+  const hiddenCleanlinessSlots = lifeSkillColumns === null
+    ? centralScoreSlots
+    : centralScoreSlots.filter((_, index) => index === cleanlinessSlot && !lifeSkillColumns[index].show_to_students)
+  const showScoreRow = col => col.assignment_name !== 'ความสะอาด' || !hiddenCleanlinessSlots.includes(col.sheet_column)
   const finalizedQuizIds = await getMyQuizFinalizations(quizzes.map(q => q.id), student.id).catch(() => new Set())
   const _cfgForWeek = window._pp5SystemCfg ?? await getSystemConfig().catch(() => ({}))
   const curWeek = _currentWeek(_cfgForWeek.semester_start)
@@ -2088,7 +2098,7 @@ export async function renderStudentSubjectDetail(student, classId, tab = 'todo',
             </tr>
           </thead>
           <tbody>
-            ${cols.map(_scoreTableRow).join('')}
+            ${cols.filter(showScoreRow).map(_scoreTableRow).join('')}
             <tr class="${summaryBg}">
               <td class="py-2.5 px-3 text-xs font-bold text-gray-700">รวม</td>
               <td class="py-2.5 px-3 text-center text-xs font-bold text-gray-800">${displayScore(roundSettings, cols === midCols ? 'mid_subtotal' : cols === finCols ? 'fin_subtotal' : 'bonus_subtotal', totalScore)}</td>
@@ -4359,7 +4369,7 @@ function getWeekNumber(dateStr, cfg) {
 // ─── Student Prayer Check-in Scanner Screen ──────────────────────────────────
 export async function renderStudentPrayerScanner(student, options = {}) {
   if (options?.prayerType === 'asr') {
-    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1285')
+    const { renderAsrPrayerView } = await import('./asr-prayer.js?v=10.22.1286')
     return renderAsrPrayerView(document.getElementById('stu-content'), student, {
       onBack: () => window._stuNav?.('overview'),
     })

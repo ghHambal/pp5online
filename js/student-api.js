@@ -378,6 +378,7 @@ export async function getScoreColumnsForClass(classId) {
 export async function getMyLifeSkillScores(studentId, academicYear, semester) {
   let q = supabase.from('life_skill_columns')
     .select('id, name, max_score, sheet_col, sort_order, category')
+    .eq('show_to_students', true)
     .order('sort_order').order('id')
   if (academicYear) q = q.eq('academic_year', Number(academicYear))
   if (semester) q = q.eq('semester', Number(semester))
