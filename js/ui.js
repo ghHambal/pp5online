@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1290'
+import { APP_VERSION } from './version.js?v=10.22.1291'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1291': [
+    'คะแนนความสะอาด ZeroWaste: จับคู่คะแนนรายห้องด้วย lookup เพื่อให้ตรวจตัวอย่างได้เร็วขึ้น',
+    'เมื่อนำเข้าคะแนนเป็นชุด ซิงก์เข้าสมุดคะแนนรายวิชาครั้งเดียวต่อห้องที่เกี่ยวข้อง',
+  ],
   '10.22.1290': [
     'เพิ่มหน้า “จัดการคะแนน ปวช.” สำหรับเปิด–ปิดการแสดงคะแนนคุณธรรมแยกตามกลุ่มสามัญและศาสนา โดยศาสนา ปวช. ซ่อนไว้เป็นค่าเริ่มต้น',
     'สามัญ ปวช. เทียบคะแนนรายวิชาเป็น 80 คะแนน รวมความสะอาด 15 และละหมาด 5 จากระบบกลางในหน้าบันทึกคะแนนและเอกสาร ปพ.5',
