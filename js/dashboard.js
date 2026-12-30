@@ -23,13 +23,14 @@ import { getTeachers, getTeacherById, createTeacher, updateTeacher, deleteTeache
 import { renderCourseForm } from './teacher-views.js'
 import { uploadTeacherPhoto, uploadDeptAsset } from './storage.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1293'
+import { APP_VERSION } from './version.js?v=10.22.1294'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openAzizGamesModal } from './azizgames-modal.js'
 import { openAzfutsalModal } from './azfutsal-modal.js'
 import { openRegradeModal } from './regrade-modal.js'
 import { renderShirtSummary, renderSportsFundAdmin, renderSportsOverviewAdmin, renderSportsEvaluationWorkspace, renderShirtVoteSettings, renderShirtVoteDashboard } from './sports-portals.js?v=10.22.1106'
 import { renderFeatureHub } from './feature-hub.js?v=10.22.1289'
+import { initAdminMenuHub } from './admin-menu-hub.js'
 
 // ─── Guard ────────────────────────────────────────────────────────────────────
 async function requireAuth() {
@@ -555,6 +556,7 @@ async function _loadPaymentBadge() {
       badge.classList.add('hidden')
       badge.classList.remove('flex')
     }
+    window._admMenuHubApi?.syncGroupBadges()
   } catch { /* ไม่ critical */ }
 }
 
@@ -573,6 +575,7 @@ async function _loadFeedbackBadge() {
       badge.classList.add('hidden')
       badge.classList.remove('flex')
     }
+    window._admMenuHubApi?.syncGroupBadges()
   } catch { /* ไม่ critical */ }
 }
 
@@ -590,6 +593,7 @@ async function _loadSubjectGroupBadge() {
       badge.classList.add('hidden')
       badge.classList.remove('flex')
     }
+    window._admMenuHubApi?.syncGroupBadges()
   } catch { /* ไม่ critical */ }
 }
 
@@ -882,6 +886,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }),
   }
 
+  const adminMenuHub = initAdminMenuHub({ userId: session.user.id })
+
   document.querySelectorAll('[data-nav]').forEach(link => {
     link.addEventListener('click', e => {
       e.preventDefault()
@@ -892,6 +898,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try { window._cleanupDonorChat() } catch (e) {}
       }
       if (routes[view]) routes[view]()
+      adminMenuHub?.onNavigate(view)
       // ปิด sidebar บน mobile หลังคลิก nav item
       document.getElementById('sidebar')?.classList.add('-translate-x-full')
       document.getElementById('sidebar-overlay')?.classList.add('hidden')
@@ -916,6 +923,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     window._activeAsrPrayerCleanup?.()
     window._activeAsrPrayerCleanup = null
     if (routes[view]) routes[view]()
+    adminMenuHub?.onNavigate(view)
   }
   window.addEventListener('pp5:open-sports-shirt-summary', () => routes['sports-shirt-summary']())
   window.addEventListener('pp5:open-shirt-vote-settings', () => routes['shirt-vote-settings']())
