@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1294'
+import { APP_VERSION } from './version.js?v=10.22.1295'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,9 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1295': [
+    'คะแนนความสะอาด ZeroWaste: เพิ่มระบบดึงและซิงก์คะแนนอัตโนมัติรายสัปดาห์ (ตั้งต้นทุกวันอาทิตย์ 21:00 น.) พร้อมเลือกวัน-เวลา ชุดคะแนน และดูสถานะการซิงก์ล่าสุดในแท็บความสะอาด',
+  ],
   '10.22.1294': [
     'จัดระเบียบแถบเมนูแอดมินเป็น 9 หมวดพับ/กางได้ พร้อมรวมยอด badge แจ้งเตือนบนหัวหมวดเมื่อพับอยู่',
     'เพิ่มระบบปักหมุดเมนูที่ใช้บ่อย (ในแถบซ้ายและปุ่มมุมขวาบน) พร้อมค้นหาเมนูแบบพิมพ์อะไรก็เจอ (คำพ้องไทย-อังกฤษ และคีย์ลัด ⌘K/Ctrl+K)',

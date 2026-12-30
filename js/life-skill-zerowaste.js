@@ -84,6 +84,53 @@ export function mountLifeSkillZeroWasteCheck(container, term) {
       </div>
       <p data-zerowaste-import-status role="status" class="text-sm text-gray-700"></p>
       <div data-zerowaste-review></div>
+    </section>
+    <section aria-labelledby="zw-auto-title" class="mt-5 space-y-3 border-t border-gray-200 pt-5">
+      <div>
+        <h3 id="zw-auto-title" class="font-semibold text-gray-900">ซิงก์คะแนนอัตโนมัติรายสัปดาห์</h3>
+        <p class="mt-0.5 text-xs text-gray-500">ระบบจะดึงคะแนนจาก ZeroWaste และอัปเดตเข้ารายวิชาทักษะชีวิตให้เองตามวันและเวลาที่ตั้งไว้ (เวลาไทย)</p>
+      </div>
+      <label class="flex items-center gap-2 text-sm font-medium text-gray-800">
+        <input data-zw-auto-enabled type="checkbox" class="h-4 w-4 rounded border-gray-300 accent-emerald-600" />
+        <span>เปิดการดึงคะแนนอัตโนมัติรายสัปดาห์</span>
+      </label>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label class="block text-xs font-medium text-gray-700">
+          วันในสัปดาห์
+          <select data-zw-auto-day class="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm">
+            <option value="0">วันอาทิตย์</option>
+            <option value="1">วันจันทร์</option>
+            <option value="2">วันอังคาร</option>
+            <option value="3">วันพุธ</option>
+            <option value="4">วันพฤหัสบดี</option>
+            <option value="5">วันศุกร์</option>
+            <option value="6">วันเสาร์</option>
+          </select>
+        </label>
+        <label class="block text-xs font-medium text-gray-700">
+          เวลา (เวลาไทย)
+          <select data-zw-auto-hour class="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm">
+            ${Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}:00 น.</option>`).join('')}
+          </select>
+        </label>
+        <label class="block text-xs font-medium text-gray-700">
+          ชุดคะแนนอัตโนมัติ
+          <select data-zw-auto-period class="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm">
+            <option value="latest">รอบล่าสุดที่ยืนยันแล้ว</option>
+            <option value="term">คะแนนรวมภาคเรียน</option>
+          </select>
+        </label>
+      </div>
+      <label class="flex gap-2 text-sm text-gray-700">
+        <input data-zw-auto-overwrite type="checkbox" class="mt-0.5 h-4 w-4 rounded border-gray-300 accent-indigo-600" />
+        <span>เขียนทับคะแนนเดิมที่ต่างจาก ZeroWaste</span>
+      </label>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" data-zw-auto-save class="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">บันทึกตารางซิงก์อัตโนมัติ</button>
+        <button type="button" data-zw-auto-run class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60">ซิงก์อัตโนมัติตอนนี้</button>
+      </div>
+      <p data-zw-auto-status role="status" class="text-sm text-gray-700"></p>
+      <div data-zw-auto-last-run class="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600">ยังไม่มีประวัติการซิงก์อัตโนมัติ</div>
     </section>`
   container.append(panel)
 
@@ -101,18 +148,70 @@ export function mountLifeSkillZeroWasteCheck(container, term) {
   const importButton = panel.querySelector('[data-zerowaste-import]')
   const importStatus = panel.querySelector('[data-zerowaste-import-status]')
   const review = panel.querySelector('[data-zerowaste-review]')
+  const autoEnabled = panel.querySelector('[data-zw-auto-enabled]')
+  const autoDay = panel.querySelector('[data-zw-auto-day]')
+  const autoHour = panel.querySelector('[data-zw-auto-hour]')
+  const autoPeriod = panel.querySelector('[data-zw-auto-period]')
+  const autoOverwrite = panel.querySelector('[data-zw-auto-overwrite]')
+  const autoSaveBtn = panel.querySelector('[data-zw-auto-save]')
+  const autoRunBtn = panel.querySelector('[data-zw-auto-run]')
+  const autoStatus = panel.querySelector('[data-zw-auto-status]')
+  const autoLastRun = panel.querySelector('[data-zw-auto-last-run]')
   let lastLoaded = null
   let savedSource = 'classes'
   let pending = null
   const currentValues = () => Object.fromEntries(Object.entries(inputs).map(([resource, input]) => [resource, input.value.trim()]))
   const sameAsLoaded = () => lastLoaded && sourceInput.value === savedSource &&
     Object.keys(inputs).every(resource => inputs[resource].value.trim() === lastLoaded[resource])
+  const renderLastRun = lr => {
+    if (!lr || !lr.ran_at) {
+      autoLastRun.className = 'rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600'
+      autoLastRun.textContent = 'ยังไม่มีประวัติการซิงก์อัตโนมัติ'
+      return
+    }
+    const when = (() => {
+      try { return new Date(lr.ran_at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) }
+      catch { return lr.ran_at }
+    })()
+    const mode = lr.trigger === 'cron' ? 'อัตโนมัติรายสัปดาห์' : 'กดสั่งซิงก์ทันที'
+    const periodLabel = lr.period === 'term' ? 'คะแนนรวมภาคเรียน' : lr.period?.startsWith('round:') ? `รอบ ${lr.period.slice(6)}` : ''
+    const statusMap = {
+      ok: ['bg-emerald-50 border-emerald-200 text-emerald-900', 'ซิงก์สำเร็จ'],
+      noop: ['bg-sky-50 border-sky-200 text-sky-900', 'ข้อมูลตรงกันแล้ว'],
+      blocked: ['bg-amber-50 border-amber-200 text-amber-900', 'รอตรวจสอบข้อมูล'],
+      error: ['bg-red-50 border-red-200 text-red-900', 'ซิงก์ไม่สำเร็จ'],
+    }
+    const [cls, badge] = statusMap[lr.status] || ['bg-gray-50 border-gray-200 text-gray-700', lr.status]
+    const counts = (lr.status === 'ok' || lr.status === 'noop')
+      ? `เติมใหม่ ${lr.added ?? 0} · เขียนทับ ${lr.replaced ?? 0} · คงเดิม ${(lr.skipped ?? 0) + (lr.unchanged ?? 0)}${lr.unmatched ? ` · จับคู่ไม่ได้ ${lr.unmatched}` : ''}`
+      : ''
+    autoLastRun.className = `rounded-xl border p-3 text-xs space-y-1 ${cls}`
+    autoLastRun.replaceChildren()
+    const line1 = document.createElement('p')
+    line1.className = 'font-semibold'
+    line1.textContent = `ล่าสุด: ${badge} · ${when} (${mode})`
+    autoLastRun.append(line1)
+    const line2 = document.createElement('p')
+    line2.textContent = [periodLabel, lr.message, counts].filter(Boolean).join(' · ')
+    if (line2.textContent) autoLastRun.append(line2)
+  }
+  const applyAutoSync = (cfg, lr) => {
+    if (cfg) {
+      autoEnabled.checked = cfg.enabled !== false
+      autoDay.value = String(cfg.day_of_week ?? 0)
+      autoHour.value = String(cfg.hour_th ?? 21)
+      autoPeriod.value = cfg.score_set === 'term' ? 'term' : 'latest'
+      autoOverwrite.checked = cfg.overwrite !== false
+    }
+    if (lr !== undefined) renderLastRun(lr)
+  }
   const applySettings = data => {
     lastLoaded = data.endpoints
     savedSource = data.source === 'students' ? 'students' : 'classes'
     sourceInput.value = savedSource
     sourceLabel.textContent = `ใช้คะแนน${labels[savedSource]}จากการตั้งค่าที่บันทึกไว้`
     for (const [resource, input] of Object.entries(inputs)) input.value = lastLoaded?.[resource] ?? ''
+    if (data.autoSync || Object.hasOwn(data, 'lastRun')) applyAutoSync(data.autoSync, data.lastRun)
   }
   const clearPreview = () => {
     pending = null
@@ -130,6 +229,13 @@ export function mountLifeSkillZeroWasteCheck(container, term) {
     testButton.disabled = busy || !sameAsLoaded()
     previewButton.disabled = busy || !sameAsLoaded()
     importButton.disabled = busy || !pending || !sameAsLoaded()
+    autoEnabled.disabled = busy
+    autoDay.disabled = busy
+    autoHour.disabled = busy
+    autoPeriod.disabled = busy
+    autoOverwrite.disabled = busy
+    autoSaveBtn.disabled = busy
+    autoRunBtn.disabled = busy || !sameAsLoaded()
   }
 
   form.addEventListener('input', () => {
@@ -275,6 +381,44 @@ export function mountLifeSkillZeroWasteCheck(container, term) {
     finally {
       pending = null
       importButton.textContent = 'ยืนยันนำเข้า'
+      setBusy(false)
+    }
+  })
+
+  autoSaveBtn.addEventListener('click', async () => {
+    setBusy(true)
+    autoStatus.textContent = 'กำลังบันทึกตารางซิงก์อัตโนมัติ…'
+    try {
+      const data = await invokeZeroWaste('save_auto_sync', term, {
+        enabled: autoEnabled.checked,
+        day_of_week: Number(autoDay.value),
+        hour_th: Number(autoHour.value),
+        score_set: autoPeriod.value,
+        overwrite: autoOverwrite.checked,
+      })
+      applyAutoSync(data.autoSync, data.lastRun)
+      autoStatus.textContent = data.autoSync.enabled
+        ? `บันทึกแล้ว · จะซิงก์อัตโนมัติทุก${autoDay.selectedOptions[0].textContent} เวลา ${autoHour.selectedOptions[0].textContent}`
+        : 'บันทึกแล้ว · ปิดการซิงก์อัตโนมัติชั่วคราว'
+    } catch (error) {
+      autoStatus.textContent = error.message
+    } finally {
+      setBusy(false)
+    }
+  })
+
+  autoRunBtn.addEventListener('click', async () => {
+    if (!sameAsLoaded()) return
+    setBusy(true)
+    autoStatus.textContent = 'กำลังซิงก์คะแนนจาก ZeroWaste…'
+    try {
+      const data = await invokeZeroWaste('run_auto_sync', term)
+      renderLastRun(data.lastRun)
+      autoStatus.textContent = data.lastRun?.message || 'ซิงก์เรียบร้อยแล้ว'
+    } catch (error) {
+      autoStatus.textContent = error.message
+      invokeZeroWaste('load', term).then(d => applyAutoSync(d?.autoSync, d?.lastRun)).catch(() => {})
+    } finally {
       setBusy(false)
     }
   })

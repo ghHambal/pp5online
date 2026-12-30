@@ -9,5 +9,6 @@ Deno.serve(createZeroWasteHandler({
     anonKey: Deno.env.get('SUPABASE_ANON_KEY')!,
     serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
     zeroWasteToken: Deno.env.get('ZEROWASTE_API_TOKEN'),
+    cronSecret: Deno.env.get('ZEROWASTE_CRON_SECRET'),
   },
 }))
