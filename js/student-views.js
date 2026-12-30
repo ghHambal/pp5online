@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1292'
+import { APP_VERSION } from './version.js?v=10.22.1293'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -430,7 +430,7 @@ export async function renderStudentOverview(student, navigationToken) {
     </svg>
   </div>`, navigationToken)
 
-  const [classes, requests, dailySched, allAnns, gpaData, cfg, classroomRole, myAssignments, terms, asrAccess] = await Promise.all([
+  const [classes, requests, dailySched, allAnns, gpaData, cfg, classroomRole, myAssignments, terms, asrAccess, tfbAccess] = await Promise.all([
     getMyEnrolledClasses(student.id).catch(()=>[]),
     getMyExamRequests(student.id).catch(()=>[]),
     getStudentDailySchedule(student.id).catch(()=>({ linked:[], unlinked:[] })),
@@ -444,8 +444,11 @@ export async function renderStudentOverview(student, navigationToken) {
     getMyAllAssignments(student.id).catch(()=>[]),
     window._pp5StudentAcademicTerms?.length ? Promise.resolve(window._pp5StudentAcademicTerms) : getAcademicTerms().catch(() => []),
     supabase.rpc('asr_prayer_my_access').then(({ data, error }) => error ? null : data).catch(() => null),
+    supabase.rpc('tfb_my_access').then(({ data, error }) => error ? null : data).catch(() => null),
   ])
   window._pp5AsrPrayerAccess = asrAccess
+  window._pp5TfbAccess = tfbAccess
+  const tfbShowEntry = !!(tfbAccess?.student_visible || tfbAccess?.has_complaints)
   const termRows = collectAcademicTerms(terms, cfg)
   const currentTermKey = academicTermKey({
     academic_year: Number(cfg.academicYear ?? cfg.academic_year ?? 2568),
@@ -596,16 +599,36 @@ export async function renderStudentOverview(student, navigationToken) {
 
     ${regradeCtaHtml ? `<div class="mb-4">${regradeCtaHtml}</div>` : ''}
 
+    ${tfbShowEntry ? `
+    <div class="mb-4 relative overflow-hidden rounded-2xl p-4 text-white shadow-md"
+      style="background:linear-gradient(132deg,#4338ca,#5147d5 55%,#6259e5)">
+      <div class="absolute -right-10 -top-10 w-28 h-28 rounded-full border border-white/20 pointer-events-none"></div>
+      <div class="relative z-10 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          ${tfbAccess?.is_test_student ? `<span class="inline-flex items-center gap-1 mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 border border-white/30">🧪 โหมดทดสอบ</span>` : ''}
+          <p class="font-bold text-sm leading-snug">เสียงของคุณช่วยพัฒนาการเรียน</p>
+          <p class="text-[11px] text-indigo-100 mt-0.5">${tfbAccess?.student_visible ? 'ประเมินการสอน หรือแจ้งเรื่องกับผู้รับผิดชอบได้อย่างเป็นส่วนตัว' : 'ติดตามสถานะเรื่องที่คุณเคยแจ้งไว้'}</p>
+        </div>
+        <span class="text-xl flex-shrink-0" aria-hidden="true">🛡️</span>
+      </div>
+      <button type="button" onclick="window._stuOpenTeacherFeedback()"
+        class="relative z-10 mt-3 pt-2.5 w-full flex items-center justify-between border-t border-white/30 text-xs font-bold text-white hover:text-indigo-50 transition">
+        <span>${tfbAccess?.student_visible ? 'ประเมินหรือร้องเรียนครูผู้สอน' : 'ติดตามเรื่องที่แจ้งไว้'}</span>
+        <span aria-hidden="true" class="text-base leading-none">›</span>
+      </button>
+    </div>` : ''}
+
     <!-- ระบบอื่น ๆ — กริดไอคอนแอปเลื่อนแนวนอนได้ถ้ามีมากกว่าที่จอแสดงพอดี (sportsVisible/councilVisible/
          terangganuVisible/can_scan_prayer ล้วนเปิด-ปิดแยกอิสระ รวมกันอาจเกิน 4 ช่องได้)
          — เกียรติบัตรแสดงเสมอ ส่วนที่เหลือ conditional เหมือนเดิมทุกประการ แค่เปลี่ยนรูปแบบจากแบนเนอร์
          เต็มแถว/แถบเมนูล่างถาวร (กีฬาสี) มาเป็นไอคอน -->
     <div class="mb-4">
       <p class="text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-2 px-0.5">ระบบอื่น ๆ</p>
-      ${[sportsVisible, futsalVisible, councilVisible, terangganuVisible, student.can_scan_prayer, attendanceDelegateVisible, asrAccess?.can_manage, asrAccess?.can_view_all, (asrAccess?.assignments ?? []).length > 0].filter(Boolean).length + 1 > 5
+      ${[sportsVisible, futsalVisible, councilVisible, terangganuVisible, student.can_scan_prayer, attendanceDelegateVisible, tfbShowEntry, asrAccess?.can_manage, asrAccess?.can_view_all, (asrAccess?.assignments ?? []).length > 0].filter(Boolean).length + 1 > 5
         ? `<p class="text-[10px] text-gray-400 mb-1.5 px-0.5">👉 เลื่อนซ้าย-ขวาเพื่อดูระบบทั้งหมด</p>` : ''}
       <div class="flex gap-3 overflow-x-auto pb-1">
         ${renderIconTile({ id:'btn-stu-my-certificates', emoji:'🎖️', label:'เกียรติบัตร<br>ของฉัน', from:'#FCE7A8', to:'#E3B657' }, cfg.iconTileStyle)}
+        ${tfbShowEntry ? renderIconTile({ id:'student-teacher-feedback-tile', emoji:'🛡️', label:'ประเมิน/<br>ร้องเรียน', from:'#C7D2FE', to:'#4338CA', onclick:`window._stuOpenTeacherFeedback()` }, cfg.iconTileStyle) : ''}
         ${sportsVisible ? renderIconTile({ emoji:'🏆', label:'กีฬาสี', from:'#FDD9B5', to:'#E8865C', onclick:`window._stuNav('sports')` }, cfg.iconTileStyle) : ''}
         ${futsalVisible ? renderIconTile({ emoji:'⚽', label:'ฟุตซอล', from:'#C6E6FA', to:'#4F9BD6', onclick:`window._stuNav('futsal')` }, cfg.iconTileStyle) : ''}
         ${councilVisible ? renderIconTile({ emoji:'🏛️', label:'สภา<br>นักเรียน', from:'#E2D3F5', to:'#9663D1', onclick:`window.location.href='council.html'` }, cfg.iconTileStyle) : ''}
@@ -2449,7 +2472,10 @@ export async function renderStudentSubjectDetail(student, classId, tab = 'todo',
         : _todoContent()
 
   setContent(`
-    <button onclick="window._stuBackFromSubject()" class="text-xs text-gray-400 hover:text-emerald-600 mb-3 flex items-center gap-1">← ${window._stuFromTimetable ? 'ตารางเรียน' : 'รายวิชาอื่น'}</button>
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <button onclick="window._stuBackFromSubject()" class="text-xs text-gray-400 hover:text-emerald-600 flex items-center gap-1">← ${window._stuFromTimetable ? 'ตารางเรียน' : 'รายวิชาอื่น'}</button>
+      ${window._pp5TfbAccess?.student_visible ? `<button type="button" onclick="window._stuOpenTeacherFeedback(${Number(cls.id)})" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">🛡️ ประเมินหรือร้องเรียนวิชานี้</button>` : ''}
+    </div>
     ${_subjectHeader()}
     ${currentTopic ? `
     <div class="bg-indigo-50 border border-indigo-100 rounded-2xl px-4 py-3 mb-4">

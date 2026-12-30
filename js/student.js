@@ -405,6 +405,11 @@ const ROUTES = {
   attendance_delegate: () => import('./student-views-attendance-delegate.js').then(m => m.renderStudentAttendanceDelegate(_student)),
   'mini-games': () => import('./student-minigames.js?v=10.22.1289').then(m => m.renderStudentMiniGames(_student)),
   'active-battle': () => import('./student-active-battle.js?v=10.22.1245').then(m => m.renderStudentActiveBattle(_student)),
+  'teacher-feedback': () => {
+    const opts = window._stuPendingTfbOpts || {}
+    window._stuPendingTfbOpts = null
+    return import('./student-teacher-feedback.js').then(m => m.renderStudentTeacherFeedback(_student, opts))
+  },
 }
 
 function _navButtonHTML(view, icon, label, mode = 'main') {
@@ -618,6 +623,11 @@ window._stuOpenRequest = (classId) => {
   _activeSubjectTab = 'requests'
   _renderSubjectNav('requests')
   renderExamRequestForm(_student, classId)
+}
+
+window._stuOpenTeacherFeedback = (classId = null, intent = null) => {
+  window._stuPendingTfbOpts = { initialClassId: classId, initialIntent: intent }
+  navigate('teacher-feedback')
 }
 
 // ─── Polling: ตรวจสถานะคำร้องทุก 30 วินาที ───────────────────────────────────

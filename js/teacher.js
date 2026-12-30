@@ -22,7 +22,7 @@ import { getMyTeacherProfile, getMySubjects, getMyClasses, getMasterSubjects,
 import { promptpayQRDataURL } from './promptpay.js'
 import { COPY_TEMPLATE_CONFIG, getCopyTemplateId } from './sync.js'
 import { applyThemeForRole } from './theme.js'
-import { APP_VERSION } from './version.js?v=10.22.1292'
+import { APP_VERSION } from './version.js?v=10.22.1293'
 import { getFeatureHubFlags } from './feature-hub.js?v=10.22.1107'
 import { blockPullToRefresh } from './anti-pull-refresh.js'
 import { openTeacherAppSettings } from './teacher-app-settings.js'
@@ -48,6 +48,7 @@ let _openAdvisorLeaveTabOnce = false
 let _openAdvisorLeaveRequestId = null
 let _isAlsoAdmin   = false
 let _isQrReissueManager = false // ครูที่แอดมินมอบสิทธิ์ให้เข้าหน้าพิมพ์/จัดการคำขอ QR Code ได้เหมือนแอดมิน
+let _tfbAccess = null // สิทธิ์ระบบประเมินการสอนและร้องเรียนครูผู้สอน
 let _hasAdminAccess = false
 let _positionPerms = {}   // { feature: boolean } สำหรับ position ของครูคนนี้
 let _sportsVisibility = { enabled: true, teacher_menu: true, student_menu: true, public_page: true }
@@ -352,6 +353,7 @@ const ROUTES = {
     window._pendingQRClassId = null
     import('./teacher-views-classes.js').then(m => m.renderStudentQRPrint(_teacher, classId, { isQrManager: _isQrReissueManager }))
   },
+  'teacher-feedback': () => import('./teacher-feedback-admin.js').then(m => m.renderTeacherFeedbackDashboard({ host: 'teacher', access: _tfbAccess })),
   'student-leave-scanner': () => {
     import('./teacher-views-leave-scanner.js?v=10.22.1289').then(m => m.renderStudentLeaveScanner(_teacher))
   },
@@ -423,6 +425,7 @@ const MOBILE_NAV_GROUPS = {
       { selector: '#menu-sports-evaluation', icon: '🧑‍⚖️', label: 'ประเมินกีฬาสี' },
       { selector: '#menu-shirt-vote-dashboard', icon: '🗳️', label: 'ผลโหวตแบบเสื้อ' },
       { selector: '#menu-qr-reissue-requests', icon: '🎫', label: 'พิมพ์/คำขอ QR Code' },
+      { selector: '#menu-teacher-feedback', icon: '🛡️', label: 'ประเมินครูและร้องเรียน' },
     ],
   },
 }
@@ -458,6 +461,7 @@ const MOBILE_NAV_VIEW_GROUPS = {
   'sports-evaluation': 'more',
   'shirt-vote-dashboard': 'more',
   'my-team-workspace': 'more',
+  'teacher-feedback': 'more',
 }
 
 const _mobileNavBadgeCounts = { teaching: 0, more: 0, moreAnnouncements: 0, moreRegrade: 0 }
@@ -718,7 +722,7 @@ const SIDEBAR_GROUPS = [
   },
   {
     key: 'general', icon: '📢', title: 'ประกาศและกิจกรรม', defaultOpen: true,
-    selectors: ['[data-nav="announcements-view"]', '[data-nav="work-calendar-view"]', '#menu-wen-duty', '#btn-sv-mode', '#menu-council', '#menu-terangganu', '#menu-regrade'],
+    selectors: ['[data-nav="announcements-view"]', '[data-nav="work-calendar-view"]', '#menu-wen-duty', '#btn-sv-mode', '#menu-council', '#menu-terangganu', '#menu-regrade', '#menu-teacher-feedback'],
   },
   {
     key: 'tools', icon: '🧰', title: 'เครื่องมือและคู่มือ', defaultOpen: false,
@@ -1296,6 +1300,7 @@ async function _applyRoleMenus() {
     sportsEvaluatorRes,
     awardsAccessRes,
     asrAccessRes,
+    tfbAccessRes,
   ] = await Promise.all([
     safe(getSystemConfig(), {}),
     _teacher ? safe(supabase.from('profiles').select('role').eq('id', _teacher.profile_id).maybeSingle(), { data: null }) : Promise.resolve({ data: null }),
@@ -1309,6 +1314,7 @@ async function _applyRoleMenus() {
     safe(supabase.from('sports_score_evaluators').select('id').eq('profile_id', _teacher?.profile_id).eq('is_active', true), { data: [] }),
     safe(supabase.rpc('sports_awards_access'), { data: null }),
     safe(supabase.rpc('asr_prayer_my_access'), { data: null }),
+    safe(supabase.rpc('tfb_my_access'), { data: null }),
   ])
 
   if (!hasPrayer && _teacher) {
@@ -1399,6 +1405,9 @@ async function _applyRoleMenus() {
 
   _isQrReissueManager = !!qrManagerRes?.data
   toggle('menu-qr-reissue-requests', featureOn('teacher_qr_reissue') && _isQrReissueManager)
+  _tfbAccess = tfbAccessRes?.error ? null : (tfbAccessRes?.data ?? null)
+  const canAccessTeacherFeedback = !!(_tfbAccess?.is_admin || _tfbAccess?.can_view_evaluations || _tfbAccess?.can_manage_complaints)
+  toggle('menu-teacher-feedback', canAccessTeacherFeedback)
   toggle('menu-life-skill', hasLifeSkill && featureOn('teacher_life_skill'))
   toggle('menu-reading', hasReading && featureOn('teacher_reading'))
   toggle('menu-prayer', hasPrayer && featureOn('teacher_prayer'))
@@ -1424,6 +1433,7 @@ async function _applyRoleMenus() {
     { key: 'sports-evaluation',  show: featureOn('teacher_sports_evaluation') && !!isSportsEvaluator, emoji: '🧑‍⚖️', label: 'ประเมิน<br>กีฬาสี', nav: 'sports-evaluation' },
     { key: 'shirt-vote',         show: featureOn('teacher_shirt_vote_results') && !!(isSportsManager || isShirtVoteManager), emoji: '🗳️', label: 'ผลโหวต<br>แบบเสื้อ', nav: 'shirt-vote-dashboard' },
     { key: 'qr-print',           show: featureOn('teacher_qr_reissue') && _isQrReissueManager, emoji: '🎫', label: 'พิมพ์/คำขอ<br>QR', nav: 'student-qr-print' },
+    { key: 'teacher-feedback',   show: canAccessTeacherFeedback, emoji: '🛡️', label: 'ประเมินครู/<br>ร้องเรียน', nav: 'teacher-feedback' },
     { key: 'prayer-score',       show: featureOn('teacher_prayer') && hasPrayer, emoji: '🕌', label: 'คะแนน<br>ศาสนา', nav: 'prayer-score' },
     { key: 'asr-prayer',         show: hasAsrPrayerAccess, emoji: '🕌', label: 'ติดตาม<br>อัซรี', nav: 'asr-prayer' },
   ]
