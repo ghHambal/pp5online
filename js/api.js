@@ -2094,6 +2094,12 @@ export async function savePrayerCell(teacherId, studentId, room, checkDate, stat
 }
 
 // ─── Score Columns ────────────────────────────────────────────────────────────
+export async function getVocationalMoralScores(classId) {
+  const { data, error } = await supabase.rpc('get_vocational_moral_scores', { p_class_id: classId })
+  if (error) throw error
+  return Object.fromEntries((data ?? []).map(row => [row.student_id, row]))
+}
+
 export async function getScoreColumns(classId) {
   const { data, error } = await supabase
     .from('class_score_columns')

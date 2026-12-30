@@ -7,7 +7,7 @@ import {
   getHomeroomTeachers, getDepartments, getTeacherById,
   getReligionGroupLeaderForTeacher,
   getCourseDocLangSettings, getClassSessionDOWs, getSchoolHolidays,
-  getLifeSkillColumns, getLifeSkillScores,
+  getLifeSkillColumns, getLifeSkillScores, getVocationalMoralScores,
   getReadingScoreColumns, getReadingScores,
 } from './api.js'
 import { showToast, getFriendlyErrorMessage } from './ui.js'
@@ -15,6 +15,10 @@ import { supabase } from './supabase.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
 import { _readingGrade, applyReadingGradesFromConfig } from './teacher-views-utils.js'
 import { isLifeSkillGroup } from './skill-groups.js'
+import {
+  VOCATIONAL_MORAL_COLUMNS, VOCATIONAL_COURSE_MAX, VOCATIONAL_MORAL_MAX,
+  formatMoralPoints, vocationalCoursePoints, vocationalMoralApplies, vocationalMoralTotal,
+} from './vocational-moral.js'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -531,10 +535,12 @@ async function _loadDocData(classId) {
     ? (religionGroupLeader?.full_name || centralDeptHeadName)
     : centralDeptHeadName
 
-  // สามัญปวช. (ACDMVOC): "คะแนนคุณธรรม" ในเอกสาร ปพ.5 คือคะแนน "ความสะอาด" จากระบบทักษะชีวิต
-  // (คนละที่กับคอลัมน์คะแนนของวิชานี้เอง — ผูกกับนักเรียนรายคน ไม่ใช่รายวิชา)
+  const weightedMoral = ms.subject_group === 'ACDMVOC' && vocationalMoralApplies(cfg, academicYear, semester)
   let moralScores = {}, moralMax = 0, moralColName = ''
-  if (ms.subject_group === 'ACDMVOC') {
+  if (weightedMoral) {
+    moralScores = await getVocationalMoralScores(classId)
+    moralMax = VOCATIONAL_MORAL_MAX
+  } else if (ms.subject_group === 'ACDMVOC') {
     try {
       const lsCols = await getLifeSkillColumns(academicYear, semester, 'สามัญ')
       const cleanCol = lsCols.find(c => (c.name ?? '').includes('ความสะอาด'))
@@ -553,6 +559,9 @@ async function _loadDocData(classId) {
   let readingEvalMap = {}
   const docWarnings = []
   if (roundingWarning) docWarnings.push(roundingWarning)
+  if (weightedMoral && students.some(st => vocationalMoralTotal(moralScores[st.id]) == null)) {
+    docWarnings.push('นักศึกษาบางคนยังมีคะแนนคุณธรรมจากระบบกลางไม่ครบ เอกสารจะแสดงผลการเรียนเมื่อข้อมูลครบหรือมีผลการเรียนที่กำหนดไว้')
+  }
   try {
     const rCols = await getReadingScoreColumns(academicYear, semester)
     if (rCols.length) {
@@ -577,7 +586,7 @@ async function _loadDocData(classId) {
     throw new Error(`โหลดผลประเมินการอ่านไม่สำเร็จ: ${err?.message ?? 'ไม่ทราบสาเหตุ'}`)
   }
 
-  return { cls, ms, credit, prefix, cfg, students, attMap, scoreColumns: orderedScoreColumns, scoreMap, roundSettings, teacher, dept, deptNameTH, deptHeadName, courseDoc, thColHeaders, thColsExtra, thRowHeader, sessions, hrSamai, hrReligion, academicYear, semester, holidaySet, moralScores, moralMax, moralColName, readingEvalMap, docWarnings }
+  return { cls, ms, credit, prefix, cfg, students, attMap, scoreColumns: orderedScoreColumns, scoreMap, roundSettings, teacher, dept, deptNameTH, deptHeadName, courseDoc, thColHeaders, thColsExtra, thRowHeader, sessions, hrSamai, hrReligion, academicYear, semester, holidaySet, weightedMoral, moralScores, moralMax, moralColName, readingEvalMap, docWarnings }
 }
 
 // ─── CSS ──────────────────────────────────────────────────────────────────────
@@ -1758,8 +1767,13 @@ function _normalizeVocSpecialResult(value) {
   return compact === 'มส' ? 'ม.ส.' : String(value ?? '').trim()
 }
 
+function _vocCourseComplete(columns, scores) {
+  return columns.some(col => Number(col.max_score) > 0)
+    && columns.every(col => col.column_type === 'derived' || scores[col.id] != null)
+}
+
 function _buildPage1VOC(d) {
-  const { cls, ms, credit, prefix, cfg, students, scoreColumns, scoreMap, teacher, deptNameTH, deptHeadName: _deptHeadNameRaw, hrSamai, hrReligion, academicYear, semester, sessions, moralScores, moralMax } = d
+  const { cls, ms, credit, prefix, cfg, students, scoreColumns, scoreMap, teacher, deptNameTH, deptHeadName: _deptHeadNameRaw, hrSamai, hrReligion, academicYear, semester, sessions, weightedMoral, moralScores, moralMax } = d
 
   const schoolName = _esc(cfg[`${prefix}SchoolName`] ?? cfg.samaiSchoolName ?? '')
   const logoUrl = _documentLogoUrl(cfg, prefix, true)
@@ -1776,8 +1790,8 @@ function _buildPage1VOC(d) {
 
   const _hideScores = !!window._pp5HideScores
 
-  // คุณธรรม = คะแนนความสะอาดจากระบบทักษะชีวิต (คนละที่กับ scoreColumns ของวิชานี้เอง)
-  const maxTotal = scoreColumns.reduce((s, c) => s + (c.max_score ?? 0), 0) + (moralMax || 0)
+  const courseMax = scoreColumns.reduce((sum, col) => sum + (Number(col.max_score) || 0), 0)
+  const maxTotal = (weightedMoral ? VOCATIONAL_COURSE_MAX : courseMax) + moralMax
   const gradeCounts = { 4:0, '3.5':0, 3:0, '2.5':0, 2:0, '1.5':0, 1:0, 0:0 }
   const specialCounts = { 'ข.ร.':0, 'ข.ส.':0, 'ม.ส.':0, 'ข.ป.':0 }
   let passCount = 0, failCount = 0, examCount = 0
@@ -1792,9 +1806,13 @@ function _buildPage1VOC(d) {
     const hasScore = scoreColumns.some(c => stScores[c.id] != null)
     if (hasScore) examCount++
     if (maxTotal > 0) {
-      const total = scoreColumns.reduce((s, c) => s + (stScores[c.id] ?? 0), 0) + (Number(moralScores?.[st.id]) || 0)
-      const pct = (total / maxTotal) * 100
       const forced = st.special_result
+      const moral = weightedMoral ? vocationalMoralTotal(moralScores[st.id]) : Number(moralScores[st.id]) || 0
+      const courseRaw = scoreColumns.reduce((sum, col) => sum + (Number(stScores[col.id]) || 0), 0)
+      const coursePoints = weightedMoral ? vocationalCoursePoints(courseRaw, courseMax) : courseRaw
+      if (weightedMoral && !forced && (moral == null || !_vocCourseComplete(scoreColumns, stScores))) continue
+      const total = coursePoints + (moral ?? 0)
+      const pct = ((weightedMoral ? scoreForGrade(d.roundSettings, total) : total) / maxTotal) * 100
       const g = forced && /^[0-9]+(?:\.5)?$/.test(String(forced)) ? Number(forced) : _calcGrade(pct)
       const key = String(g)
       if (key in gradeCounts) gradeCounts[key]++
@@ -2050,17 +2068,12 @@ function _vsplit(s, max = 8) {
   return `${text.slice(0, idx)}<br>${text.slice(idx + 1)}`
 }
 
-// หน้าคะแนน ACDMVOC: แสดงคอลัมน์คะแนนจริงของวิชาทั้งหมด (ชื่อ+คะแนนเต็มตามที่ครูตั้งไว้จริง) เรียงต่อกัน
-// โดยไม่สนใจว่าเป็นกลางภาคหรือปลายภาค — "คะแนนคุณธรรม" ไม่ได้มาจากคอลัมน์ของวิชานี้ แต่ดึงจากคะแนน
-// "ความสะอาด" ในระบบทักษะชีวิต (ดู moralScores/moralMax ที่ _loadDocData ดึงมาให้แล้ว)
 function _buildScorePageVOC(d, chunk, startNo) {
-  const { cls, teacher, deptHeadName, scoreColumns, scoreMap, moralScores, moralMax, moralColName, roundSettings } = d
+  const { teacher, deptHeadName, scoreColumns: objCols, scoreMap, weightedMoral, moralScores, moralMax, moralColName, roundSettings } = d
   const forcedGradeColor = roundSettings?.forcedGradeColor === 'black' ? 'black' : 'red'
-  const _isSpecial  = c => c.assignment_type === 'คะแนนพิเศษ'
-  const objCols     = scoreColumns.filter(c => !_isSpecial(c))
-  const specialCols = scoreColumns.filter(c => _isSpecial(c))
-  const objMax      = objCols.reduce((s,c) => s + (c.max_score ?? 0), 0)
-  const denom       = objMax + (moralMax || 0)
+  const objMax = objCols.reduce((sum, col) => sum + (Number(col.max_score) || 0), 0)
+  const denom = (weightedMoral ? VOCATIONAL_COURSE_MAX : objMax) + moralMax
+  const moralColumns = weightedMoral ? VOCATIONAL_MORAL_COLUMNS : [{ label: moralColName, max: moralMax }]
   const _hideScores = !!window._pp5HideScores
 
   const rows = chunk.map((st, idx) => {
@@ -2068,33 +2081,34 @@ function _buildScorePageVOC(d, chunk, startNo) {
       return `<tr>
         <td class="voc-center">${startNo+idx}</td><td class="voc-c-id"></td><td class="voc-c-name"></td>
         ${Array(objCols.length).fill('<td></td>').join('')}<td></td>
-        <td></td><td></td><td></td><td></td>
+        ${Array(moralColumns.length + 3).fill('<td></td>').join('')}
       </tr>`
     }
     const sc = scoreMap[st.id] ?? {}
     const objScores = objCols.map(c => displayScore(d.roundSettings, roundKey(c), sc[c.id], c.column_type === 'derived' ? 2 : 1))
-    const objSum    = objCols.reduce((s,c) => s + (sc[c.id] ?? 0), 0)
-    const moralScore = moralScores?.[st.id] ?? ''
-    const total = objSum + (Number(moralScore) || 0)
+    const objSum = objCols.reduce((sum, col) => sum + (Number(sc[col.id]) || 0), 0)
+    const coursePoints = weightedMoral ? vocationalCoursePoints(objSum, objMax) : objSum
+    const moral = weightedMoral ? vocationalMoralTotal(moralScores[st.id]) : Number(moralScores[st.id]) || 0
+    const total = coursePoints + (moral ?? 0)
     const specialResult = _normalizeVocSpecialResult(st.special_result)
-    const forcedGrade = Boolean(specialResult && VOC_SPECIAL_KEYS.includes(specialResult))
-    const gradeTotal = scoreForGrade(d.roundSettings, total)
-    const grade = forcedGrade
-      ? specialResult
-      : _calcGrade(denom ? (gradeTotal / denom) * 100 : 0)
+    const forcedGrade = Boolean(specialResult && (VOC_SPECIAL_KEYS.includes(specialResult)
+      || (weightedMoral && /^[0-4](?:\.5)?$/.test(specialResult))))
+    const gradeTotal = scoreForGrade(roundSettings, total)
+    const ready = !weightedMoral || (moral != null && _vocCourseComplete(objCols, sc))
+    const grade = forcedGrade ? specialResult : (ready ? _calcGrade(denom ? gradeTotal / denom * 100 : 0) : '')
     return `<tr>
       <td class="voc-center">${startNo+idx}</td>
       <td class="voc-c-id voc-center">${_esc(st.student_code??'')}</td>
       <td class="voc-c-name">${_esc(st.full_name??'')}</td>
       ${objScores.map(v=>`<td class="voc-center">${v}</td>`).join('')}
-      <td class="voc-center voc-bold">${displayScore(d.roundSettings, 'mid_subtotal', objSum)}</td>
-      <td class="voc-center">${moralScore}</td>
+      <td class="voc-center voc-bold">${weightedMoral ? formatMoralPoints(coursePoints) : displayScore(roundSettings, 'mid_subtotal', objSum)}</td>
+      ${moralColumns.map(c => `<td class="voc-center">${weightedMoral ? formatMoralPoints(moralScores[st.id]?.[c.key]) : (moralScores[st.id] ?? '')}</td>`).join('')}
       <td class="voc-center voc-bold">${displayScore(d.roundSettings, 'total', total)}</td>
       <td class="voc-center voc-bold" style="${forcedGrade ? `color:${forcedGradeColor === 'red' ? '#c00' : '#000'};` : ''}">${grade}</td>
       <td></td>
     </tr>`
   })
-  const blankCols = objCols.length + 1 + 4
+  const blankCols = objCols.length + 1 + moralColumns.length + 3
   const blankRow = `<tr><td class="voc-center"></td><td></td><td></td>${Array(blankCols).fill('<td></td>').join('')}</tr>`
   const padded = rows.concat(Array(Math.max(0, ROWS_PER_EVAL_PAGE_VOC - rows.length)).fill(blankRow))
 
@@ -2106,8 +2120,9 @@ function _buildScorePageVOC(d, chunk, startNo) {
         <colgroup>
           <col style="width:5mm"><col style="width:19.5mm"><col style="width:43.5mm">
           ${objCols.map(() => '<col style="width:7mm">').join('')}
-          <col style="width:9.5mm"><col style="width:9.5mm"><col style="width:9.5mm">
-          <col style="width:12.5mm"><col style="width:12.5mm">
+          <col style="width:9.5mm">
+          ${moralColumns.map(() => '<col style="width:9.5mm">').join('')}
+          <col style="width:9.5mm"><col style="width:12.5mm"><col style="width:12.5mm">
         </colgroup>
         <thead>
           <tr class="voc-h-top">
@@ -2115,18 +2130,20 @@ function _buildScorePageVOC(d, chunk, startNo) {
             <th rowspan="3" class="voc-c-id">เลข<br>ประจำตัว</th>
             <th rowspan="3" class="voc-c-name">ชื่อ - สกุล</th>
             <th colspan="${objCols.length + 1}">คะแนนเก็บ (เต็ม ${objMax})</th>
-            <th rowspan="2" class="voc-c-moral"><div class="voc-vtext">คะแนนคุณธรรม${moralColName ? `<br>(${_esc(moralColName)})` : ''}</div></th>
+            ${weightedMoral ? `<th colspan="${moralColumns.length}">คุณธรรม</th>`
+              : `<th rowspan="2" class="voc-c-moral"><div class="voc-vtext">คะแนนคุณธรรม${moralColName ? `<br>(${_esc(moralColName)})` : ''}</div></th>`}
             <th rowspan="2" class="voc-c-total"><div class="voc-vtext">รวม</div></th>
             <th rowspan="3" class="voc-c-grade"><div class="voc-vtext">ระดับผล<br>การเรียน</div></th>
             <th rowspan="3" class="voc-c-note"><div class="voc-vtext">หมายเหตุ/<br>การสอบแก้ตัว</div></th>
           </tr>
           <tr class="voc-h-vertical">
             ${objCols.map(c => `<th class="voc-c-obj"><div class="voc-vtext">${_vsplit(c.assignment_name??'')}</div></th>`).join('')}
-            <th class="voc-c-sum80"><div class="voc-vtext">รวม<br>คะแนนเก็บ</div></th>
+            <th class="voc-c-sum80"><div class="voc-vtext">${weightedMoral ? 'คะแนนเก็บ<br>เทียบเต็ม 80' : 'รวม<br>คะแนนเก็บ'}</div></th>
+            ${weightedMoral ? moralColumns.map(c => `<th class="voc-c-moral"><div class="voc-vtext">${c.label}</div></th>`).join('') : ''}
           </tr>
           <tr class="voc-h-score">
-            ${objCols.map(c => `<th>${c.max_score??''}</th>`).join('')}<th>${objMax||''}</th>
-            <th>${moralMax||''}</th><th>${denom||''}</th>
+            ${objCols.map(c => `<th>${c.max_score??''}</th>`).join('')}<th>${weightedMoral ? VOCATIONAL_COURSE_MAX : objMax || ''}</th>
+            ${moralColumns.map(c => `<th>${c.max || ''}</th>`).join('')}<th>${denom||''}</th>
           </tr>
         </thead>
         <tbody>${padded.join('')}</tbody>

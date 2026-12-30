@@ -5,7 +5,7 @@ import {
   updateColumnSortOrders,
   getStudentScores, saveStudentScore, saveStudentScoreFormula, getSystemConfig, getAcademicTerms, getMyClasses,
   detectAssignmentKind, getSheetColumnOptionsForTypes,
-  getClassStudents, getLifeSkillColumns, fillPrayerScoresForReligionClass,
+  getClassStudents, getLifeSkillColumns, fillPrayerScoresForReligionClass, getVocationalMoralScores,
   syncAutoAttendanceScoreColumns, setColumnAutoAttendanceSync,
   getReadingScoreColumns, getReadingScores,
   getTeacherExamRequests, updateExamResult, reviewExamRequest,
@@ -20,6 +20,10 @@ import { openScoreScanner } from './score-qr-scanner.js'
 import { publishGradebookUpdate, subscribeGradebookUpdates } from './gradebook-sync.js'
 import { downloadGradeOnlineXlsx } from './gradeonline-xlsx.js'
 import { isLifeSkillGroup } from './skill-groups.js'
+import {
+  VOCATIONAL_MORAL_COLUMNS, VOCATIONAL_COURSE_MAX, VOCATIONAL_MORAL_MAX,
+  formatMoralPoints, vocationalCoursePoints, vocationalMoralApplies, vocationalMoralTotal, vocationalMoralVisible,
+} from './vocational-moral.js'
 import {
   setContent, setTitle, setActiveNav, _htmlEsc, _fmtDate, _readingGrade, applyReadingGradesFromConfig,
 } from './teacher-views-utils.js'
@@ -238,6 +242,7 @@ export async function renderGradesGrid(teacher, classData) {
   setActiveNav('grades')
   setTitle('บันทึกคะแนน', 'scores')
   const ms = classData.master_subjects
+  const subjectGroup = ms?.subject_group ?? ''
 
   setContent(`<div class="flex justify-center py-12 text-gray-400">
     <svg class="animate-spin h-6 w-6 text-indigo-400 mr-3" viewBox="0 0 24 24" fill="none">
@@ -267,7 +272,7 @@ export async function renderGradesGrid(teacher, classData) {
       columnsPromise,
       columnsPromise.then(cols => getStudentScores(scoreClassId, cols)),
       getSheetColumnOptionsForTypes(classData.id, ['กลางภาค', 'ปลายภาค', 'ระหว่างเรียน']),
-      getSystemConfig().catch(()=>({})),
+      ['ACDMVOC', 'AGMVOC'].includes(subjectGroup) ? getSystemConfig() : getSystemConfig().catch(() => ({})),
       teacher ? getMyClasses(teacher.id).catch(()=>[]) : Promise.resolve([]),
       getRegradeConfig().catch(()=>({})),
     ])
@@ -354,7 +359,17 @@ export async function renderGradesGrid(teacher, classData) {
     // โหลดข้อมูลคะแนนอ่านคิดวิเคราะห์ → สร้าง evalMap ต่อ studentId
     const _rsYear = classYear
     const _rsSem  = classSemester
-    const subjectGroup = ms?.subject_group ?? ''
+    const moralTerm = vocationalMoralApplies(sysCfg, classYear, classSemester)
+    const includesMoral = moralTerm && subjectGroup === 'ACDMVOC'
+    const showsMoral = moralTerm && vocationalMoralVisible(sysCfg, subjectGroup)
+    let moralLoadFailed = false
+    const moralPromise = includesMoral || showsMoral
+      ? getVocationalMoralScores(classData.id).catch(error => {
+        console.error('getVocationalMoralScores failed', error)
+        moralLoadFailed = true
+        return {}
+      })
+      : Promise.resolve({})
     const isLifeSkillClass = isLifeSkillGroup(classData?.skill_group)
     const isReligionClass = ['AGM', 'AGMVOC'].includes(subjectGroup)
     let scoreRows = rawScoreRows
@@ -433,6 +448,9 @@ export async function renderGradesGrid(teacher, classData) {
       allCols = await getScoreColumns(classData.id)
     }
     allCols = sortScoreColumns(allCols, priorityColumnNames)
+    const moralByStudent = await moralPromise
+    const moralTotal = sid => vocationalMoralTotal(moralByStudent[sid])
+    const missingMoralCount = includesMoral ? students.filter(s => moralTotal(s.id) == null).length : 0
     const lockedScoreColumnIds = new Set(
       priorityColumnNames.length
         ? allCols.filter(c => priorityColumnNames.includes(c.assignment_name)).map(c => c.id)
@@ -496,6 +514,7 @@ export async function renderGradesGrid(teacher, classData) {
       return value !== null && value !== '' && Number.isFinite(Number(value))
     }
     const _isGradeComplete = sid => gradeCols.length > 0 && gradeCols.every(col => _hasStoredGradeScore(sid, col))
+      && (!includesMoral || (_groupMax(gradeCols) > 0 && moralTotal(sid) != null))
     const _hasHistory = (sid, colId) => (scoreMap[sid]?.[colId]?.history?.length ?? 0) > 1
     const _groupTotal = (sid, cols) => cols.reduce((s,c) => s + (parseFloat(_getScore(sid,c.id)) || 0), 0)
     const _groupMax   = (cols) => cols.reduce((s,c) => s + (parseFloat(c.max_score)||0), 0)
@@ -597,16 +616,25 @@ export async function renderGradesGrid(teacher, classData) {
       const drvMax = derivedCols.reduce((s,c) => s + (parseFloat(c.max_score)||0), 0)
       const midRaw = _groupTotalEff(sid, midCols), finRaw = _groupTotalEff(sid, finalCols)
       const drvRaw = derivedCols.reduce((s,c) => s + (_calcDerived(c, sid) || 0), 0)
-      const allMax = midMax + finMax + drvMax
-      const allRaw = midRaw + finRaw + drvRaw
+      const courseMax = midMax + finMax + drvMax
+      const courseRaw = midRaw + finRaw + drvRaw
+      const moral = includesMoral ? moralTotal(sid) : null
+      const allMax = includesMoral ? VOCATIONAL_COURSE_MAX + VOCATIONAL_MORAL_MAX : courseMax
+      const coursePoints = includesMoral ? vocationalCoursePoints(courseRaw, courseMax) : courseRaw
+      const allRaw = coursePoints + (moral ?? 0)
       // คะแนนรวมที่เปิดการปัดต้องใช้ค่าที่ปัดแล้วคำนวณเกรดด้วย
       const total = _fmtAgg('total', allRaw, 1)
       const gradeTotal = scoreForGrade(columnRoundSettings, allRaw)
       const pct   = allMax > 0 ? gradeTotal / allMax * 100 : 0
       const grade = _pctToGrade(pct)
-      const khuna = _gradeToKhuna(grade)
-      return { midRaw, finRaw, pct, total, grade, khuna }
+      const khuna = includesMoral && !_isGradeComplete(sid)
+        ? { label: '—', cls: 'text-gray-400' }
+        : _gradeToKhuna(grade)
+      return { midRaw, finRaw, pct, total, grade, khuna, allMax, coursePoints }
     }
+
+    const _displayGrade = (sid, grade) => scoreMap[sid]?.['__force']
+      || (includesMoral && !_isGradeComplete(sid) ? '—' : (grade > 0 ? grade.toFixed(1) : '0'))
 
     const _buildGradeOnlineRecords = () => {
       const incomplete = []
@@ -771,7 +799,7 @@ export async function renderGradesGrid(teacher, classData) {
 
     const _showStudentGradeDetail = (s, sMap, calc) => {
       document.getElementById('sg-detail-modal')?.remove()
-      const {midRaw,finRaw,total,grade,khuna}=calc
+      const {midRaw,finRaw,total,grade,khuna,allMax,coursePoints}=calc
       const midMax=_groupMax(midCols),finMax=_groupMax(finalCols)
       const scoreRow=col=>{
         const v=sMap[col.id]?.final??sMap[col.id]?.orig??null
@@ -795,7 +823,7 @@ export async function renderGradesGrid(teacher, classData) {
             <p class="text-xs text-gray-400">${s.student_code}</p>
           </div>
           <div class="text-right mr-2">
-            <p class="text-2xl font-bold text-purple-700">${grade>0?grade.toFixed(1):'0'}</p>
+            <p class="text-2xl font-bold text-purple-700">${_htmlEsc(_displayGrade(s.id, grade))}</p>
             <p class="text-xs font-medium ${khuna.cls}">${khuna.label}</p>
           </div>
           <button id="sg-close" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
@@ -837,10 +865,15 @@ export async function renderGradesGrid(teacher, classData) {
               </tr></tfoot>
             </table>
           </div>`:''}
+          ${showsMoral && !_scoresHidden ? `<div class="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
+            <h4 class="mb-1 font-semibold">คะแนนคุณธรรม</h4>
+            ${VOCATIONAL_MORAL_COLUMNS.map(c => `<p>${c.label} ${formatMoralPoints(moralByStudent[s.id]?.[c.key])}/${c.max}</p>`).join('')}
+          </div>` : ''}
           <div class="bg-gradient-to-br from-amber-50 to-purple-50 rounded-2xl p-5 text-center border border-amber-100">
-            <p class="text-xs text-gray-500 mb-2">คะแนนรวมทั้งภาค (50:50)</p>
-            <p class="text-4xl font-extrabold text-amber-700 mb-1">${total>0?total:'—'}<span class="text-base font-normal text-gray-400">/100</span></p>
-            <p class="text-2xl font-bold text-purple-700">เกรด ${grade>0?grade.toFixed(1):'0'}
+            <p class="text-xs text-gray-500 mb-2">คะแนนรวมทั้งภาค</p>
+            ${includesMoral && !_scoresHidden ? `<p class="mb-1 text-xs text-gray-600">คะแนนรายวิชา ${formatMoralPoints(coursePoints)}/${VOCATIONAL_COURSE_MAX} · คุณธรรมเต็ม ${VOCATIONAL_MORAL_MAX}</p>` : ''}
+            <p class="text-4xl font-extrabold text-amber-700 mb-1">${total>0?total:'—'}<span class="text-base font-normal text-gray-400">/${allMax || '—'}</span></p>
+            <p class="text-2xl font-bold text-purple-700">เกรด ${_htmlEsc(_displayGrade(s.id, grade))}
               <span class="text-sm font-semibold ${khuna.cls}"> — ${khuna.label}</span></p>
           </div>
         </div>
@@ -911,7 +944,7 @@ export async function renderGradesGrid(teacher, classData) {
         _savedScoreData.push({ el: inp, type: 'input', val: inp.value })
         inp.value = ''
       })
-      wrap.querySelectorAll('[id^="gmid-"],[id^="gfin-"],[id^="gtotal-"],[id^="ggrade-"],[id^="gkhuna-"],[id^="gread-"],.grade-derived-td').forEach(el => {
+      wrap.querySelectorAll('[id^="gmid-"],[id^="gfin-"],[id^="gtotal-"],[id^="ggrade-"],[id^="gkhuna-"],[id^="gread-"],.grade-derived-td,.grade-moral-td').forEach(el => {
         _savedScoreData.push({ el, type: 'text', val: el.innerHTML })
         el.innerHTML = '—'
       })
@@ -990,7 +1023,8 @@ export async function renderGradesGrid(teacher, classData) {
           .map(s => {
             const { grade } = _calcGradeRow(s.id)
             const forced = scoreMap[s.id]?.['__force'] ?? ''
-            const gradeFailedAt = forced || (grade === 0 ? '0' : '')
+            if (includesMoral && forced && Number(forced) > 0) return null
+            const gradeFailedAt = forced || (grade === 0 && (!includesMoral || _isGradeComplete(s.id)) ? '0' : '')
             return gradeFailedAt ? { student_id: s.id, grade_failed_at: gradeFailedAt } : null
           })
           .filter(Boolean)
@@ -1874,13 +1908,12 @@ export async function renderGradesGrid(teacher, classData) {
         }
         students.forEach(s => {
           const { midRaw: mRaw, finRaw: fRaw, total, grade, khuna } = _calcGradeRow(s.id)
-          const fg = scoreMap[s.id]?.['__force'] ?? ''
           const midEl = document.getElementById(`gmid-${s.id}`), finEl = document.getElementById(`gfin-${s.id}`)
           if (midEl) midEl.textContent = mRaw > 0 ? _fmtAgg('mid_subtotal', mRaw, 1) : '—'
           if (finEl) finEl.textContent = fRaw > 0 ? _fmtAgg('fin_subtotal', fRaw, 1) : '—'
           const tEl = document.getElementById(`gtotal-${s.id}`), gEl = document.getElementById(`ggrade-${s.id}`), kEl = document.getElementById(`gkhuna-${s.id}`)
           if (tEl) tEl.textContent = total > 0 ? total : '—'
-          if (gEl) gEl.textContent = fg || (grade > 0 ? grade.toFixed(1) : '0')
+          if (gEl) gEl.textContent = _displayGrade(s.id, grade)
           if (kEl) { kEl.textContent = khuna.label; kEl.className = `border border-emerald-100 text-center bg-emerald-50 text-xs font-medium ${khuna.cls}` }
         })
         showToast(`ตั้งคะแนนสำเร็จ ${saved}/${students.length} คน${clampedCount ? ' (ปรับ ' + clampedCount + ' คนที่เกินคะแนนเต็มอัตโนมัติ)' : ''}${failed ? ' (ล้มเหลว ' + failed + ')' : ''}`, saved > 0 ? 'success' : 'error')
@@ -1918,7 +1951,8 @@ export async function renderGradesGrid(teacher, classData) {
           ${derivedCols.length ? `<th colspan="${derivedCols.length}" class="${thBase} bg-indigo-600 text-white font-semibold py-1.5">🧮 อ้างอิงสูตร</th>` : ''}
           ${overrideCols.length ? `<th colspan="${overrideCols.length}" class="${thBase} bg-teal-600 text-white font-semibold py-1.5">🔄 ปรับคะแนน</th>` : ''}
           ${showBonusCols ? `<th colspan="${bonusCols.length+1}" class="${thBase} bg-amber-500 text-white font-semibold py-1.5">⭐ คะแนนเก็บ/พิเศษ</th>` : ''}
-          <th class="${thBase} bg-amber-50 font-semibold text-amber-700 text-xs" style="min-width:58px" rowspan="3">รวม<div class="text-[9px] font-normal text-amber-400">/${midMax+finMax+(derivedCols.reduce((s,c)=>s+(parseFloat(c.max_score)||0),0))||'?'}</div></th>
+          ${showsMoral ? `<th colspan="${VOCATIONAL_MORAL_COLUMNS.length}" class="${thBase} bg-emerald-700 text-white font-semibold py-1.5">คุณธรรม (เต็ม ${VOCATIONAL_MORAL_MAX})</th>` : ''}
+          <th class="${thBase} bg-amber-50 font-semibold text-amber-700 text-xs" style="min-width:58px" rowspan="3">รวม<div class="text-[9px] font-normal text-amber-400">/${includesMoral ? VOCATIONAL_COURSE_MAX + VOCATIONAL_MORAL_MAX : (_groupMax(gradeCols) || '?')}</div></th>
           <th class="${thBase} bg-purple-50 font-semibold text-purple-700 text-xs" style="min-width:50px" rowspan="3">เกรด</th>
           ${toggleForceGrade?`<th class="${thBase} bg-rose-50 text-rose-600 text-xs" style="min-width:32px;width:32px" rowspan="3"><div class="text-[9px] font-semibold leading-tight">บัง<br/>คับ</div></th>`:''}
           <th class="${thBase} bg-emerald-50 font-medium text-emerald-700 text-xs" style="min-width:72px" rowspan="3">คุณลักษณะ${!toggleKhuna?`<div class="text-[9px] font-normal text-emerald-300">ปิดอยู่</div>`:''}</th>
@@ -1969,6 +2003,9 @@ export async function renderGradesGrid(teacher, classData) {
           </th>`).join('') : ''}
           ${showBonusCols ? `<th class="${thBase} bg-amber-50" style="width:30px">
             <button class="btn-add-bonus text-amber-500 hover:bg-amber-100 rounded-full w-5 h-5 font-bold text-sm leading-none mx-auto block">＋</button></th>` : ''}
+          ${showsMoral ? VOCATIONAL_MORAL_COLUMNS.map(c => `<th rowspan="2" class="${thBase} min-w-[76px] bg-emerald-50 px-2 text-xs text-emerald-800" title="คะแนนระบบกลาง">
+            ${c.label}<span class="block text-[10px] font-normal">/${c.max}</span>
+          </th>`).join('') : ''}
         </tr>
         <tr style="position:sticky;top:48px;z-index:30">
           ${midCols.map(c=>`<th class="${thBase} bg-blue-50" style="width:${colW}px;min-width:${colW}px">
@@ -2005,7 +2042,7 @@ export async function renderGradesGrid(teacher, classData) {
       const body = students.map((s,i) => {
         const { midRaw, finRaw, total, grade, khuna } = _calcGradeRow(s.id)
         const fg = scoreMap[s.id]?.['__force'] ?? ''
-        const displayGrade = fg || (grade > 0 ? grade.toFixed(1) : '0')
+        const displayGrade = _displayGrade(s.id, grade)
         return `<tr class="hover:bg-gray-50 transition" data-sid="${s.id}">
           <td class="${stickyL} text-center text-gray-400" style="width:28px">${i+1}</td>
           <td class="${stickyM} text-center font-mono text-gray-600" style="left:28px;width:64px">${s.student_code}</td>
@@ -2045,6 +2082,9 @@ export async function renderGradesGrid(teacher, classData) {
             ${hh?`<span class="hist-indicator absolute top-0 right-0 text-[7px] text-indigo-400 leading-none cursor-pointer px-0.5 bg-white/80 rounded-bl select-none" data-sid="${s.id}" data-col="${c.id}" title="ดูประวัติคะแนน">Δ</span>`:''}
             </td>`}).join('') : ''}
           ${showBonusCols ? `<td class="border border-amber-50 bg-amber-50/30" style="width:30px;height:30px"></td>` : ''}
+          ${showsMoral ? VOCATIONAL_MORAL_COLUMNS.map(c => `<td class="grade-moral-td border border-emerald-100 bg-emerald-50/60 text-center text-xs font-medium text-emerald-800">
+            ${formatMoralPoints(moralByStudent[s.id]?.[c.key])}
+          </td>`).join('') : ''}
           <td class="border border-amber-100 text-center bg-amber-50 font-bold text-amber-700" id="gtotal-${s.id}" style="min-width:58px">${total>0?total:'—'}</td>
           <td class="border border-purple-100 text-center bg-purple-50 font-bold text-purple-700" id="ggrade-${s.id}" style="min-width:50px">${displayGrade}</td>
           ${toggleForceGrade?`<td class="border border-rose-100 text-center bg-rose-50 cursor-pointer hover:bg-rose-100 transition force-cell" style="min-width:32px;height:30px" data-sid="${s.id}">
@@ -2310,13 +2350,12 @@ export async function renderGradesGrid(teacher, classData) {
           setTimeout(() => { mainInp.style.boxShadow = ''; mainInp.style.background = '' }, 900)
         }
         const { midRaw, finRaw, total, grade, khuna } = _calcGradeRow(sid)
-        const fg = scoreMap[sid]?.['__force'] ?? ''
         const midEl = document.getElementById(`gmid-${sid}`), finEl = document.getElementById(`gfin-${sid}`)
         if (midEl) midEl.textContent = midRaw > 0 ? _fmtAgg('mid_subtotal', midRaw, 1) : '—'
         if (finEl) finEl.textContent = finRaw > 0 ? _fmtAgg('fin_subtotal', finRaw, 1) : '—'
         const tEl = document.getElementById(`gtotal-${sid}`), gEl = document.getElementById(`ggrade-${sid}`), kEl = document.getElementById(`gkhuna-${sid}`)
         if (tEl) tEl.textContent = total > 0 ? total : '—'
-        if (gEl) gEl.textContent = fg || (grade > 0 ? grade.toFixed(1) : '0')
+        if (gEl) gEl.textContent = _displayGrade(sid, grade)
         if (kEl) { kEl.textContent = khuna.label; kEl.className = `border border-emerald-100 text-center bg-emerald-50 text-xs font-medium ${khuna.cls}` }
         showToast(`ปรับคะแนนอัตโนมัติ → ${result.score} (จากคอลัมน์ปรับคะแนน) ✅`, 'success')
       }
@@ -2413,7 +2452,6 @@ export async function renderGradesGrid(teacher, classData) {
             gradeInp.style.background='#f0fdf4'
             setTimeout(()=>{gradeInp.style.boxShadow='';gradeInp.style.background=''},900)
             const{midRaw:mRaw,finRaw:fRaw,total,grade,khuna}=_calcGradeRow(sid)
-            const fg=scoreMap[sid]?.['__force']??''
             const midEl=document.getElementById(`gmid-${sid}`)
             const finEl=document.getElementById(`gfin-${sid}`)
             if(midEl)midEl.textContent=mRaw>0?_fmtAgg('mid_subtotal', mRaw, 1):'—'
@@ -2422,7 +2460,7 @@ export async function renderGradesGrid(teacher, classData) {
             const gEl=document.getElementById(`ggrade-${sid}`)
             const kEl=document.getElementById(`gkhuna-${sid}`)
             if(tEl)tEl.textContent=total>0?total:'—'
-            if(gEl)gEl.textContent=fg||(grade>0?grade.toFixed(1):'0')
+            if(gEl)gEl.textContent=_displayGrade(sid, grade)
             if(kEl){kEl.textContent=khuna.label;kEl.className=`border border-emerald-100 text-center bg-emerald-50 text-xs font-medium ${khuna.cls}`}
             await _applyOverrideIfNeeded(sid,colId)
           }catch{showToast('บันทึกไม่สำเร็จ','error')}
@@ -2512,7 +2550,7 @@ export async function renderGradesGrid(teacher, classData) {
           if (st) st.special_result = grade || null
           const {grade: calcGrade} = _calcGradeRow(sid)
           const gEl = document.getElementById(`ggrade-${sid}`)
-          if(gEl) gEl.textContent = grade || (calcGrade>0?calcGrade.toFixed(1):'0')
+          if(gEl) gEl.textContent = _displayGrade(sid, calcGrade)
           // update cell
           const span = cell.querySelector('span')
           if(span){span.textContent=grade||'+';span.className=`text-xs font-bold ${grade?'text-rose-600':'text-rose-200'}`}
@@ -2694,6 +2732,10 @@ export async function renderGradesGrid(teacher, classData) {
           <button id="grade-filter-clear" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-gray-500 hover:bg-white hover:text-indigo-600 transition">ล้างตัวกรอง</button>
         </div>
       </div>
+      ${includesMoral || moralLoadFailed ? `<div class="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-xs text-emerald-900" role="status">
+        ${includesMoral ? 'คะแนนรวมเต็ม 100 · เทียบคะแนนรายวิชาเป็น 80 คะแนน · คุณธรรม 20 คะแนน' : ''}
+        ${moralLoadFailed ? ' · โหลดคะแนนคุณธรรมไม่สำเร็จ กรุณาเปิดหน้าคะแนนใหม่' : (missingMoralCount ? ` · รอคะแนนคุณธรรมจากระบบกลาง ${missingMoralCount} คน` : '')}
+      </div>` : ''}
       <div id="grade-togglebar" class="flex border-b border-gray-100 bg-white flex-shrink-0 min-h-[42px]"></div>
       <div class="flex-1 overflow-auto" id="grade-grid-wrap"></div>
     </div>`)

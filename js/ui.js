@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1289'
+import { APP_VERSION } from './version.js?v=10.22.1290'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,11 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1290': [
+    'เพิ่มหน้า “จัดการคะแนน ปวช.” สำหรับเปิด–ปิดการแสดงคะแนนคุณธรรมแยกตามกลุ่มสามัญและศาสนา โดยศาสนา ปวช. ซ่อนไว้เป็นค่าเริ่มต้น',
+    'สามัญ ปวช. เทียบคะแนนรายวิชาเป็น 80 คะแนน รวมความสะอาด 15 และละหมาด 5 จากระบบกลางในหน้าบันทึกคะแนนและเอกสาร ปพ.5',
+    'แสดงช่องที่ยังไม่มีคะแนนระบบกลางและรอข้อมูลครบก่อนแสดงเกรด โดยเริ่มใช้กับภาคเรียนปัจจุบัน',
+  ],
   '10.22.1289': [
     'เลือกแหล่งนำเข้าคะแนนความสะอาด ZeroWaste ได้ทั้งรายห้องและรายนักเรียน โดยตั้งต้นเป็นรายห้อง',
     'ตรวจตัวอย่างแล้วจึงยืนยันนำเข้าคะแนนจากรอบที่ยืนยันแล้วหรือคะแนนรวมภาคเรียน พร้อมตัวเลือกเขียนทับ',
