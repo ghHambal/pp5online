@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1291'
+import { APP_VERSION } from './version.js?v=10.22.1292'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1292': [
+    'แก้คะแนนรวม ปวช. ให้บวกคะแนนกลางภาค ปลายภาค และคุณธรรมตามคะแนนเต็มจริงที่ตั้งไว้',
+    'ปรับการคิดเกรดและเอกสาร ปพ.5 ให้ใช้คะแนนเต็มเดียวกับหน้าบันทึกคะแนน',
+  ],
   '10.22.1291': [
     'คะแนนความสะอาด ZeroWaste: จับคู่คะแนนรายห้องด้วย lookup เพื่อให้ตรวจตัวอย่างได้เร็วขึ้น',
     'เมื่อนำเข้าคะแนนเป็นชุด ซิงก์เข้าสมุดคะแนนรายวิชาครั้งเดียวต่อห้องที่เกี่ยวข้อง',

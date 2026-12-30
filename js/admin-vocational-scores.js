@@ -30,7 +30,7 @@ export async function renderAdminVocationalScores() {
             <span>
               <span class="block font-semibold text-gray-900">${settings.label}</span>
               <span class="mt-1 block text-sm text-gray-600">${group === 'ACDMVOC'
-                ? 'คะแนนรายวิชา 80 · ความสะอาด 15 · ละหมาด 5'
+                ? 'รวมคะแนนรายวิชาตามคะแนนเต็มที่ตั้งไว้ · ความสะอาด 15 · ละหมาด 5'
                 : 'แสดงคะแนนจากระบบกลางเพื่อประกอบการพิจารณา โดยใช้เกณฑ์ตัดเกรดเดิม'}</span>
             </span>
             <span class="flex shrink-0 items-center gap-2 text-sm font-medium text-gray-700">

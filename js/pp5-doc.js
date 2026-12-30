@@ -16,8 +16,8 @@ import { openHtmlPrintOverlay } from './print-overlay.js'
 import { _readingGrade, applyReadingGradesFromConfig } from './teacher-views-utils.js'
 import { isLifeSkillGroup } from './skill-groups.js'
 import {
-  VOCATIONAL_MORAL_COLUMNS, VOCATIONAL_COURSE_MAX, VOCATIONAL_MORAL_MAX,
-  formatMoralPoints, vocationalCoursePoints, vocationalMoralApplies, vocationalMoralTotal,
+  VOCATIONAL_MORAL_COLUMNS, VOCATIONAL_MORAL_MAX,
+  formatMoralPoints, vocationalMoralApplies, vocationalMoralTotal,
 } from './vocational-moral.js'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -1791,7 +1791,7 @@ function _buildPage1VOC(d) {
   const _hideScores = !!window._pp5HideScores
 
   const courseMax = scoreColumns.reduce((sum, col) => sum + (Number(col.max_score) || 0), 0)
-  const maxTotal = (weightedMoral ? VOCATIONAL_COURSE_MAX : courseMax) + moralMax
+  const maxTotal = courseMax + moralMax
   const gradeCounts = { 4:0, '3.5':0, 3:0, '2.5':0, 2:0, '1.5':0, 1:0, 0:0 }
   const specialCounts = { 'ข.ร.':0, 'ข.ส.':0, 'ม.ส.':0, 'ข.ป.':0 }
   let passCount = 0, failCount = 0, examCount = 0
@@ -1809,7 +1809,7 @@ function _buildPage1VOC(d) {
       const forced = st.special_result
       const moral = weightedMoral ? vocationalMoralTotal(moralScores[st.id]) : Number(moralScores[st.id]) || 0
       const courseRaw = scoreColumns.reduce((sum, col) => sum + (Number(stScores[col.id]) || 0), 0)
-      const coursePoints = weightedMoral ? vocationalCoursePoints(courseRaw, courseMax) : courseRaw
+      const coursePoints = courseRaw
       if (weightedMoral && !forced && (moral == null || !_vocCourseComplete(scoreColumns, stScores))) continue
       const total = coursePoints + (moral ?? 0)
       const pct = ((weightedMoral ? scoreForGrade(d.roundSettings, total) : total) / maxTotal) * 100
@@ -2072,7 +2072,7 @@ function _buildScorePageVOC(d, chunk, startNo) {
   const { teacher, deptHeadName, scoreColumns: objCols, scoreMap, weightedMoral, moralScores, moralMax, moralColName, roundSettings } = d
   const forcedGradeColor = roundSettings?.forcedGradeColor === 'black' ? 'black' : 'red'
   const objMax = objCols.reduce((sum, col) => sum + (Number(col.max_score) || 0), 0)
-  const denom = (weightedMoral ? VOCATIONAL_COURSE_MAX : objMax) + moralMax
+  const denom = objMax + moralMax
   const moralColumns = weightedMoral ? VOCATIONAL_MORAL_COLUMNS : [{ label: moralColName, max: moralMax }]
   const _hideScores = !!window._pp5HideScores
 
@@ -2087,7 +2087,7 @@ function _buildScorePageVOC(d, chunk, startNo) {
     const sc = scoreMap[st.id] ?? {}
     const objScores = objCols.map(c => displayScore(d.roundSettings, roundKey(c), sc[c.id], c.column_type === 'derived' ? 2 : 1))
     const objSum = objCols.reduce((sum, col) => sum + (Number(sc[col.id]) || 0), 0)
-    const coursePoints = weightedMoral ? vocationalCoursePoints(objSum, objMax) : objSum
+    const coursePoints = objSum
     const moral = weightedMoral ? vocationalMoralTotal(moralScores[st.id]) : Number(moralScores[st.id]) || 0
     const total = coursePoints + (moral ?? 0)
     const specialResult = _normalizeVocSpecialResult(st.special_result)
@@ -2138,11 +2138,11 @@ function _buildScorePageVOC(d, chunk, startNo) {
           </tr>
           <tr class="voc-h-vertical">
             ${objCols.map(c => `<th class="voc-c-obj"><div class="voc-vtext">${_vsplit(c.assignment_name??'')}</div></th>`).join('')}
-            <th class="voc-c-sum80"><div class="voc-vtext">${weightedMoral ? 'คะแนนเก็บ<br>เทียบเต็ม 80' : 'รวม<br>คะแนนเก็บ'}</div></th>
+            <th class="voc-c-sum80"><div class="voc-vtext">รวม<br>คะแนนเก็บ</div></th>
             ${weightedMoral ? moralColumns.map(c => `<th class="voc-c-moral"><div class="voc-vtext">${c.label}</div></th>`).join('') : ''}
           </tr>
           <tr class="voc-h-score">
-            ${objCols.map(c => `<th>${c.max_score??''}</th>`).join('')}<th>${weightedMoral ? VOCATIONAL_COURSE_MAX : objMax || ''}</th>
+            ${objCols.map(c => `<th>${c.max_score??''}</th>`).join('')}<th>${objMax || ''}</th>
             ${moralColumns.map(c => `<th>${c.max || ''}</th>`).join('')}<th>${denom||''}</th>
           </tr>
         </thead>
