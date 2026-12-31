@@ -5,6 +5,10 @@ import {
   computeMySavingsSummary,
   getPsychologicalFeedback,
 } from '../js/council-member-hub.js'
+import {
+  PREVIEW_ROLE_PRESETS,
+  buildPreviewState,
+} from '../js/council-role-preview.js'
 
 test('computeMandatoryAttendanceSummary computes all 4 pillars and respects excused and countAsr', () => {
   const dailyDutyRows = [
@@ -155,4 +159,71 @@ test('getPsychologicalFeedback produces tailored non-empty Thai messages for eve
   })
   assert.equal(pendingSavings.savings.tone, 'gold')
   assert.match(pendingSavings.savings.message, /2 สัปดาห์/)
+})
+
+test('buildPreviewState builds valid isolated presets for all 6 roles without mutating realCtx', () => {
+  const realCtx = {
+    role: 'admin',
+    isAdmin: true,
+    cfg: { council_min_attendance_pct: '80' },
+    positions: [],
+    members: [],
+    elections: [],
+    officers: [],
+  }
+  const realCtxSnapshot = JSON.stringify(realCtx)
+  assert.equal(PREVIEW_ROLE_PRESETS.length, 6)
+
+  for (const preset of PREVIEW_ROLE_PRESETS) {
+    const built = buildPreviewState(preset.key, realCtx, 42)
+    assert.ok(built && built.ctx && built.data, `preset ${preset.key} should build state`)
+  }
+  assert.equal(buildPreviewState('unknown_role', realCtx, 42), null)
+  assert.equal(JSON.stringify(realCtx), realCtxSnapshot)
+
+  const mSafe = buildPreviewState('member_m_safe', realCtx, 42)
+  const mSafeAtt = computeMandatoryAttendanceSummary({
+    dailyDutyRows: mSafe.data.myDailyDutyOverview.records,
+    activities: mSafe.data.mySummaryData.activities,
+    myAttendanceIds: new Set(mSafe.data.mySummaryData.myAttendance.map(r => r.activity_id)),
+    countAsr: false,
+    minAttendancePct: 80,
+  })
+  const mSafeSav = computeMySavingsSummary({ snapshot: mSafe.data.councilSavingsSnapshot })
+  assert.equal(mSafe.ctx.membership[0].council_positions.gender, 'M')
+  assert.equal(mSafeAtt.overall.isOverLimit, false)
+  assert.ok(['safe', 'excellent'].includes(mSafeAtt.overall.statusBand))
+  assert.equal(mSafeSav.depositedThisWeek, true)
+
+  const wWatch = buildPreviewState('member_w_watch', realCtx, 42)
+  const wWatchAtt = computeMandatoryAttendanceSummary({
+    dailyDutyRows: wWatch.data.myDailyDutyOverview.records,
+    activities: wWatch.data.mySummaryData.activities,
+    myAttendanceIds: new Set(wWatch.data.mySummaryData.myAttendance.map(r => r.activity_id)),
+    countAsr: false,
+    minAttendancePct: 80,
+  })
+  assert.equal(wWatch.ctx.membership[0].council_positions.gender, 'W')
+  assert.equal(wWatchAtt.overall.statusBand, 'watch')
+  assert.equal(wWatchAtt.overall.isOverLimit, false)
+
+  const over20 = buildPreviewState('member_over20', realCtx, 42)
+  const over20Att = computeMandatoryAttendanceSummary({
+    dailyDutyRows: over20.data.myDailyDutyOverview.records,
+    activities: over20.data.mySummaryData.activities,
+    myAttendanceIds: new Set(over20.data.mySummaryData.myAttendance.map(r => r.activity_id)),
+    countAsr: false,
+    minAttendancePct: 80,
+  })
+  assert.equal(over20Att.overall.statusBand, 'over_limit')
+  assert.equal(over20Att.overall.isOverLimit, true)
+
+  const general = buildPreviewState('student_general', realCtx, 42)
+  assert.equal(general.ctx.membership.length, 0)
+  assert.equal(general.ctx.isAdmin, false)
+
+  const advisor = buildPreviewState('council_advisor', realCtx, 42)
+  assert.equal(advisor.ctx.role, 'teacher')
+  assert.equal(advisor.ctx.isCouncilAdvisor, true)
+  assert.equal(advisor.ctx.isAdmin, false)
 })

@@ -6,7 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1297'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1298'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -20,6 +20,12 @@ import {
   renderMemberSavingsView,
   renderMemberSummaryDetailView,
 } from './council-member-hub.js'
+import {
+  PREVIEW_ROLE_PRESETS,
+  buildPreviewState,
+  renderRolePreviewBanner,
+  openRolePreviewPickerModal,
+} from './council-role-preview.js'
 import {
   getCertificateTemplates, createCertificateTemplate, deleteCertificateTemplate, updateCertificateTemplateLayout,
   issueCertificate as issueCentralCertificate, getCertificatesBySource,
@@ -246,6 +252,9 @@ let councilSavingsBusy = false
 let myDailyDutyOverview = null // { unavailable, membership_id, records } | null
 let memberHubLoading = false
 let memberHubLoadedTermId = null
+let realCtx = null
+let previewRoleKey = null
+let previewBackup = null
 let councilOfficerModalRole = null
 const attendanceByActivity = {} // { [activityId]: Set<studentId> }
 let ylaEvents = null
@@ -445,6 +454,12 @@ async function init() {
   const canMemberCheckIn = role === 'student' && !!student && membership.some(m => m.status === 'active')
   memberCheckinButton?.classList.toggle('hidden', !canMemberCheckIn)
   if (canMemberCheckIn) memberCheckinButton?.addEventListener('click', () => openCouncilHubQrScanner())
+  realCtx = ctx
+  const previewBtn = document.getElementById('council-role-preview-btn')
+  if (previewBtn) {
+    previewBtn.classList.toggle('hidden', !canUseRolePreview())
+    previewBtn.addEventListener('click', () => openCouncilRolePreviewPicker())
+  }
   electionYear = electionYearForTerm
   syncCouncilThemeSide()
   window.addEventListener('popstate', () => {
@@ -465,6 +480,114 @@ function isActiveCouncilMember() {
 
 function isRegularCouncilMember() {
   return Boolean(isActiveCouncilMember() && !ctx.isAdmin && !ctx.isCouncilAdvisor && !ctx.isChair)
+}
+
+function canUseRolePreview() {
+  return Boolean(realCtx && (realCtx.isAdmin || realCtx.isCouncilAdvisor))
+}
+
+function isRolePreviewActive() {
+  return Boolean(previewRoleKey)
+}
+
+function openCouncilRolePreviewPicker() {
+  if (!canUseRolePreview()) return
+  openRolePreviewPickerModal({
+    activeKey: previewRoleKey,
+    onSelect: key => { if (key) enterRolePreview(key); else exitRolePreview() },
+    esc,
+  })
+}
+
+function enterRolePreview(presetKey) {
+  if (!canUseRolePreview()) return
+  const built = buildPreviewState(presetKey, realCtx, selectedCouncilTermId)
+  if (!built) return
+  if (!previewBackup) {
+    previewBackup = {
+      ctx: realCtx,
+      announcements,
+      myAcks,
+      myRoutines,
+      myRoutineLogDone,
+      myAssignments,
+      mySummaryData,
+      myDailyDutyOverview,
+      councilSavingsSnapshot,
+      councilSavingsTermId,
+      councilSavingsLoadError,
+      evaluations,
+      evalCriteria,
+      activities,
+      memberHubLoadedTermId,
+      activeView,
+    }
+  }
+  previewRoleKey = presetKey
+  ctx = built.ctx
+  announcements = built.data.announcements
+  myAcks = built.data.myAcks
+  myRoutines = built.data.myRoutines
+  myRoutineLogDone = built.data.myRoutineLogDone
+  myAssignments = built.data.myAssignments
+  mySummaryData = built.data.mySummaryData
+  myDailyDutyOverview = built.data.myDailyDutyOverview
+  councilSavingsSnapshot = built.data.councilSavingsSnapshot
+  councilSavingsTermId = selectedCouncilTermId
+  councilSavingsLoadError = false
+  evaluations = built.data.evaluations
+  evalCriteria = built.data.evalCriteria
+  activities = built.data.activities
+  memberHubLoadedTermId = selectedCouncilTermId
+  mobileSheetGroup = null
+  desktopNavOpenGroup = null
+  document.getElementById('council-member-checkin')?.classList.toggle('hidden', !isActiveCouncilMember())
+  syncCouncilThemeSide()
+  setActiveView('overview', { pushHistory: false })
+  render()
+  const preset = PREVIEW_ROLE_PRESETS.find(p => p.key === presetKey)
+  if (preset) showToast(`กำลังจำลองมุมมอง: ${preset.shortLabel}`, 'info')
+}
+
+function exitRolePreview() {
+  if (!previewRoleKey) return
+  const b = previewBackup
+  previewRoleKey = null
+  previewBackup = null
+  ctx = b?.ctx || realCtx
+  if (b) {
+    announcements = b.announcements
+    myAcks = b.myAcks
+    myRoutines = b.myRoutines
+    myRoutineLogDone = b.myRoutineLogDone
+    myAssignments = b.myAssignments
+    mySummaryData = b.mySummaryData
+    myDailyDutyOverview = b.myDailyDutyOverview
+    councilSavingsSnapshot = b.councilSavingsSnapshot
+    councilSavingsTermId = b.councilSavingsTermId
+    councilSavingsLoadError = b.councilSavingsLoadError
+    evaluations = b.evaluations
+    evalCriteria = b.evalCriteria
+    activities = b.activities
+    memberHubLoadedTermId = b.memberHubLoadedTermId
+    setActiveView(b.activeView || 'overview', { pushHistory: false })
+  }
+  mobileSheetGroup = null
+  desktopNavOpenGroup = null
+  document.getElementById('council-member-checkin')?.classList.toggle('hidden', !isActiveCouncilMember())
+  syncCouncilThemeSide()
+  render()
+  showToast('กลับสู่มุมมองจริงแล้ว', 'success')
+}
+
+function renderPreviewBanner() {
+  const el = document.getElementById('council-preview-banner')
+  if (!el) return
+  if (!previewRoleKey) { el.innerHTML = ''; return }
+  const preset = PREVIEW_ROLE_PRESETS.find(p => p.key === previewRoleKey)
+  el.innerHTML = renderRolePreviewBanner({ preset, esc })
+  el.querySelector('#btn-preview-switch-role')?.addEventListener('click', () => openCouncilRolePreviewPicker())
+  el.querySelector('#btn-preview-exit')?.addEventListener('click', () => exitRolePreview())
 }
 
 function syncCouncilThemeSide() {
@@ -490,6 +613,10 @@ function updateCouncilThemeColorMeta() {
 
 function openCouncilHubQrScanner() {
   if (!ctx?.student) return
+  if (isRolePreviewActive()) {
+    showToast('โหมดจำลอง: จำลองการเปิดกล้องสแกน QR เช็คอิน (ไม่บันทึกลงฐานข้อมูลจริง)', 'info')
+    return
+  }
   openStudentAttendanceQrScanner(ctx.student, {
     returnLabel: 'เรียบร้อย · กลับฮับสภานักเรียน',
     onSuccess: () => {
@@ -502,6 +629,7 @@ function openCouncilHubQrScanner() {
 }
 
 async function loadMemberHubData(force = false) {
+  if (isRolePreviewActive()) return
   if (!isActiveCouncilMember() || memberHubLoading) return
   const termId = selectedCouncilTermId
   if (!force && memberHubLoadedTermId === termId) return
@@ -603,6 +731,7 @@ async function refreshPendingEndorsements() {
 }
 
 async function switchCouncilTerm(termId) {
+  if (isRolePreviewActive()) exitRolePreview()
   const term = councilTerms.find(t => String(t.id) === String(termId))
   if (!term || String(term.id) === String(selectedCouncilTermId)) return
   selectedCouncilTermId = term.id
@@ -1056,6 +1185,7 @@ function renderHomeHero() {
       ${ctx.isAdmin || ctx.isCouncilAdvisor || ctx.isChair ? `
       <div class="flex flex-wrap gap-2 mt-4">
         ${ctx.isAdmin || ctx.isCouncilAdvisor ? `<button type="button" class="goto-view px-4 py-2 rounded-[10px] bg-[var(--hero-btn)] text-[var(--hero-btn-fg)] text-sm font-bold hover:opacity-90" data-view="settings">⚙️ ตั้งค่าระบบ</button>` : ''}
+        ${canUseRolePreview() && !isRolePreviewActive() ? `<button type="button" class="btn-open-role-preview px-4 py-2 rounded-[10px] bg-[var(--gold-soft)] border border-[var(--gold-soft-line)] text-[var(--gold-ink)] text-sm font-bold hover:opacity-90 inline-flex items-center gap-1.5">${councilIcon('users', 'w-4 h-4')} จำลองมุมมองหลายบทบาท</button>` : ''}
         <a href="council-election.html" target="_blank" class="px-4 py-2 rounded-[10px] bg-white/10 border border-white/25 text-white text-sm font-bold hover:bg-white/20">🗳️ หน้าลงคะแนน</a>
       </div>` : ''}
     </div>`
@@ -3416,6 +3546,7 @@ function savingsMoney(value) {
 }
 
 function loadCouncilSavingsSnapshot() {
+  if (isRolePreviewActive()) return
   if (councilSavingsLoading || !selectedCouncilTermId) return
   const termId = selectedCouncilTermId
   councilSavingsLoading = true
@@ -3928,6 +4059,7 @@ const ACT_NEXT_STATUS = { planned: 'ongoing', ongoing: 'completed' }
 const ACT_NEXT_LABEL = { planned: '▶️ เริ่มดำเนินการ', ongoing: '✅ ทำเครื่องหมายเสร็จแล้ว' }
 
 async function loadActivities() {
+  if (isRolePreviewActive()) return
   activities = await getCouncilActivities(electionYear, selectedCouncilTermId).catch(() => [])
   render()
 }
@@ -4219,16 +4351,19 @@ const ANN_TYPE_BADGE = {
 }
 
 async function loadAnnouncements() {
+  if (isRolePreviewActive()) return
   announcements = await getCouncilAnnouncements().catch(() => [])
   render()
 }
 
 async function loadMyAcks() {
+  if (isRolePreviewActive()) return
   myAcks = await getMyAnnouncementAcks(ctx.student.id).catch(() => new Set())
   render()
 }
 
 async function loadAnnouncementStats() {
+  if (isRolePreviewActive()) return
   const [counts, totalAll, totalM, totalW] = await Promise.all([
     getAnnouncementAckCounts().catch(() => ({})),
     getTotalActiveStudentCount().catch(() => 0),
@@ -4408,10 +4543,12 @@ const DECISION_LABEL = {
 }
 
 async function loadEvalCriteria() {
+  if (isRolePreviewActive()) return
   evalCriteria = await getEvaluationCriteria().catch(() => [])
   render()
 }
 async function loadEvaluations() {
+  if (isRolePreviewActive()) return
   const rows = await getCouncilEvaluations(electionYear, selectedCouncilTermId).catch(() => [])
   evaluations = Object.fromEntries(rows.map(r => [r.member_id, r]))
   if (ctx?.isAdmin || ctx?.isCouncilAdvisor) {
@@ -6403,6 +6540,7 @@ function currentWeekStart() {
 }
 
 async function loadMyDutyData() {
+  if (isRolePreviewActive()) return
   const member = ctx.membership[0]
   if (!member) { myRoutines = []; myRoutineLogDone = new Set(); myAssignments = []; render(); return }
   const [routines, assignments] = await Promise.all([
@@ -6539,6 +6677,7 @@ function showMyCouncilQr(student) {
 let mySummaryData = null // { activities, myAttendance } | null = ยังไม่โหลด
 
 async function loadMySummary() {
+  if (isRolePreviewActive()) return
   const member = ctx.membership.find(m => m.status === 'active') || ctx.membership[0]
   if (!member || !ctx.student) {
     mySummaryData = { activities: [], myAttendance: [] }
@@ -7026,6 +7165,7 @@ function render() {
   const items = getNavItems()
   if (!items.some(it => it.id === activeView)) setActiveView('overview')
   renderNav(items)
+  renderPreviewBanner()
 
   if (activeView === 'ibadatScanner') {
     content.innerHTML = '<div class="py-16 text-center text-sm text-[var(--muted)]">กำลังเปิดหน้ามอบสิทธิ์สแกนเนอร์…</div>'
@@ -7086,6 +7226,7 @@ function renderFullscreenFlow() {
 
 function wireContentEvents() {
   document.getElementById('council-term-switcher')?.addEventListener('change', e => switchCouncilTerm(e.target.value))
+  document.querySelectorAll('.btn-open-role-preview').forEach(btn => btn.addEventListener('click', () => openCouncilRolePreviewPicker()))
   document.getElementById('btn-hub-scan-qr')?.addEventListener('click', () => openCouncilHubQrScanner())
   document.getElementById('btn-hub-show-qr')?.addEventListener('click', () => {
     if (ctx?.student) showMyCouncilQr(ctx.student)
@@ -7842,6 +7983,7 @@ function wireMyDutyEvents() {
 
   document.getElementById('routine-add-form')?.addEventListener('submit', async e => {
     e.preventDefault()
+    if (isRolePreviewActive()) { showToast('โหมดจำลอง: ไม่บันทึกรูทีนลงฐานข้อมูลจริง', 'info'); return }
     const f = e.target
     const task = f.task.value.trim()
     if (!task) { showToast('กรุณากรอกงานที่ต้องทำ', 'warning'); return }
@@ -7860,6 +8002,7 @@ function wireMyDutyEvents() {
 
   document.querySelectorAll('.btn-remove-routine').forEach(btn => {
     btn.addEventListener('click', async () => {
+      if (isRolePreviewActive()) { showToast('โหมดจำลอง: ไม่ลบรูทีนในฐานข้อมูลจริง', 'info'); return }
       if (!confirm('ลบรูทีนนี้?')) return
       try { await removeRoutine(Number(btn.dataset.id)); myRoutines = null; render() }
       catch (err) { showToast('ลบไม่สำเร็จ: ' + (getFriendlyErrorMessage(err)), 'error') }
@@ -7870,6 +8013,12 @@ function wireMyDutyEvents() {
     chk.addEventListener('change', async () => {
       const routineId = Number(chk.dataset.id)
       const done = chk.checked
+      if (isRolePreviewActive()) {
+        if (done) myRoutineLogDone.add(routineId); else myRoutineLogDone.delete(routineId)
+        showToast('โหมดจำลอง: อัปเดตเฉพาะหน้าจอตัวอย่าง', 'info')
+        render()
+        return
+      }
       chk.disabled = true
       try {
         await toggleRoutineLog({ routineId, weekStart: currentWeekStart(), done })
@@ -7886,6 +8035,13 @@ function wireMyDutyEvents() {
     chk.addEventListener('change', async () => {
       const id = Number(chk.dataset.id)
       const status = chk.checked ? 'done' : 'open'
+      if (isRolePreviewActive()) {
+        const a = myAssignments.find(x => x.id === id)
+        if (a) a.status = status
+        showToast('โหมดจำลอง: อัปเดตเฉพาะหน้าจอตัวอย่าง', 'info')
+        render()
+        return
+      }
       chk.disabled = true
       try {
         await updateAssignmentStatus(id, status)
@@ -8873,6 +9029,12 @@ function wireNewsEvents() {
   document.querySelectorAll('.btn-ack-ann').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = Number(btn.dataset.id)
+      if (isRolePreviewActive()) {
+        myAcks?.add(id)
+        showToast('โหมดจำลอง: รับทราบเฉพาะหน้าจอตัวอย่าง (ไม่บันทึกลงฐานข้อมูล)', 'info')
+        render()
+        return
+      }
       btn.disabled = true; btn.textContent = 'กำลังบันทึก...'
       try {
         await ackAnnouncement({ announcementId: id, studentId: ctx.student.id })
