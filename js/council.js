@@ -6,7 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1300'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1301'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -38,6 +38,11 @@ import {
   computeStaffSavingsReport,
   renderStaffSavingsManagerView,
 } from './council-staff-hub.js'
+import {
+  filterPrintableMembers,
+  buildQuickPrintHtml,
+  renderPrintCenterHub,
+} from './council-print-center.js'
 import {
   getCertificateTemplates, createCertificateTemplate, deleteCertificateTemplate, updateCertificateTemplateLayout,
   issueCertificate as issueCentralCertificate, getCertificatesBySource,
@@ -275,6 +280,20 @@ let dutyTermSearch = ''
 let councilSavingsGender = 'all'
 let councilSavingsStatusFilter = 'all'
 let councilSavingsSelectedWeek = null
+let printCenterState = {
+  docType: 'signin',
+  termId: null,
+  gender: '',
+  positionId: '',
+  status: 'active',
+  room: '',
+  groupBy: 'none',
+  fontSize: 14,
+  pageSize: 'portrait',
+  customTitle: '',
+}
+let printCenterTermMembersCache = {}
+let printCenterLoadingTermId = null
 let realCtx = null
 let previewRoleKey = null
 let previewBackup = null
@@ -509,6 +528,10 @@ function isCouncilStaffView() {
   return Boolean(ctx && (ctx.isAdmin || ctx.isCouncilAdvisor))
 }
 
+function canAccessPrintCenter() {
+  return Boolean(ctx && (ctx.isAdmin || ctx.role === 'teacher' || ctx.isChair || ctx.membership?.length))
+}
+
 function currentTeamProposalsList() {
   return ['M', 'W'].flatMap(g => teamProposalsByGender[g] ?? [])
 }
@@ -708,6 +731,8 @@ function enterRolePreview(presetKey) {
   myAdvisorPositionIds = built.ctx.advisorPositionIds ?? []
   memberHubLoadedTermId = selectedCouncilTermId
   staffHubLoadedTermId = selectedCouncilTermId
+  printCenterState.termId = null
+  printCenterTermMembersCache = {}
   navSearchQuery = ''
   mobileSheetGroup = null
   desktopNavOpenGroup = null
@@ -757,6 +782,8 @@ function exitRolePreview() {
     setActiveView(b.activeView || 'overview', { pushHistory: false })
   }
   navSearchQuery = ''
+  printCenterState.termId = null
+  printCenterTermMembersCache = {}
   mobileSheetGroup = null
   desktopNavOpenGroup = null
   document.getElementById('council-member-checkin')?.classList.toggle('hidden', !isActiveCouncilMember())
@@ -928,6 +955,8 @@ async function switchCouncilTerm(termId) {
   councilSavingsSelectedWeek = null
   councilSavingsGender = 'all'
   councilSavingsStatusFilter = 'all'
+  printCenterState.termId = null
+  printCenterTermMembersCache = {}
   myDailyDutyOverview = null
   memberHubLoadedTermId = null
   mySummaryData = null
@@ -1168,7 +1197,10 @@ function getNavItems() {
   if (isTeacherStaff) items.push({ id: 'interview', icon: '🗓️', svg: 'calendar', label: 'สัมภาษณ์', group: 'teacherWork' })
   if (isTeacherStaff) items.push({ id: 'appoint', icon: '✅', svg: 'clipboard', label: 'แต่งตั้งสมาชิก', group: 'teacherWork' })
   if (isTeacherStaff) items.push({ id: 'candidateAdmin', icon: '🗳️', svg: 'vote', label: 'จัดการผู้สมัครประธาน', group: 'teacherWork' })
-  if (isTeacherStaff) items.push({ id: 'printCenter', icon: '🖨️', svg: 'clipboard', label: 'พิมพ์ใบรายชื่อ', group: 'teacherWork' })
+  if (canAccessPrintCenter()) {
+    const printGroup = isTeacherStaff ? 'teacherWork' : regularMember ? 'hub' : ctx.isChair ? 'council' : 'resources'
+    items.push({ id: 'printCenter', icon: '🖨️', svg: 'clipboard', label: 'พิมพ์ใบรายชื่อ', group: printGroup })
+  }
   // สมาชิกสภาไม่ควรเห็นแท็บ "งานครู" — ย้ายประเมิน/เกียรติบัตรไปอยู่กลุ่มงานของตัวเอง
   if (isTeacherStaff || ctx.membership.length) {
     items.push({ id: 'eval', icon: '🎖️', svg: 'award', label: 'ประเมิน/เกียรติบัตร', group: isStudent ? (regularMember ? 'mywork' : 'council') : 'teacherWork' })
@@ -7458,18 +7490,39 @@ function printMemberRoster({ gender = '', positionId = '', status = '', room = '
 }
 
 function renderPrintCenterView() {
-  return `<div class="space-y-4"><div class="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-5"><h2 class="font-bold text-[var(--ink)]">ศูนย์พิมพ์ใบรายชื่อสมาชิกสภานักเรียน</h2><p class="text-xs text-[var(--muted)] mt-1">เลือกวาระ เพศ ฝ่าย สถานะ ห้อง รูปแบบการจัดกลุ่ม และชนิดเอกสารก่อนพิมพ์</p><div class="grid grid-cols-2 lg:grid-cols-3 gap-2 mt-4">
-    <select id="print-member-term" class="col-span-2 lg:col-span-3 border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]">${councilTerms.map(term => `<option value="${term.id}" ${String(term.id) === String(selectedCouncilTermId) ? 'selected' : ''}>${esc(term.term_label)}${term.status === 'active' ? ' — วาระปัจจุบัน' : ''}</option>`).join('')}</select>
-    <select id="print-member-gender" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="">ทุกเพศ</option><option value="M">นักเรียนชาย</option><option value="W">นักเรียนหญิง</option></select>
-    <select id="print-member-position" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="">ทุกฝ่าย/ตำแหน่ง</option>${ctx.positions.filter(p => !ctx.isCouncilAdvisor || ctx.isAdmin || (ctx.advisorPositionIds ?? []).map(Number).includes(Number(p.id))).map(p => `<option value="${p.id}">${esc(GENDER_LABEL[p.gender])} — ${esc(p.position_name)}</option>`).join('')}</select>
-    <select id="print-member-status" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="">ทุกสถานะ</option><option value="active">ปฏิบัติหน้าที่</option><option value="designate">ว่าที่สมาชิก</option><option value="ended">หมดวาระ</option></select>
-    <input id="print-member-room" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]" placeholder="ทุกห้อง หรือพิมพ์ชื่อห้อง">
-    <select id="print-member-group" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="gender_position">แยกเพศและฝ่าย</option><option value="gender">แยกตามเพศ</option><option value="position">แยกตามฝ่าย</option><option value="room">แยกตามห้อง</option><option value="none" selected>รวมรายชื่อเดียว</option></select>
-    <select id="print-member-format" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="register">ทะเบียนสมาชิก/ข้อมูลแต่งตั้ง</option><option value="attendance" selected>ใบลงชื่อ/บันทึกการเข้าร่วม</option></select>
-    <select id="print-member-font-size" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="11">ตัวอักษร 11 pt</option><option value="12">ตัวอักษร 12 pt</option><option value="14">ตัวอักษร 14 pt</option><option value="16" selected>ตัวอักษร 16 pt</option><option value="18">ตัวอักษร 18 pt</option></select>
-    <select id="print-member-page-size" class="border border-[var(--line)] rounded-xl px-3 py-2.5 text-sm bg-[var(--surface)]"><option value="landscape">A4 แนวนอน</option><option value="portrait" selected>A4 แนวตั้ง</option></select>
-  </div><p id="print-member-format-help" class="text-xs text-[var(--muted)] mt-3">ใบลงชื่อ/บันทึกการเข้าร่วมจะเปิดหน้าจัดการหัวใบรายชื่อแบบเดียวกับกิจกรรม YLA ก่อนพิมพ์</p><button type="button" id="btn-print-members" class="w-full mt-3 rounded-xl bg-[var(--primary)] text-white px-4 py-3 text-sm font-bold">🖨️ สร้างใบลงชื่อจากรายชื่อวาระที่เลือก</button></div>
-  ${ctx.isCouncilAdvisor && !ctx.isAdmin ? '' : `<div class="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-5"><h3 class="text-sm font-bold text-[var(--ink)]">ใบรายชื่อผู้สมัครประธานสภา</h3><div class="grid sm:grid-cols-2 gap-3 mt-3">${['M','W'].map(g => `<button type="button" class="btn-print-candidates rounded-xl border border-[var(--primary-45)] p-4 text-left" data-gender="${g}"><span class="text-2xl">🗳️</span><p class="text-sm font-bold mt-2">ผู้สมัครประธาน${GENDER_LABEL[g]}</p><p class="text-xs text-[var(--muted)]">หมายเลข ชื่อ ห้อง และสถานะ</p></button>`).join('')}</div></div>`}</div>`
+  if (!canAccessPrintCenter()) {
+    return '<div class="py-16 text-center text-sm text-[var(--muted)]">หน้านี้สำหรับครูที่ปรึกษา ประธานสภา และสมาชิกสภานักเรียน</div>'
+  }
+  const activeTermId = printCenterState.termId || selectedCouncilTermId
+  const sameAsCurrent = String(activeTermId) === String(selectedCouncilTermId)
+  let sourceMembers = []
+  let loadingTermMembers = false
+  if (sameAsCurrent || isRolePreviewActive()) {
+    sourceMembers = membersVisibleToCouncilAdvisor(ctx.members ?? [])
+  } else if (activeTermId && printCenterTermMembersCache[activeTermId]) {
+    sourceMembers = membersVisibleToCouncilAdvisor(printCenterTermMembersCache[activeTermId])
+  } else if (activeTermId) {
+    loadingTermMembers = true
+    if (String(printCenterLoadingTermId) !== String(activeTermId)) {
+      printCenterLoadingTermId = activeTermId
+      getCouncilMembers(null, Number(activeTermId))
+        .then(rows => { printCenterTermMembersCache[activeTermId] = rows ?? [] })
+        .catch(() => { printCenterTermMembersCache[activeTermId] = [] })
+        .finally(() => {
+          if (String(printCenterLoadingTermId) === String(activeTermId)) printCenterLoadingTermId = null
+          render()
+        })
+    }
+  }
+  return renderPrintCenterHub({
+    ctx,
+    terms: councilTerms,
+    selectedTermId: selectedCouncilTermId,
+    state: printCenterState,
+    visibleMembers: sourceMembers,
+    loadingTermMembers,
+    esc,
+  })
 }
 
 const COUNCIL_ATTENDANCE_ROSTER_SETTINGS_KEY = 'pp5-council-attendance-roster-settings-v1'
@@ -7933,53 +7986,159 @@ function wireContentEvents() {
       button.disabled = false
     }
   })
-  document.querySelectorAll('.btn-print-candidates').forEach(btn => btn.addEventListener('click', async () => {
-    const gender = btn.dataset.gender; const election = electionOf(gender)
-    if (election && adminCandidatesByGender[gender] === null) adminCandidatesByGender[gender] = await getCandidatesForElectionAdmin(election.id).catch(() => [])
-    printCandidateRoster(gender)
+  document.querySelectorAll('[data-print-doc-type]').forEach(btn => btn.addEventListener('click', () => {
+    const nextType = btn.dataset.printDocType || 'signin'
+    printCenterState.docType = nextType
+    if (nextType === 'candidates' && !printCenterState.gender) printCenterState.gender = 'M'
+    render()
   }))
-  const printFormat = document.getElementById('print-member-format')
-  const printButton = document.getElementById('btn-print-members')
-  const updatePrintFormatHint = () => {
-    const attendance = printFormat?.value !== 'register'
-    const help = document.getElementById('print-member-format-help')
-    if (help) help.textContent = attendance
-      ? 'ใบลงชื่อจะดึงสมาชิกจากวาระที่เลือก แล้วเปิดตัวจัดการหัวใบแบบเดียวกับกิจกรรม YLA'
-      : 'ทะเบียนสมาชิกจะแสดงข้อมูลของวาระที่เลือกตามตัวกรอง'
-    if (printButton) printButton.textContent = attendance ? '🖨️ สร้างใบลงชื่อจากรายชื่อวาระที่เลือก' : '🖨️ พิมพ์ทะเบียนสมาชิกตามตัวกรอง'
-  }
-  printFormat?.addEventListener('change', updatePrintFormatHint)
-  printButton?.addEventListener('click', async () => {
-    if (printButton.disabled) return
-    const term = councilTerms.find(item => String(item.id) === String(document.getElementById('print-member-term')?.value))
-    if (!term) { showToast('ไม่พบวาระที่เลือก กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง', 'warning'); return }
-    const filters = {
-      gender: document.getElementById('print-member-gender')?.value || '',
-      positionId: document.getElementById('print-member-position')?.value || '',
-      status: document.getElementById('print-member-status')?.value || '',
-      room: document.getElementById('print-member-room')?.value?.trim() || '',
-      groupBy: document.getElementById('print-member-group')?.value || 'none',
-      format: printFormat?.value || 'attendance',
-      fontSize: document.getElementById('print-member-font-size')?.value || 16,
-      pageSize: document.getElementById('print-member-page-size')?.value || 'portrait',
+  document.querySelectorAll('[data-print-gender]').forEach(btn => btn.addEventListener('click', () => {
+    printCenterState.gender = btn.dataset.printGender || ''
+    printCenterState.positionId = ''
+    render()
+  }))
+  document.getElementById('print-member-term')?.addEventListener('change', e => {
+    printCenterState.termId = e.target.value || null
+    render()
+  })
+  document.getElementById('print-member-position')?.addEventListener('change', e => {
+    printCenterState.positionId = e.target.value || ''
+    render()
+  })
+  document.getElementById('print-member-status')?.addEventListener('change', e => {
+    printCenterState.status = e.target.value
+    render()
+  })
+  document.getElementById('print-member-group')?.addEventListener('change', e => {
+    printCenterState.groupBy = e.target.value || 'none'
+    render()
+  })
+  document.getElementById('print-member-font-size')?.addEventListener('change', e => {
+    printCenterState.fontSize = Number(e.target.value) || 14
+    render()
+  })
+  document.getElementById('print-member-page-size')?.addEventListener('change', e => {
+    printCenterState.pageSize = e.target.value === 'landscape' ? 'landscape' : 'portrait'
+    render()
+  })
+  document.getElementById('print-custom-title')?.addEventListener('input', e => {
+    printCenterState.customTitle = e.target.value
+    const cursor = e.target.selectionStart
+    render()
+    const nextEl = document.getElementById('print-custom-title')
+    nextEl?.focus()
+    nextEl?.setSelectionRange(cursor, cursor)
+  })
+  document.getElementById('print-member-room')?.addEventListener('input', e => {
+    printCenterState.room = e.target.value
+    const cursor = e.target.selectionStart
+    render()
+    const nextEl = document.getElementById('print-member-room')
+    nextEl?.focus()
+    nextEl?.setSelectionRange(cursor, cursor)
+  })
+
+  const getPrintCenterMembers = async termId => {
+    if (String(termId) === String(selectedCouncilTermId) || isRolePreviewActive()) {
+      return membersVisibleToCouncilAdvisor(ctx.members ?? [])
     }
-    printButton.disabled = true
-    printButton.textContent = 'กำลังโหลดรายชื่อวาระที่เลือก…'
+    if (!printCenterTermMembersCache[termId]) {
+      printCenterTermMembersCache[termId] = await getCouncilMembers(null, Number(termId))
+    }
+    return membersVisibleToCouncilAdvisor(printCenterTermMembersCache[termId])
+  }
+
+  document.getElementById('btn-print-quick')?.addEventListener('click', async e => {
+    const btn = e.currentTarget
+    if (btn.disabled) return
+    const activeTermId = printCenterState.termId || selectedCouncilTermId
+    const term = councilTerms.find(item => String(item.id) === String(activeTermId)) || selectedCouncilTerm()
+    const origText = btn.textContent
+    btn.disabled = true
+    btn.textContent = 'กำลังจัดเตรียมใบรายชื่อ…'
     try {
-      const members = membersVisibleToCouncilAdvisor(await getCouncilMembers(null, Number(term.id)))
-      const filteredMembers = members.filter(member =>
-        (!filters.gender || normalizeGender(member.council_positions?.gender) === filters.gender || normalizeGender(member.students?.gender) === filters.gender) &&
-        (!filters.positionId || String(member.position_id) === String(filters.positionId)) &&
-        (!filters.status || member.status === filters.status) &&
-        (!filters.room || String(member.students?.main_room || '').toLocaleLowerCase('th').includes(filters.room.toLocaleLowerCase('th')))
-      )
-      if (filters.format === 'attendance') openHistoricalCouncilAttendanceEditor(term, filteredMembers)
-      else printMemberRoster({ ...filters, members: filteredMembers, term })
+      if (printCenterState.docType === 'candidates') {
+        const g = printCenterState.gender || 'M'
+        let list = []
+        if (isRolePreviewActive()) {
+          list = (ctx.members ?? []).filter(m => normalizeGender(m.council_positions?.gender) === g).slice(0, 3).map((m, idx) => ({
+            ballot_number: idx + 1,
+            students: m.students,
+            status: 'published',
+          }))
+        } else {
+          const election = electionOf(g)
+          if (election) {
+            list = isCouncilStaffView()
+              ? (adminCandidatesByGender[g] ?? await getCandidatesForElectionAdmin(election.id).catch(() => []))
+              : (candidatesByGender[g] ?? await getCandidatesForElection(election.id).catch(() => []))
+          }
+        }
+        openHtmlPrintOverlay(buildQuickPrintHtml({
+          docType: 'candidates',
+          candidates: list,
+          term,
+          gender: g,
+          fontSize: printCenterState.fontSize,
+          pageSize: printCenterState.pageSize,
+          customTitle: printCenterState.customTitle,
+          isStaff: isCouncilStaffView(),
+          esc,
+        }))
+        return
+      }
+      const allMembers = await getPrintCenterMembers(activeTermId)
+      const filteredMembers = filterPrintableMembers({
+        members: allMembers,
+        gender: printCenterState.gender,
+        positionId: printCenterState.positionId,
+        status: printCenterState.status,
+        room: printCenterState.room,
+      })
+      const posName = (ctx.positions || []).find(p => String(p.id) === String(printCenterState.positionId))?.position_name || ''
+      openHtmlPrintOverlay(buildQuickPrintHtml({
+        docType: printCenterState.docType,
+        members: filteredMembers,
+        term,
+        gender: printCenterState.gender,
+        positionName: posName,
+        status: printCenterState.status,
+        room: printCenterState.room,
+        groupBy: printCenterState.groupBy,
+        fontSize: printCenterState.fontSize,
+        pageSize: printCenterState.pageSize,
+        customTitle: printCenterState.customTitle,
+        isStaff: isCouncilStaffView(),
+        esc,
+      }))
     } catch (err) {
-      showToast('โหลดรายชื่อสมาชิกไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+      showToast('สร้างใบรายชื่อไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
     } finally {
-      printButton.disabled = false
-      updatePrintFormatHint()
+      btn.disabled = false
+      btn.textContent = origText
+    }
+  })
+
+  document.getElementById('btn-print-advanced-editor')?.addEventListener('click', async e => {
+    const btn = e.currentTarget
+    if (btn.disabled) return
+    const activeTermId = printCenterState.termId || selectedCouncilTermId
+    const term = councilTerms.find(item => String(item.id) === String(activeTermId)) || selectedCouncilTerm()
+    btn.disabled = true
+    try {
+      const allMembers = await getPrintCenterMembers(activeTermId)
+      const filteredMembers = filterPrintableMembers({
+        members: allMembers,
+        gender: printCenterState.gender,
+        positionId: printCenterState.positionId,
+        status: printCenterState.status,
+        room: printCenterState.room,
+      })
+      openHistoricalCouncilAttendanceEditor(term, filteredMembers)
+    } catch (err) {
+      showToast('เปิดหน้าปรับแต่งไม่สำเร็จ: ' + getFriendlyErrorMessage(err), 'error')
+    } finally {
+      btn.disabled = false
     }
   })
 
