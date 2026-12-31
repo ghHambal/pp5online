@@ -547,6 +547,22 @@ export function buildPreviewState(presetKey, realCtx, selectedTermId = null) {
 
   // council_advisor
   const teacher = { id: 9991, full_name: 'ครูที่ปรึกษาสภานักเรียน (ตัวอย่าง)', position: 'council_advisor', positions: ['council_advisor'] }
+  const firstPosId = realCtx.positions?.[0]?.id ?? 1
+  const mockAdvisorApps = [
+    { id: 9401, student_id: 9501, position_id: firstPosId, status: 'pending', created_at: shiftDays(today, -1).toISOString(), students: { full_name: 'นายฮาซัน ยูโซะ (ตัวอย่าง)', student_code: '69101', main_room: 'ม.4/3' }, council_positions: { position_name: 'ฝ่ายกิจกรรม', gender: 'M' } },
+    { id: 9402, student_id: 9502, position_id: firstPosId, status: 'pending', created_at: shiftDays(today, -2).toISOString(), students: { full_name: 'น.ส.อามีนะห์ สาและ (ตัวอย่าง)', student_code: '69102', main_room: 'ม.5/2' }, council_positions: { position_name: 'ฝ่ายประชาสัมพันธ์', gender: 'W' } },
+    { id: 9403, student_id: 9503, position_id: firstPosId, status: 'interview_scheduled', created_at: shiftDays(today, -4).toISOString(), students: { full_name: 'นายฟารีส อาแว (ตัวอย่าง)', student_code: '69103', main_room: 'ม.4/1' }, council_positions: { position_name: 'ฝ่ายระเบียบวินัย', gender: 'M' } },
+    { id: 9404, student_id: 9504, position_id: firstPosId, status: 'interviewed', created_at: shiftDays(today, -6).toISOString(), students: { full_name: 'น.ส.ซอฟียะห์ มะ (ตัวอย่าง)', student_code: '69104', main_room: 'ม.5/1' }, council_positions: { position_name: 'ฝ่ายวิชาการ', gender: 'W' } },
+  ]
+  const mockAdvisorDocs = [
+    { id: 9601, title: 'โครงการค่ายเสริมทักษะผู้นำ YLA (ตัวอย่าง)', form_key: 'FORM_09_1_PROJECT_PROPOSAL', position_id: firstPosId, status: 'pending_advisor', budget_total: 15000, form_version: 1 },
+  ]
+  const mockTeamProposals = [
+    { id: 9701, gender: 'M', status: 'proposed', comment: 'เสนอรายชื่อคณะทำงานฝ่ายประชาสัมพันธ์', council_team_proposal_members: [{}, {}, {}] },
+  ]
+  const mockCampaignReviews = [
+    { id: 9751, campaign_status: 'pending', status: 'pending' },
+  ]
   return {
     ctx: {
       ...sharedCtxFields,
@@ -563,6 +579,7 @@ export function buildPreviewState(presetKey, realCtx, selectedTermId = null) {
       canScanIbadatPrayer: true,
       isAttendanceDelegate: false,
       attendanceManagerGender: null,
+      advisorPositionIds: [firstPosId],
       student: null,
       membership: [],
       teacher,
@@ -575,10 +592,25 @@ export function buildPreviewState(presetKey, realCtx, selectedTermId = null) {
       myAssignments: [],
       mySummaryData: { activities: [], myAttendance: [] },
       myDailyDutyOverview: { unavailable: false, membership_id: null, records: [] },
-      councilSavingsSnapshot: null,
+      councilSavingsSnapshot: {
+        term_id: mockTermId,
+        week_start: localDateKey(mondayOf(today)),
+        total_amount: 8450,
+        this_week_amount: 640,
+        contributors_this_week: 26,
+        member_count: 30,
+        is_manager: true,
+        my_membership_id: null,
+        members: [],
+        transactions: [],
+      },
       evalCriteria: baseEvalCriteria,
       evaluations: {},
       activities: mockActivities,
+      adminApps: mockAdvisorApps,
+      docs: mockAdvisorDocs,
+      teamProposals: mockTeamProposals,
+      campaignReviews: mockCampaignReviews,
     },
   }
 }

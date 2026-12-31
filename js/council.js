@@ -6,7 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1298'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1299'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -26,6 +26,14 @@ import {
   renderRolePreviewBanner,
   openRolePreviewPickerModal,
 } from './council-role-preview.js'
+import {
+  STAFF_NAV_GROUPS,
+  filterNavItemsByQuery,
+  computeStaffActionQueues,
+  renderStaffCommandCenter,
+  renderStaffElectionHubTabs,
+  renderStaffResourceHubTabs,
+} from './council-staff-hub.js'
 import {
   getCertificateTemplates, createCertificateTemplate, deleteCertificateTemplate, updateCertificateTemplateLayout,
   issueCertificate as issueCentralCertificate, getCertificatesBySource,
@@ -252,6 +260,10 @@ let councilSavingsBusy = false
 let myDailyDutyOverview = null // { unavailable, membership_id, records } | null
 let memberHubLoading = false
 let memberHubLoadedTermId = null
+let staffHubLoading = false
+let staffHubLoadedTermId = null
+let navSearchQuery = ''
+const desktopExpandedGroups = new Set(['main', 'operations', 'mywork'])
 let realCtx = null
 let previewRoleKey = null
 let previewBackup = null
@@ -482,6 +494,109 @@ function isRegularCouncilMember() {
   return Boolean(isActiveCouncilMember() && !ctx.isAdmin && !ctx.isCouncilAdvisor && !ctx.isChair)
 }
 
+function isCouncilStaffView() {
+  return Boolean(ctx && (ctx.isAdmin || ctx.isCouncilAdvisor))
+}
+
+function currentTeamProposalsList() {
+  return ['M', 'W'].flatMap(g => teamProposalsByGender[g] ?? [])
+}
+
+function currentCampaignReviewsList() {
+  return ['M', 'W'].flatMap(g => campaignReviewsByGender[g] ?? [])
+}
+
+function currentStaffActionQueues() {
+  return computeStaffActionQueues({
+    ctx,
+    adminApps: adminApps ?? [],
+    docs: docs ?? [],
+    teamProposals: currentTeamProposalsList(),
+    campaignReviews: currentCampaignReviewsList(),
+    pendingEndorsements: ctx?.pendingEndorsements ?? [],
+    myAdvisorPositionIds: myAdvisorPositionIds ?? ctx?.advisorPositionIds ?? null,
+  })
+}
+
+async function loadStaffHubData(force = false) {
+  if (isRolePreviewActive() || !isCouncilStaffView() || staffHubLoading) return
+  const termId = selectedCouncilTermId
+  if (!force && staffHubLoadedTermId === termId) return
+  staffHubLoading = true
+  const reqTermId = termId
+  const tasks = []
+
+  if (adminApps === null || force) {
+    tasks.push(getCouncilApplicationsForAdmin(electionYear, reqTermId)
+      .then(rows => { if (String(selectedCouncilTermId) === String(reqTermId)) adminApps = rows })
+      .catch(() => { if (adminApps === null) adminApps = [] }))
+  }
+  if (docs === null || force) {
+    tasks.push(getCouncilDocuments(electionYear, reqTermId)
+      .then(rows => { if (String(selectedCouncilTermId) === String(reqTermId)) docs = rows })
+      .catch(() => { if (docs === null) docs = [] }))
+  }
+  if (ctx.isCouncilAdvisor && ctx.teacher && myAdvisorPositionIds === null) {
+    tasks.push(getAdvisorPositions(ctx.teacher.id)
+      .then(ids => { myAdvisorPositionIds = ids })
+      .catch(() => { myAdvisorPositionIds = [] }))
+  }
+  if (activities === null || force) {
+    tasks.push(getCouncilActivities(electionYear, reqTermId)
+      .then(rows => { if (String(selectedCouncilTermId) === String(reqTermId)) activities = rows })
+      .catch(() => { if (activities === null) activities = [] }))
+  }
+  if (reqTermId && (councilSavingsTermId !== reqTermId || !councilSavingsSnapshot || force)) {
+    councilSavingsLoading = true
+    tasks.push(getCouncilSavingsOverview(reqTermId)
+      .then(snap => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) {
+          councilSavingsSnapshot = snap
+          councilSavingsTermId = reqTermId
+          councilSavingsLoadError = false
+        }
+      })
+      .catch(() => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) {
+          councilSavingsTermId = reqTermId
+          councilSavingsLoadError = true
+        }
+      })
+      .finally(() => { councilSavingsLoading = false }))
+  }
+  if (reqTermId && (teamProposalsByGender.M === undefined || teamProposalsByGender.W === undefined || force)) {
+    tasks.push(getCouncilTeamProposals(reqTermId)
+      .then(teams => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) {
+          teamProposalsByGender.M = (teams || []).filter(p => p.gender === 'M')
+          teamProposalsByGender.W = (teams || []).filter(p => p.gender === 'W')
+        }
+      })
+      .catch(() => {
+        if (teamProposalsByGender.M === undefined) teamProposalsByGender.M = []
+        if (teamProposalsByGender.W === undefined) teamProposalsByGender.W = []
+      }))
+  }
+  for (const g of ['M', 'W']) {
+    const election = electionOf(g)
+    if (election && (campaignReviewsByGender[g] === null || force)) {
+      tasks.push(getCouncilCampaignReviews(election.id)
+        .then(rows => { campaignReviewsByGender[g] = rows ?? [] })
+        .catch(() => { if (campaignReviewsByGender[g] === null) campaignReviewsByGender[g] = [] }))
+    } else if (!election && campaignReviewsByGender[g] === null) {
+      campaignReviewsByGender[g] = []
+    }
+  }
+
+  try {
+    await Promise.allSettled(tasks)
+  } finally {
+    staffHubLoading = false
+    if (String(selectedCouncilTermId) === String(reqTermId)) staffHubLoadedTermId = reqTermId
+    render()
+  }
+}
+
 function canUseRolePreview() {
   return Boolean(realCtx && (realCtx.isAdmin || realCtx.isCouncilAdvisor))
 }
@@ -520,6 +635,14 @@ function enterRolePreview(presetKey) {
       evalCriteria,
       activities,
       memberHubLoadedTermId,
+      staffHubLoadedTermId,
+      adminApps,
+      docs,
+      teamProposalsM: teamProposalsByGender.M,
+      teamProposalsW: teamProposalsByGender.W,
+      campaignReviewsM: campaignReviewsByGender.M,
+      campaignReviewsW: campaignReviewsByGender.W,
+      myAdvisorPositionIds,
       activeView,
     }
   }
@@ -538,7 +661,16 @@ function enterRolePreview(presetKey) {
   evaluations = built.data.evaluations
   evalCriteria = built.data.evalCriteria
   activities = built.data.activities
+  adminApps = built.data.adminApps ?? []
+  docs = built.data.docs ?? []
+  teamProposalsByGender.M = (built.data.teamProposals ?? []).filter(p => p.gender === 'M')
+  teamProposalsByGender.W = (built.data.teamProposals ?? []).filter(p => p.gender === 'W')
+  campaignReviewsByGender.M = built.data.campaignReviews ?? []
+  campaignReviewsByGender.W = []
+  myAdvisorPositionIds = built.ctx.advisorPositionIds ?? []
   memberHubLoadedTermId = selectedCouncilTermId
+  staffHubLoadedTermId = selectedCouncilTermId
+  navSearchQuery = ''
   mobileSheetGroup = null
   desktopNavOpenGroup = null
   document.getElementById('council-member-checkin')?.classList.toggle('hidden', !isActiveCouncilMember())
@@ -570,8 +702,17 @@ function exitRolePreview() {
     evalCriteria = b.evalCriteria
     activities = b.activities
     memberHubLoadedTermId = b.memberHubLoadedTermId
+    staffHubLoadedTermId = b.staffHubLoadedTermId
+    adminApps = b.adminApps
+    docs = b.docs
+    if (b.teamProposalsM === undefined) delete teamProposalsByGender.M; else teamProposalsByGender.M = b.teamProposalsM
+    if (b.teamProposalsW === undefined) delete teamProposalsByGender.W; else teamProposalsByGender.W = b.teamProposalsW
+    campaignReviewsByGender.M = b.campaignReviewsM
+    campaignReviewsByGender.W = b.campaignReviewsW
+    myAdvisorPositionIds = b.myAdvisorPositionIds
     setActiveView(b.activeView || 'overview', { pushHistory: false })
   }
+  navSearchQuery = ''
   mobileSheetGroup = null
   desktopNavOpenGroup = null
   document.getElementById('council-member-checkin')?.classList.toggle('hidden', !isActiveCouncilMember())
@@ -775,6 +916,7 @@ async function switchCouncilTerm(termId) {
     })
   }
   adminApps = null; activities = null; ylaEvents = null; docs = null
+  staffHubLoadedTermId = null
   dutyCalendarRecords = null; dutyCalendarActivities = null; dutyCalendarActivityAttendance = {}; dutyCalendarLoading = false; dutySummaryByMember = {}
   delete teamProposalsByGender.M; delete teamProposalsByGender.W
   delete openPositionsByGender.M; delete openPositionsByGender.W
@@ -794,9 +936,9 @@ const TERM_STATUS_LABEL = { draft: 'ร่าง', upcoming: 'วาระให
 function renderCouncilTermBar() {
   const term = selectedCouncilTerm()
   if (!term) return ''
-  // สมาชิกสภาบนหน้าหลัก (Hub) เห็นป้ายวาระใน Digital Member Card อยู่แล้ว ไม่ต้องแสดงซ้ำด้านบน
-  if (isActiveCouncilMember() && activeView === 'overview') return ''
-  if (isRegularCouncilMember()) {
+  // สมาชิกสภา/แอดมิน/ครูที่ปรึกษาบนหน้าหลักเห็นป้ายวาระใน Card ด้านบนอยู่แล้ว
+  if ((isActiveCouncilMember() || isCouncilStaffView()) && activeView === 'overview') return ''
+  if (isRegularCouncilMember() || isCouncilStaffView()) {
     return `<div class="mb-3 flex items-center justify-between gap-2 px-1">
       <div class="flex items-center gap-2 min-w-0">
         <span class="rounded-full px-2.5 py-0.5 text-[0.6875rem] font-bold border ${term.status === 'active' ? 'bg-[var(--ok-soft)] text-[var(--ok)] border-[var(--ok-soft-line)]' : term.status === 'upcoming' ? 'bg-[var(--gold-soft)] text-[var(--gold-ink)] border-[var(--gold-soft-line)]' : 'bg-[var(--surface-2)] text-[var(--muted)] border-[var(--line)]'}">${esc(TERM_STATUS_LABEL[term.status] || term.status)}</span>
@@ -884,6 +1026,56 @@ function getMemberUnackedAnnouncementCount() {
 }
 
 function getNavItems() {
+  const modules = getModulesConfig()
+  const hiddenByModule = new Set()
+  if (modules.candidates === false) { hiddenByModule.add('candidates'); hiddenByModule.add('result'); hiddenByModule.add('candidateAdmin') }
+  if (modules.news === false) hiddenByModule.add('news')
+  if (modules.evaluate === false) hiddenByModule.add('eval')
+  if (modules.docs === false) hiddenByModule.add('docs')
+  if (modules.interview === false) hiddenByModule.add('interview')
+  if (modules.appoint === false) hiddenByModule.add('appoint')
+  if (modules.chairteam === false) hiddenByModule.add('chairteam')
+  if (modules.chairtasks === false) hiddenByModule.add('assignments')
+
+  if (isCouncilStaffView()) {
+    const q = currentStaffActionQueues().countsByView
+    const staffItems = [
+      { id: 'overview', icon: '🏠', svg: 'home', label: 'ศูนย์บัญชาการ', group: 'main' },
+      // งานประจำ (ใช้ทุกวัน/ทุกสัปดาห์)
+      ...(ctx.isAdmin || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)
+        ? [{ id: 'dutyTracker', icon: '🗓️', svg: 'calendar', label: 'บันทึกเวรรายวัน', group: 'operations' }]
+        : []),
+      { id: 'activities', icon: '📅', svg: 'calendar', label: 'กิจกรรม/การเข้าร่วม', group: 'operations' },
+      { id: 'savings', icon: '💰', svg: 'wallet', label: 'เงินออมสภา', group: 'operations' },
+      { id: 'news', icon: '📣', svg: 'bell', label: 'ประกาศสภา', group: 'operations' },
+      { id: 'docs', icon: '📄', svg: 'book', label: 'งานเอกสารโครงการ', badge: q.docs || undefined, group: 'operations' },
+      { id: 'eval', icon: '🎖️', svg: 'award', label: 'ประเมิน/เกียรติบัตร', group: 'operations' },
+      ...(ctx.canScanIbadatPrayer ? [{ id: 'ibadatScanner', icon: '🕌', svg: 'qrScan', label: 'ผู้สแกนละหมาด', group: 'operations' }] : []),
+      // คัดเลือก & เลือกตั้ง (เรียงตามลำดับขั้นตอนจริง 1 -> 5)
+      ...(ctx.role === 'teacher' && ctx.pendingEndorsements.length
+        ? [{ id: 'endorse', icon: '✋', svg: 'clipboard', label: 'รับรองผู้สมัคร (ห้อง)', badge: ctx.pendingEndorsements.length, group: 'recruitment' }]
+        : []),
+      { id: 'apps', icon: '📋', svg: 'clipboard', label: '1. ใบสมัครสภา', badge: q.apps || undefined, group: 'recruitment' },
+      { id: 'interview', icon: '🗓️', svg: 'calendar', label: '2. สัมภาษณ์', badge: q.interview || undefined, group: 'recruitment' },
+      { id: 'yla', icon: '🌱', svg: 'calendar', label: '3. กิจกรรม YLA', group: 'recruitment' },
+      { id: 'candidateAdmin', icon: '🗳️', svg: 'vote', label: '4. ศูนย์เลือกตั้งประธาน', badge: q.candidateAdmin || undefined, group: 'recruitment' },
+      { id: 'appoint', icon: '✅', svg: 'clipboard', label: '5. แต่งตั้งสมาชิก', badge: q.appoint || undefined, group: 'recruitment' },
+      { id: 'chairteam', icon: '👔', svg: 'users', label: 'ข้อเสนอคณะทำงาน', badge: q.chairteam || undefined, group: 'recruitment' },
+      { id: 'roster', icon: '🏛️', svg: 'users', label: 'โครงสร้างสภาของเรา', group: 'recruitment' },
+      // คลัง เอกสาร พิมพ์ & ตั้งค่า
+      { id: 'printCenter', icon: '🖨️', svg: 'clipboard', label: 'ศูนย์พิมพ์ใบรายชื่อ', group: 'adminTools' },
+      { id: 'regulation', icon: '📚', svg: 'book', label: 'คลังระเบียบ/แบบฟอร์ม', group: 'adminTools' },
+      ...(ctx.isAdmin || ctx.isExecutive ? [{ id: 'dashboard', icon: '📊', svg: 'award', label: 'รายงานภาพรวมผู้บริหาร', group: 'adminTools' }] : []),
+      { id: 'termAdmin', icon: '🗓️', svg: 'calendar', label: 'จัดการวาระ', group: 'adminTools' },
+      { id: 'settings', icon: '⚙️', svg: 'settings', label: 'ตั้งค่าระบบ', group: 'adminTools' },
+      ...(ctx.isAdmin ? [{ id: 'perms', icon: '🔑', svg: 'settings', label: 'มอบสิทธิ์ผู้ดูแล/ที่ปรึกษา', group: 'adminTools' }] : []),
+      ...(ctx.isCouncilAdvisor || ctx.isStudentAffairsHead || ctx.isSchoolDirector
+        ? [{ id: 'myCouncilProfile', icon: '✍️', svg: 'award', label: 'โปรไฟล์ลายเซ็นของฉัน', group: 'adminTools' }]
+        : []),
+    ]
+    return staffItems.filter(it => !hiddenByModule.has(it.id))
+  }
+
   const regularMember = isRegularCouncilMember()
   const isStudent = ctx.role === 'student' && !ctx.isAdmin
   const unackedCount = regularMember || isActiveCouncilMember() ? getMemberUnackedAnnouncementCount() : 0
@@ -950,18 +1142,6 @@ function getNavItems() {
     items.push({ id: 'myCouncilProfile', icon: '✍️', label: 'โปรไฟล์ของฉัน', group: 'system' })
   }
 
-  // สวิตช์เปิด/ปิดโมดูล (สเปคข้อ 8.18.4, council_modules) — ซ่อนเฉพาะแท็บที่ถูกปิดจากการตั้งค่า
-  // ส่วนสิทธิ์ผู้ใช้ยังคุมด้วย role/context แยกต่างหาก
-  const modules = getModulesConfig()
-  const hiddenByModule = new Set()
-  if (modules.candidates === false) { hiddenByModule.add('candidates'); hiddenByModule.add('result') }
-  if (modules.news === false) hiddenByModule.add('news')
-  if (modules.evaluate === false) hiddenByModule.add('eval')
-  if (modules.docs === false) hiddenByModule.add('docs')
-  if (modules.interview === false) hiddenByModule.add('interview')
-  if (modules.appoint === false) hiddenByModule.add('appoint')
-  if (modules.chairteam === false) hiddenByModule.add('chairteam')
-  if (modules.chairtasks === false) hiddenByModule.add('assignments')
   return items.filter(it => !hiddenByModule.has(it.id))
 }
 
@@ -969,37 +1149,130 @@ let mobileSheetGroup = null // null | group id — กลุ่มที่ก�
 let desktopNavOpenGroup = null
 
 function activeNavGroupsMap() {
+  if (isCouncilStaffView()) return STAFF_NAV_GROUPS
   return isRegularCouncilMember() ? MEMBER_NAV_GROUPS : NAV_GROUPS
+}
+
+function canonicalActiveNavId(view) {
+  if (isCouncilStaffView()) {
+    if (view === 'candidates' || view === 'result') return 'candidateAdmin'
+    if (view === 'forms' || view === 'activityDocs') return 'regulation'
+  }
+  return view
+}
+
+function renderSidebarNavList(items) {
+  const listEl = document.getElementById('council-sidebar-nav-list')
+  if (!listEl) return
+  const navGroups = activeNavGroupsMap()
+  const groupOrder = Object.keys(navGroups)
+  const navActiveId = canonicalActiveNavId(activeView)
+  const activeGroup = items.find(item => item.id === navActiveId)?.group
+  if (activeGroup) desktopExpandedGroups.add(activeGroup)
+
+  const filteredItems = isCouncilStaffView() ? filterNavItemsByQuery(items, navSearchQuery) : items
+  if (navSearchQuery.trim() && isCouncilStaffView()) {
+    listEl.innerHTML = filteredItems.length
+      ? filteredItems.map(it => `
+        <button type="button" class="council-nav-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition
+          ${it.id === navActiveId ? 'bg-[var(--hero-3)] text-white font-bold' : 'text-[var(--primary-45)] hover:bg-[var(--hero-3)] hover:text-white'}" data-view="${it.id}">
+          ${councilIcon(it.svg || 'compass', 'w-4 h-4')}
+          <span class="flex-1 min-w-0 text-left">
+            <span class="block truncate">${esc(it.label)}</span>
+            <span class="block text-[10px] opacity-70 truncate">${esc(navGroups[it.group]?.label || '')}</span>
+          </span>
+          ${it.badge ? `<span class="bg-[var(--gold)] text-white text-[0.625rem] rounded-full min-w-5 h-5 px-1 flex items-center justify-center font-bold tabular-nums">${it.badge}</span>` : ''}
+        </button>`).join('')
+      : `<p class="px-3 py-6 text-center text-xs text-[var(--primary-45)]">ไม่พบเมนูที่ตรงกับ “${esc(navSearchQuery.trim())}”</p>`
+  } else {
+    listEl.innerHTML = groupOrder.map(g => {
+      const groupItems = items.filter(it => it.group === g)
+      if (!groupItems.length) return ''
+      const expanded = isCouncilStaffView()
+        ? desktopExpandedGroups.has(g)
+        : (desktopNavOpenGroup === null ? activeGroup === g : desktopNavOpenGroup === g)
+      const groupBadge = groupItems.reduce((n, it) => n + (it.badge || 0), 0)
+      return `
+        <div class="pb-1">
+          <button type="button" class="council-nav-group-toggle w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-bold tracking-wide text-[var(--primary-45)] hover:bg-white/10 transition" data-group="${g}" aria-expanded="${expanded}">
+            ${councilIcon(navGroups[g].svg || 'compass', 'w-4 h-4')}
+            <span class="flex-1 truncate">${esc(navGroups[g].label)}</span>
+            ${groupBadge > 0 ? `<span class="bg-[var(--gold)] text-white text-[10px] rounded-full min-w-5 h-5 px-1 flex items-center justify-center font-bold tabular-nums">${groupBadge}</span>` : `<span class="text-[10px] opacity-70">${groupItems.length}</span>`}
+            <span class="text-[10px]">${expanded ? '⌄' : '›'}</span>
+          </button>
+          ${expanded ? groupItems.map(it => `
+            <button type="button" class="council-nav-link w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition
+              ${it.id === navActiveId ? 'bg-[var(--hero-3)] text-white font-bold' : 'text-[var(--primary-45)] hover:bg-[var(--hero-3)] hover:text-white'}" data-view="${it.id}">
+              ${councilIcon(it.svg || 'compass', 'w-4 h-4')} <span class="truncate">${esc(it.label)}</span>
+              ${it.badge ? `<span class="ml-auto bg-[var(--gold)] text-white text-[0.625rem] rounded-full min-w-5 h-5 px-1 flex items-center justify-center font-bold tabular-nums">${it.badge}</span>` : ''}
+            </button>`).join('') : ''}
+        </div>`
+    }).join('')
+  }
+
+  listEl.querySelectorAll('.council-nav-link').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetView = btn.dataset.view
+      const targetGroup = items.find(item => item.id === targetView)?.group
+      if (targetGroup) {
+        desktopNavOpenGroup = targetGroup
+        desktopExpandedGroups.add(targetGroup)
+      }
+      setActiveView(targetView)
+      render()
+    })
+  })
+  listEl.querySelectorAll('.council-nav-group-toggle').forEach(btn => btn.addEventListener('click', () => {
+    const g = btn.dataset.group
+    if (isCouncilStaffView()) {
+      if (desktopExpandedGroups.has(g)) desktopExpandedGroups.delete(g)
+      else desktopExpandedGroups.add(g)
+    } else {
+      desktopNavOpenGroup = desktopNavOpenGroup === g ? '' : g
+    }
+    renderSidebarNavList(items)
+  }))
 }
 
 function renderNav(items) {
   const navGroups = activeNavGroupsMap()
   const groupOrder = Object.keys(navGroups)
-  const activeGroup = items.find(item => item.id === activeView)?.group
+  const navActiveId = canonicalActiveNavId(activeView)
+  const activeGroup = items.find(item => item.id === navActiveId)?.group
   if (desktopNavOpenGroup === null || !navGroups[desktopNavOpenGroup]) desktopNavOpenGroup = activeGroup || 'main'
-  document.getElementById('council-sidebar-nav').innerHTML = groupOrder.map(g => {
-    const groupItems = items.filter(it => it.group === g)
-    if (!groupItems.length) return ''
-    const expanded = desktopNavOpenGroup === g
-    return `
-      <div class="pb-1">
-        <button type="button" class="council-nav-group-toggle w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-bold tracking-wide text-[var(--primary-45)] hover:bg-white/10 transition" data-group="${g}" aria-expanded="${expanded}">
-          ${councilIcon(navGroups[g].svg || 'compass', 'w-4 h-4')}<span class="flex-1">${esc(navGroups[g].label)}</span><span class="text-[10px]">${groupItems.length}</span><span class="text-[10px]">${expanded ? '⌄' : '›'}</span>
-        </button>
-        ${expanded ? groupItems.map(it => `
-          <button type="button" class="council-nav-link w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition
-            ${it.id === activeView ? 'bg-[var(--hero-3)] text-white font-bold' : 'text-[var(--primary-45)] hover:bg-[var(--hero-3)] hover:text-white'}" data-view="${it.id}">
-            ${councilIcon(it.svg || 'compass', 'w-4 h-4')} <span class="truncate">${esc(it.label)}</span>
-            ${it.badge ? `<span class="ml-auto bg-[var(--gold)] text-white text-[0.625rem] rounded-full min-w-5 h-5 px-1 flex items-center justify-center font-bold tabular-nums">${it.badge}</span>` : ''}
-          </button>`).join('') : ''}
-      </div>`
-  }).join('')
 
-  // แถบล่างมือถือ — สมาชิกสภาใช้ 4 แท็บหลักชัดเจน, ครู/แอดมินใช้กลุ่มงานครบทุกสิทธิ์
+  const sidebarNav = document.getElementById('council-sidebar-nav')
+  const searchBox = isCouncilStaffView() ? `
+    <div class="mb-2.5 px-1">
+      <input id="council-nav-search" type="search" value="${esc(navSearchQuery)}" placeholder="ค้นหาเมนู เช่น เวร QR ออม…" aria-label="ค้นหาเมนูสภานักเรียน"
+        class="w-full rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs text-white placeholder:text-white/55 focus:outline-none focus:border-white/40" />
+    </div>` : ''
+  sidebarNav.innerHTML = `${searchBox}<div id="council-sidebar-nav-list" class="space-y-1"></div>`
+  renderSidebarNavList(items)
+
+  const searchInput = document.getElementById('council-nav-search')
+  if (searchInput) {
+    searchInput.addEventListener('input', e => {
+      navSearchQuery = e.target.value
+      renderSidebarNavList(items)
+    })
+    searchInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        const first = filterNavItemsByQuery(items, navSearchQuery)[0]
+        if (first) {
+          navSearchQuery = ''
+          setActiveView(first.id)
+          render()
+        }
+      }
+    })
+  }
+
+  // แถบล่างมือถือ — สมาชิกสภา/แอดมิน/ครูที่ปรึกษาใช้ 4 แท็บหลักชัดเจน
   const groupsWithItems = groupOrder
     .map(g => ({ id: g, ...navGroups[g], items: items.filter(it => it.group === g) }))
     .filter(g => g.items.length)
-  const activeGroupId = (groupsWithItems.find(g => g.items.some(it => it.id === activeView)) || groupsWithItems[0])?.id
+  const activeGroupId = (groupsWithItems.find(g => g.items.some(it => it.id === navActiveId)) || groupsWithItems[0])?.id
   document.getElementById('council-bottom-tabs').innerHTML = `<div class="flex overflow-x-auto">${groupsWithItems.map(g => {
     const on = g.id === activeGroupId
     const badge = g.items.reduce((n, it) => n + (it.badge || 0), 0)
@@ -1011,16 +1284,6 @@ function renderNav(items) {
     </button>`
   }).join('')}</div>`
 
-  document.querySelectorAll('.council-nav-link').forEach(btn => {
-    btn.addEventListener('click', () => {
-      desktopNavOpenGroup = items.find(item => item.id === btn.dataset.view)?.group || desktopNavOpenGroup
-      setActiveView(btn.dataset.view); render()
-    })
-  })
-  document.querySelectorAll('.council-nav-group-toggle').forEach(btn => btn.addEventListener('click', () => {
-    desktopNavOpenGroup = desktopNavOpenGroup === btn.dataset.group ? '' : btn.dataset.group
-    renderNav(items)
-  }))
   document.querySelectorAll('.council-nav-group-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const g = groupsWithItems.find(x => x.id === btn.dataset.group)
@@ -1029,7 +1292,7 @@ function renderNav(items) {
     })
   })
 
-  const activeItem = items.find(it => it.id === activeView)
+  const activeItem = items.find(it => it.id === navActiveId)
   const pageTitle = activeItem?.label ?? 'หน้าหลัก'
   document.getElementById('council-view-title').textContent = pageTitle
   const mobileTitle = document.getElementById('council-title-mobile')
@@ -1275,6 +1538,35 @@ function renderHomeApplicationsPreview() {
 }
 
 function renderOverviewView() {
+  if (isCouncilStaffView()) {
+    if (staffHubLoadedTermId !== selectedCouncilTermId && !staffHubLoading) loadStaffHubData()
+    const term = selectedCouncilTerm()
+    const advisorIds = new Set((ctx.advisorPositionIds || []).map(Number))
+    const advisorDepartmentNames = ctx.isCouncilAdvisor && !ctx.isAdmin
+      ? [...new Set((ctx.positions || []).filter(p => advisorIds.has(Number(p.id))).map(p => p.position_name).filter(Boolean))]
+      : []
+    const termSwitcherHtml = councilTerms.length > 1
+      ? `<select id="council-term-switcher" aria-label="เลือกวาระสภานักเรียน" class="flex-shrink-0 rounded-full bg-white/15 border border-white/25 px-3 py-1.5 text-xs font-bold text-white max-w-[160px] truncate [&>option]:text-[#1d1519]">
+          ${councilTerms.map(t => `<option value="${t.id}" ${String(t.id) === String(selectedCouncilTermId) ? 'selected' : ''}>${esc(t.term_label)}</option>`).join('')}
+        </select>`
+      : ''
+    return renderStaffCommandCenter({
+      ctx,
+      esc,
+      studentPhoto,
+      term,
+      termSwitcherHtml,
+      actionQueues: currentStaffActionQueues(),
+      members: ctx.members ?? [],
+      activities: activities ?? [],
+      adminApps: adminApps ?? [],
+      savingsSnapshot: councilSavingsSnapshot,
+      advisorDepartmentNames,
+      loading: staffHubLoading,
+      canUsePreview: canUseRolePreview(),
+      isPreviewActive: isRolePreviewActive(),
+    })
+  }
   if (isActiveCouncilMember()) {
     if (memberHubLoadedTermId !== selectedCouncilTermId && !memberHubLoading) loadMemberHubData()
     const member = ctx.membership.find(m => m.status === 'active') || ctx.membership[0]
@@ -2038,6 +2330,7 @@ function appPipelineStage(a) {
 }
 
 async function loadAdminApps() {
+  if (isRolePreviewActive()) return
   adminApps = await getCouncilApplicationsForAdmin(electionYear, selectedCouncilTermId).catch(() => [])
   render()
 }
@@ -5232,6 +5525,7 @@ const DOC_FORM_LABEL = {
 const docFormLabel = key => DOC_FORM_LABEL[key] ?? key ?? 'เอกสารโครงการ'
 
 async function loadDocs() {
+  if (isRolePreviewActive()) return
   docs = await getCouncilDocuments(electionYear, selectedCouncilTermId).catch(() => [])
   render()
 }
@@ -7163,7 +7457,8 @@ function render() {
   setNavChromeVisible(true)
 
   const items = getNavItems()
-  if (!items.some(it => it.id === activeView)) setActiveView('overview')
+  const allowedSubViews = isCouncilStaffView() ? new Set(['candidates', 'result', 'forms', 'activityDocs']) : new Set()
+  if (!items.some(it => it.id === activeView) && !allowedSubViews.has(activeView)) setActiveView('overview')
   renderNav(items)
   renderPreviewBanner()
 
@@ -7182,9 +7477,16 @@ function render() {
   // เนื้อหาเต็มพื้นที่ที่มีจริง (ไม่ล็อก max-width) — ตามที่ผู้ใช้ทักท้วงว่าจอใหญ่ยังมีขอบว่าง
   // เหลือมาก ระยะขอบ (padding) ไล่กว้างขึ้นตาม breakpoint แทน ให้เนื้อหาไม่ชิดขอบจอเกินไป
   const renderer = VIEW_RENDERERS[activeView] || renderOverviewView
+  const staffHubTabs = isCouncilStaffView()
+    ? (['candidateAdmin', 'candidates', 'result'].includes(activeView)
+      ? renderStaffElectionHubTabs({ activeView, esc })
+      : (['regulation', 'forms', 'activityDocs'].includes(activeView)
+        ? renderStaffResourceHubTabs({ activeView, esc })
+        : ''))
+    : ''
   const viewChanged = lastRenderedView !== activeView
   lastRenderedView = activeView
-  content.innerHTML = `<div class="w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-4">${renderCouncilTermBar()}${renderer()}</div>`
+  content.innerHTML = `<div class="w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-4">${renderCouncilTermBar()}${staffHubTabs}${renderer()}</div>`
   if (viewChanged) content.scrollTop = 0
   wireContentEvents()
 }
