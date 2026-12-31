@@ -548,6 +548,64 @@ export function buildPreviewState(presetKey, realCtx, selectedTermId = null) {
   // council_advisor
   const teacher = { id: 9991, full_name: 'ครูที่ปรึกษาสภานักเรียน (ตัวอย่าง)', position: 'council_advisor', positions: ['council_advisor'] }
   const firstPosId = realCtx.positions?.[0]?.id ?? 1
+  const mockAdvisorMembers = [
+    { id: 9011, student_id: 9511, status: 'active', position_role: 'head', students: { full_name: 'นายอับดุลเลาะห์ ซาและ', student_code: '69011', main_room: 'ม.5/1', gender: 'ชาย' }, council_positions: { id: firstPosId, position_name: 'ฝ่ายประชาสัมพันธ์', gender: 'M', is_elected: true, sort_order: 1 } },
+    { id: 9012, student_id: 9512, status: 'active', position_role: 'member', students: { full_name: 'นายฟารีส อาแว', student_code: '69012', main_room: 'ม.4/2', gender: 'ชาย' }, council_positions: { id: firstPosId, position_name: 'ฝ่ายระเบียบวินัย', gender: 'M', is_elected: false, sort_order: 2 } },
+    { id: 9013, student_id: 9513, status: 'active', position_role: 'head', students: { full_name: 'น.ส.ฟาตีมะห์ มะมิง', student_code: '69013', main_room: 'ม.5/2', gender: 'หญิง' }, council_positions: { id: firstPosId, position_name: 'ฝ่ายกิจกรรม', gender: 'W', is_elected: true, sort_order: 3 } },
+    { id: 9014, student_id: 9514, status: 'active', position_role: 'member', students: { full_name: 'น.ส.อามีนะห์ สาและ', student_code: '69014', main_room: 'ม.4/1', gender: 'หญิง' }, council_positions: { id: firstPosId, position_name: 'ฝ่ายวิชาการ', gender: 'W', is_elected: false, sort_order: 4 } },
+  ]
+  const mockAdvisorDutyRows = [
+    // 9011 (male, normal): 10 assembly (0 abs) + 10 dhuhr (1 abs)
+    ...buildDailyDutyRows({ totalAssembly: 10, absentAssembly: 0, totalDhuhr: 10, absentDhuhr: 1, totalAsr: 8, absentAsr: 1, today }).map(r => ({ ...r, membership_id: 9011 })),
+    // 9012 (male, agreement >20%): 10 assembly (3 abs) + 10 dhuhr (3 abs)
+    ...buildDailyDutyRows({ totalAssembly: 10, absentAssembly: 3, totalDhuhr: 10, absentDhuhr: 3, totalAsr: 8, absentAsr: 4, includeToday: false, today }).map(r => ({ ...r, membership_id: 9012 })),
+    // 9013 (female, followup 16.7%): 10 assembly (2 abs) + 10 dhuhr (1 abs) + 4 activities (1 abs) = 4/24 absent
+    ...buildDailyDutyRows({ totalAssembly: 10, absentAssembly: 2, totalDhuhr: 10, absentDhuhr: 1, totalAsr: 8, absentAsr: 2, today }).map(r => ({ ...r, membership_id: 9013 })),
+    // 9014 (female, normal): 10 assembly (1 abs) + 10 dhuhr (0 abs)
+    ...buildDailyDutyRows({ totalAssembly: 10, absentAssembly: 1, totalDhuhr: 10, absentDhuhr: 0, totalAsr: 8, absentAsr: 0, today }).map(r => ({ ...r, membership_id: 9014 })),
+  ]
+  const mockActivityAttendance = {
+    9901: new Set([9511, 9512, 9513, 9514]),
+    9902: new Set([9511, 9513, 9514]),
+    9903: new Set([9511, 9513, 9514]),
+    9904: new Set([9511, 9514]),
+  }
+  const curMonday = mondayOf(today)
+  const makeTx = (id, mid, studentName, code, weekOffset, amount, method = 'cash', note = '') => {
+    const wk = shiftDays(curMonday, weekOffset * 7)
+    const dep = shiftDays(wk, 1)
+    return {
+      id,
+      membership_id: mid,
+      student_name: studentName,
+      student_code: code,
+      entry_type: 'deposit',
+      amount,
+      deposit_date: localDateKey(dep),
+      week_start: localDateKey(wk),
+      payment_method: method,
+      note,
+      reversal_of_id: null,
+      recorded_by_name: 'เหรัญญิกสภา (ตัวอย่าง)',
+      created_at: dep.toISOString(),
+    }
+  }
+  const mockSavingsTransactions = [
+    makeTx(9601, 9011, 'นายอับดุลเลาะห์ ซาและ', '69011', 0, 20, 'cash', 'ออมสัปดาห์นี้'),
+    makeTx(9602, 9013, 'น.ส.ฟาตีมะห์ มะมิง', '69013', 0, 30, 'transfer', 'โอนพร้อมเพย์'),
+    makeTx(9603, 9011, 'นายอับดุลเลาะห์ ซาและ', '69011', -1, 20, 'cash'),
+    makeTx(9604, 9012, 'นายฟารีส อาแว', '69012', -1, 20, 'cash'),
+    makeTx(9605, 9013, 'น.ส.ฟาตีมะห์ มะมิง', '69013', -1, 20, 'transfer'),
+    makeTx(9606, 9014, 'น.ส.อามีนะห์ สาและ', '69014', -1, 20, 'cash'),
+    makeTx(9607, 9011, 'นายอับดุลเลาะห์ ซาและ', '69011', -2, 20, 'cash'),
+    makeTx(9608, 9014, 'น.ส.อามีนะห์ สาและ', '69014', -2, 20, 'cash'),
+  ]
+  const mockSavingsMembers = [
+    { membership_id: 9011, student_id: 9511, full_name: 'นายอับดุลเลาะห์ ซาและ', student_code: '69011', main_room: 'ม.5/1', position_name: 'ฝ่ายประชาสัมพันธ์', gender: 'M', this_week_amount: 20, total_amount: 60 },
+    { membership_id: 9012, student_id: 9512, full_name: 'นายฟารีส อาแว', student_code: '69012', main_room: 'ม.4/2', position_name: 'ฝ่ายระเบียบวินัย', gender: 'M', this_week_amount: 0, total_amount: 20 },
+    { membership_id: 9013, student_id: 9513, full_name: 'น.ส.ฟาตีมะห์ มะมิง', student_code: '69013', main_room: 'ม.5/2', position_name: 'ฝ่ายกิจกรรม', gender: 'W', this_week_amount: 30, total_amount: 50 },
+    { membership_id: 9014, student_id: 9514, full_name: 'น.ส.อามีนะห์ สาและ', student_code: '69014', main_room: 'ม.4/1', position_name: 'ฝ่ายวิชาการ', gender: 'W', this_week_amount: 0, total_amount: 40 },
+  ]
   const mockAdvisorApps = [
     { id: 9401, student_id: 9501, position_id: firstPosId, status: 'pending', created_at: shiftDays(today, -1).toISOString(), students: { full_name: 'นายฮาซัน ยูโซะ (ตัวอย่าง)', student_code: '69101', main_room: 'ม.4/3' }, council_positions: { position_name: 'ฝ่ายกิจกรรม', gender: 'M' } },
     { id: 9402, student_id: 9502, position_id: firstPosId, status: 'pending', created_at: shiftDays(today, -2).toISOString(), students: { full_name: 'น.ส.อามีนะห์ สาและ (ตัวอย่าง)', student_code: '69102', main_room: 'ม.5/2' }, council_positions: { position_name: 'ฝ่ายประชาสัมพันธ์', gender: 'W' } },
@@ -566,6 +624,7 @@ export function buildPreviewState(presetKey, realCtx, selectedTermId = null) {
   return {
     ctx: {
       ...sharedCtxFields,
+      members: mockAdvisorMembers,
       role: 'teacher',
       isAdmin: false,
       isChair: false,
@@ -592,17 +651,20 @@ export function buildPreviewState(presetKey, realCtx, selectedTermId = null) {
       myAssignments: [],
       mySummaryData: { activities: [], myAttendance: [] },
       myDailyDutyOverview: { unavailable: false, membership_id: null, records: [] },
+      dutyCalendarRecords: mockAdvisorDutyRows,
+      dutyCalendarActivities: mockActivities,
+      dutyCalendarActivityAttendance: mockActivityAttendance,
       councilSavingsSnapshot: {
         term_id: mockTermId,
-        week_start: localDateKey(mondayOf(today)),
-        total_amount: 8450,
-        this_week_amount: 640,
-        contributors_this_week: 26,
-        member_count: 30,
+        week_start: localDateKey(curMonday),
+        total_amount: 170,
+        this_week_amount: 50,
+        contributors_this_week: 2,
+        member_count: 4,
         is_manager: true,
         my_membership_id: null,
-        members: [],
-        transactions: [],
+        members: mockSavingsMembers,
+        transactions: mockSavingsTransactions,
       },
       evalCriteria: baseEvalCriteria,
       evaluations: {},

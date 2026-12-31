@@ -7,6 +7,8 @@ import {
   renderStaffCommandCenter,
   renderStaffElectionHubTabs,
   renderStaffResourceHubTabs,
+  computeStaffDutyWatchlist,
+  computeStaffSavingsReport,
 } from '../js/council-staff-hub.js'
 import { buildPreviewState } from '../js/council-role-preview.js'
 
@@ -125,4 +127,86 @@ test('renderStaffCommandCenter and hub tabs render advisor preview queues cleanl
 
   const resourceTabs = renderStaffResourceHubTabs({ activeView: 'forms', esc })
   assert.match(resourceTabs, /แบบฟอร์ม 01–30/)
+})
+
+test('computeStaffDutyWatchlist classifies risk tiers, splits gender, and sorts highest risk first', () => {
+  const members = [
+    { id: 1, student_id: 101, students: { full_name: 'ชายปกติ', main_room: 'ม.5/1' }, council_positions: { position_name: 'ฝ่ายกิจกรรม', gender: 'M' } },
+    { id: 2, student_id: 102, students: { full_name: 'ชายเกิน20', main_room: 'ม.4/2' }, council_positions: { position_name: 'ฝ่ายวินัย', gender: 'M' } },
+    { id: 3, student_id: 103, students: { full_name: 'หญิงเฝ้าระวัง', main_room: 'ม.5/2' }, council_positions: { position_name: 'ฝ่ายสื่อ', gender: 'W' } },
+    { id: 4, student_id: 104, students: { full_name: 'หญิงรอข้อมูล', main_room: 'ม.4/1' }, council_positions: { position_name: 'ฝ่ายวิชาการ', gender: 'W' } },
+  ]
+  const dutyRows = [
+    // member 1: 9/10 present -> 10% absent (normal)
+    ...Array.from({ length: 10 }, (_, i) => ({ membership_id: 1, duty_date: `2026-12-${String(i + 1).padStart(2, '0')}`, duty_type: 'assembly', status: i === 0 ? 'absent' : 'present' })),
+    // member 2: 7/10 present + 1 excused (excluded!) -> 3/10 = 30% absent (agreement)
+    ...Array.from({ length: 10 }, (_, i) => ({ membership_id: 2, duty_date: `2026-12-${String(i + 1).padStart(2, '0')}`, duty_type: 'assembly', status: i < 3 ? 'absent' : 'present' })),
+    { membership_id: 2, duty_date: '2026-12-20', duty_type: 'dhuhr', status: 'excused' },
+    // member 3: 8/10 present -> 20% absent (followup boundary)
+    ...Array.from({ length: 10 }, (_, i) => ({ membership_id: 3, duty_date: `2026-12-${String(i + 1).padStart(2, '0')}`, duty_type: 'assembly', status: i < 2 ? 'absent' : 'present' })),
+  ]
+
+  const wl = computeStaffDutyWatchlist({ members, dutyRows, activities: [], activityAttendanceMap: {}, countAsr: false, minAttendancePct: 80 })
+  assert.equal(wl.counts.agreement, 1)
+  assert.equal(wl.counts.followup, 1)
+  assert.equal(wl.counts.normal, 1)
+  assert.equal(wl.counts.noData, 1)
+  assert.equal(wl.byGender.M.agreement, 1)
+  assert.equal(wl.byGender.W.followup, 1)
+  assert.deepEqual(wl.rows.map(r => r.membershipId), [2, 3, 1, 4])
+})
+
+test('computeStaffSavingsReport splits gender, switches historical weeks, and filters missing deposits', () => {
+  const ctxMembers = [
+    { id: 1, student_id: 101, council_positions: { gender: 'M' } },
+    { id: 2, student_id: 102, council_positions: { gender: 'M' } },
+    { id: 3, student_id: 103, council_positions: { gender: 'W' } },
+  ]
+  const snapshot = {
+    week_start: '2026-12-28',
+    members: [
+      { membership_id: 1, student_id: 101, full_name: 'ชายหนึ่ง', student_code: '001', this_week_amount: 20, total_amount: 60 },
+      { membership_id: 2, student_id: 102, full_name: 'ชายสอง', student_code: '002', this_week_amount: 0, total_amount: 20 },
+      { membership_id: 3, student_id: 103, full_name: 'หญิงหนึ่ง', student_code: '003', this_week_amount: 30, total_amount: 50 },
+    ],
+    transactions: [
+      { id: 1, membership_id: 1, entry_type: 'deposit', amount: 20, deposit_date: '2026-12-29', week_start: '2026-12-28' },
+      { id: 2, membership_id: 3, entry_type: 'deposit', amount: 30, deposit_date: '2026-12-29', week_start: '2026-12-28' },
+      { id: 3, membership_id: 1, entry_type: 'deposit', amount: 20, deposit_date: '2026-12-22', week_start: '2026-12-21' },
+      { id: 4, membership_id: 2, entry_type: 'deposit', amount: 20, deposit_date: '2026-12-22', week_start: '2026-12-21' },
+      { id: 5, membership_id: 3, entry_type: 'deposit', amount: 20, deposit_date: '2026-12-22', week_start: '2026-12-21' },
+      { id: 6, membership_id: 3, entry_type: 'reversal', amount: 20, deposit_date: '2026-12-22', week_start: '2026-12-21', reversal_of_id: 5 },
+    ],
+  }
+
+  const cur = computeStaffSavingsReport({ snapshot, ctxMembers, genderFilter: 'M', statusFilter: 'missing' })
+  assert.equal(cur.statsByGender.all.weekTotal, 50)
+  assert.equal(cur.statsByGender.M.weekTotal, 20)
+  assert.equal(cur.statsByGender.W.weekTotal, 30)
+  assert.equal(cur.statsByGender.M.missingCount, 1)
+  assert.equal(cur.members.length, 1)
+  assert.equal(cur.members[0].membership_id, 2)
+
+  const prev = computeStaffSavingsReport({ snapshot, ctxMembers, selectedWeek: '2026-12-21', genderFilter: 'all' })
+  assert.equal(prev.isCurrentWeek, false)
+  assert.equal(prev.statsByGender.all.weekTotal, 40)
+  assert.equal(prev.statsByGender.M.depositedCount, 2)
+  assert.equal(prev.statsByGender.W.depositedCount, 0)
+})
+
+test('council_advisor preview populates watchlist alerts and multi-week gender-split savings', () => {
+  const realCtx = { role: 'admin', isAdmin: true, cfg: {}, positions: [{ id: 1, position_name: 'ฝ่ายประชาสัมพันธ์' }], members: [], elections: [], officers: [] }
+  const preview = buildPreviewState('council_advisor', realCtx, 1)
+  const wl = computeStaffDutyWatchlist({
+    members: preview.ctx.members,
+    dutyRows: preview.data.dutyCalendarRecords,
+    activities: preview.data.dutyCalendarActivities,
+    activityAttendanceMap: preview.data.dutyCalendarActivityAttendance,
+  })
+  assert.ok(wl.counts.agreement >= 1)
+  assert.ok(wl.counts.followup >= 1)
+  const sav = computeStaffSavingsReport({ snapshot: preview.data.councilSavingsSnapshot, ctxMembers: preview.ctx.members })
+  assert.ok(sav.availableWeeks.length >= 3)
+  assert.equal(sav.statsByGender.M.memberCount, 2)
+  assert.equal(sav.statsByGender.W.memberCount, 2)
 })

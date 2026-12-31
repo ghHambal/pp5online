@@ -6,7 +6,7 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1299'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1300'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
@@ -33,6 +33,10 @@ import {
   renderStaffCommandCenter,
   renderStaffElectionHubTabs,
   renderStaffResourceHubTabs,
+  computeStaffDutyWatchlist,
+  renderStaffDutyTermOverview,
+  computeStaffSavingsReport,
+  renderStaffSavingsManagerView,
 } from './council-staff-hub.js'
 import {
   getCertificateTemplates, createCertificateTemplate, deleteCertificateTemplate, updateCertificateTemplateLayout,
@@ -264,6 +268,13 @@ let staffHubLoading = false
 let staffHubLoadedTermId = null
 let navSearchQuery = ''
 const desktopExpandedGroups = new Set(['main', 'operations', 'mywork'])
+let staffWatchlistGender = 'all'
+let dutyTermGender = 'all'
+let dutyTermRisk = 'all'
+let dutyTermSearch = ''
+let councilSavingsGender = 'all'
+let councilSavingsStatusFilter = 'all'
+let councilSavingsSelectedWeek = null
 let realCtx = null
 let previewRoleKey = null
 let previewBackup = null
@@ -587,6 +598,21 @@ async function loadStaffHubData(force = false) {
       campaignReviewsByGender[g] = []
     }
   }
+  if (reqTermId && (ctx.isAdmin || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)) && (dutyCalendarRecords === null || force)) {
+    const { start, end } = councilTermDateRange()
+    tasks.push(Promise.allSettled([
+      getCouncilDailyDutyCalendar(reqTermId, start, end),
+      getCouncilActivities(electionYear, reqTermId),
+    ]).then(async ([dutyRes, actRes]) => {
+      if (String(selectedCouncilTermId) !== String(reqTermId)) return
+      dutyCalendarRecords = dutyRes.status === 'fulfilled' ? dutyRes.value : []
+      dutyCalendarActivities = actRes.status === 'fulfilled' ? actRes.value : (activities ?? [])
+      if (actRes.status === 'fulfilled') {
+        activities = actRes.value
+        dutyCalendarActivityAttendance = await getCouncilActivityAttendanceForActivities(actRes.value.map(a => a.id)).catch(() => ({}))
+      }
+    }))
+  }
 
   try {
     await Promise.allSettled(tasks)
@@ -643,6 +669,12 @@ function enterRolePreview(presetKey) {
       campaignReviewsM: campaignReviewsByGender.M,
       campaignReviewsW: campaignReviewsByGender.W,
       myAdvisorPositionIds,
+      dutyCalendarRecords,
+      dutyCalendarActivities,
+      dutyCalendarActivityAttendance,
+      councilSavingsSelectedWeek,
+      councilSavingsGender,
+      councilSavingsStatusFilter,
       activeView,
     }
   }
@@ -658,11 +690,17 @@ function enterRolePreview(presetKey) {
   councilSavingsSnapshot = built.data.councilSavingsSnapshot
   councilSavingsTermId = selectedCouncilTermId
   councilSavingsLoadError = false
+  councilSavingsSelectedWeek = null
+  councilSavingsGender = 'all'
+  councilSavingsStatusFilter = 'all'
   evaluations = built.data.evaluations
   evalCriteria = built.data.evalCriteria
   activities = built.data.activities
   adminApps = built.data.adminApps ?? []
   docs = built.data.docs ?? []
+  dutyCalendarRecords = built.data.dutyCalendarRecords ?? null
+  dutyCalendarActivities = built.data.dutyCalendarActivities ?? null
+  dutyCalendarActivityAttendance = built.data.dutyCalendarActivityAttendance ?? {}
   teamProposalsByGender.M = (built.data.teamProposals ?? []).filter(p => p.gender === 'M')
   teamProposalsByGender.W = (built.data.teamProposals ?? []).filter(p => p.gender === 'W')
   campaignReviewsByGender.M = built.data.campaignReviews ?? []
@@ -710,6 +748,12 @@ function exitRolePreview() {
     campaignReviewsByGender.M = b.campaignReviewsM
     campaignReviewsByGender.W = b.campaignReviewsW
     myAdvisorPositionIds = b.myAdvisorPositionIds
+    dutyCalendarRecords = b.dutyCalendarRecords
+    dutyCalendarActivities = b.dutyCalendarActivities
+    dutyCalendarActivityAttendance = b.dutyCalendarActivityAttendance
+    councilSavingsSelectedWeek = b.councilSavingsSelectedWeek
+    councilSavingsGender = b.councilSavingsGender
+    councilSavingsStatusFilter = b.councilSavingsStatusFilter
     setActiveView(b.activeView || 'overview', { pushHistory: false })
   }
   navSearchQuery = ''
@@ -881,6 +925,9 @@ async function switchCouncilTerm(termId) {
   councilSavingsLoadError = false
   councilSavingsMemberSearch = ''
   councilSavingsSelectedMemberId = null
+  councilSavingsSelectedWeek = null
+  councilSavingsGender = 'all'
+  councilSavingsStatusFilter = 'all'
   myDailyDutyOverview = null
   memberHubLoadedTermId = null
   mySummaryData = null
@@ -1550,6 +1597,19 @@ function renderOverviewView() {
           ${councilTerms.map(t => `<option value="${t.id}" ${String(t.id) === String(selectedCouncilTermId) ? 'selected' : ''}>${esc(t.term_label)}</option>`).join('')}
         </select>`
       : ''
+    const visibleMembers = membersVisibleToCouncilAdvisor(ctx.members ?? []).filter(m => m.status === 'active')
+    const countAsr = ctx.cfg?.council_duty_asr_counts_for_evaluation === 'true'
+    const minAttendancePct = ctx.cfg?.council_min_attendance_pct ? Number(ctx.cfg.council_min_attendance_pct) : 80
+    const dutyWatchlist = (dutyCalendarRecords !== null || (activities && activities.length))
+      ? computeStaffDutyWatchlist({
+        members: visibleMembers,
+        dutyRows: dutyCalendarRecords ?? [],
+        activities: dutyCalendarActivities ?? activities ?? [],
+        activityAttendanceMap: dutyCalendarActivityAttendance ?? {},
+        countAsr,
+        minAttendancePct,
+      })
+      : null
     return renderStaffCommandCenter({
       ctx,
       esc,
@@ -1562,6 +1622,8 @@ function renderOverviewView() {
       adminApps: adminApps ?? [],
       savingsSnapshot: councilSavingsSnapshot,
       advisorDepartmentNames,
+      dutyWatchlist,
+      watchlistGenderFilter: staffWatchlistGender,
       loading: staffHubLoading,
       canUsePreview: canUseRolePreview(),
       isPreviewActive: isRolePreviewActive(),
@@ -3903,16 +3965,31 @@ function renderCouncilSavingsView() {
       esc,
     })
   }
-  const memberRows = visibleMembers.map(member => `<tr class="border-t border-[var(--line-soft)]"><td class="px-3 py-2.5"><div class="font-semibold">${esc(member.full_name)}</div><div class="text-[0.625rem] text-[var(--muted-2)]">${esc(member.student_code)} · ${esc(member.main_room ?? 'ไม่ระบุห้อง')} · ${esc(member.position_name)}</div></td><td class="px-3 py-2.5 text-right font-bold">${savingsMoney(member.this_week_amount)} บาท</td><td class="px-3 py-2.5 text-right font-bold text-[var(--primary)]">${savingsMoney(member.total_amount)} บาท</td></tr>`).join('')
-
-  return `<div class="space-y-5">
-    <header><h2 class="text-xl font-extrabold text-[var(--ink)]">💰 เงินออมสภานักเรียน</h2><p class="mt-1 text-xs text-[var(--muted)]">${esc(selectedCouncilTerm()?.term_label ?? '')} · ยอดประจำสัปดาห์คิดตามสัปดาห์วันจันทร์ถึงวันอาทิตย์</p></header>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">${summaryCard('ยอดออมสะสมทั้งวาระ', `${savingsMoney(snapshot.total_amount)} บาท`)}${summaryCard('ยอดออมสัปดาห์นี้', `${savingsMoney(snapshot.this_week_amount)} บาท`, `เริ่มสัปดาห์ ${esc(snapshot.week_start)}`)}${summaryCard('สมาชิกที่มีรายการสัปดาห์นี้', `${snapshot.contributors_this_week ?? 0} คน`, `จากสมาชิกทั้งหมด ${snapshot.member_count ?? 0} คน`)}</div>
-    ${snapshot.is_manager ? `<section class="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-4"><h3 class="mb-3 text-sm font-extrabold text-[var(--ink)]">บันทึกเงินออม</h3><form id="council-savings-form" class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-6"><div class="text-xs font-bold text-[var(--muted)] lg:col-span-2"><label for="council-savings-member-search">สมาชิก</label><div class="mt-1 flex gap-2"><input id="council-savings-member-search" type="search" autocomplete="off" value="${esc(councilSavingsMemberSearch)}" placeholder="ค้นหาชื่อ รหัส ฝ่าย หรือห้อง" class="min-w-0 flex-1 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)]"><button id="council-savings-scan" type="button" class="shrink-0 rounded-xl border border-[var(--primary-soft-line)] bg-[var(--primary-soft)] px-3 py-2 text-xs font-bold text-[var(--primary)]">📷 สแกน QR</button></div><input type="hidden" name="membership_id" value="${esc(selectedSavingsMember?.membership_id ?? '')}">${selectedSavingsMember ? `<div class="mt-2 flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-2)] px-3 py-2"><span class="truncate text-xs font-semibold text-[var(--ink)]">✓ ${esc(selectedSavingsMember.full_name)} · ${esc(selectedSavingsMember.student_code)}</span><button id="council-savings-clear-member" type="button" class="shrink-0 rounded-lg border border-[var(--line)] px-2 py-1 text-[0.625rem] font-bold text-[var(--muted)]">เปลี่ยน</button></div>` : ''}${memberQuery ? `<div class="mt-1 max-h-56 overflow-y-auto rounded-xl border border-[var(--line)] bg-[var(--surface)] shadow-lg">${matchingSavingsMembers.length ? matchingSavingsMembers.map(member => `<button type="button" data-savings-select-member="${member.membership_id}" class="block w-full border-b border-[var(--line-soft)] px-3 py-2.5 text-left last:border-0 hover:bg-[var(--surface-2)]"><span class="block truncate text-xs font-bold text-[var(--ink)]">${esc(member.full_name)}</span><span class="mt-0.5 block truncate text-[0.625rem] text-[var(--muted)]">${esc(member.student_code)} · ${esc(member.position_name)} · ${esc(member.main_room ?? 'ไม่ระบุห้อง')}</span></button>`).join('') : '<p class="px-3 py-3 text-xs font-normal text-[var(--muted)]">ไม่พบสมาชิกที่ตรงกับคำค้น</p>'}</div>` : '<p class="mt-1 text-[0.625rem] font-normal text-[var(--muted-2)]">ค้นจากชื่อ รหัสนักเรียน ฝ่าย หรือห้อง หรือสแกน QR</p>'}</div><label class="text-xs font-bold text-[var(--muted)]">จำนวนเงิน (บาท)<input name="amount" type="number" min="0.01" max="100000" step="0.01" required class="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)]" placeholder="เช่น 20"></label><label class="text-xs font-bold text-[var(--muted)]">วันที่รับเงิน<input name="deposit_date" type="date" value="${today}" required class="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)]"></label><label class="text-xs font-bold text-[var(--muted)]">วิธีรับ<select name="payment_method" class="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)]"><option value="cash">เงินสด</option><option value="transfer">โอนเงิน</option><option value="other">อื่น ๆ</option></select></label><label class="text-xs font-bold text-[var(--muted)] lg:col-span-2">หมายเหตุ (ถ้ามี)<input name="note" maxlength="500" class="mt-1 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--ink)]" placeholder="หมายเหตุหรือเลขอ้างอิง"></label><div class="flex items-end lg:col-span-2"><button type="submit" class="w-full rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50" ${councilSavingsBusy || !members.length ? 'disabled' : ''}>บันทึกรายการออม</button></div></form><p class="mt-2 text-[0.6875rem] text-[var(--muted-2)]">รายการที่บันทึกแล้วแก้ทับไม่ได้ หากผิดให้ยกเลิกรายการพร้อมระบุเหตุผล แล้วบันทึกรายการที่ถูกต้อง</p></section>
-    <section class="overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)]"><div class="flex flex-wrap items-center justify-between gap-2 p-4"><div><h3 class="text-sm font-extrabold text-[var(--ink)]">ยอดออมรายสมาชิก</h3><p class="mt-1 text-[0.6875rem] text-[var(--muted)]">ข้อมูลส่วนนี้เห็นได้เฉพาะผู้ดูแลเงินออม</p></div><input id="council-savings-search" type="search" value="${esc(councilSavingsSearch)}" placeholder="ค้นหาชื่อ รหัส ฝ่าย ห้อง" class="min-w-48 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--ink)]"></div><div class="overflow-x-auto"><table class="w-full min-w-[540px] text-xs"><thead class="bg-[var(--surface-2)] text-[var(--muted)]"><tr><th class="px-3 py-2 text-left">สมาชิก</th><th class="px-3 py-2 text-right">สัปดาห์นี้</th><th class="px-3 py-2 text-right">สะสม</th></tr></thead><tbody>${memberRows || '<tr><td colspan="3" class="px-3 py-8 text-center text-[var(--muted)]">ไม่พบสมาชิกที่ค้นหา</td></tr>'}</tbody></table></div></section>` : `<section class="rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-4"><h3 class="text-sm font-extrabold text-[var(--ink)]">ยอดออมของฉัน</h3><p class="mt-1 text-xs text-[var(--muted)]">สมาชิกทั่วไปเห็นรายละเอียดของตนเองและยอดรวมสภา</p></section>`}
-    <section class="overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)]"><div class="p-4"><h3 class="text-sm font-extrabold text-[var(--ink)]">ประวัติการออม${snapshot.is_manager ? 'ล่าสุด' : 'ของฉัน'}</h3><p class="mt-1 text-[0.6875rem] text-[var(--muted)]">แสดงรายการล่าสุดไม่เกิน 80 รายการ</p></div><div class="overflow-x-auto"><table class="w-full min-w-[520px] text-xs"><thead class="bg-[var(--surface-2)] text-[var(--muted)]"><tr><th class="px-3 py-2 text-left">วันที่ / สัปดาห์</th>${snapshot.is_manager ? '<th class="px-3 py-2 text-left">สมาชิก</th>' : ''}<th class="px-3 py-2 text-left">รายการ</th>${snapshot.is_manager ? '<th class="px-3 py-2 text-right">จัดการ</th>' : ''}</tr></thead><tbody>${transactionRows || `<tr><td colspan="${snapshot.is_manager ? 4 : 2}" class="px-3 py-8 text-center text-[var(--muted)]">ยังไม่มีรายการออมในวาระนี้</td></tr>`}</tbody></table></div></section>
-    ${transactions.length > 80 ? '<p class="text-center text-[0.6875rem] text-[var(--muted-2)]">กำลังแสดง 80 รายการล่าสุด</p>' : ''}
-    </div>`
+  const term = selectedCouncilTerm()
+  const { start: termStartDate } = councilTermDateRange(term)
+  const report = computeStaffSavingsReport({
+    snapshot,
+    ctxMembers: ctx.members ?? [],
+    selectedWeek: councilSavingsSelectedWeek,
+    genderFilter: councilSavingsGender,
+    statusFilter: councilSavingsStatusFilter,
+    searchQuery: councilSavingsSearch,
+    termStartDate,
+  })
+  return renderStaffSavingsManagerView({
+    snapshot,
+    report,
+    termLabel: term?.term_label ?? '',
+    genderFilter: councilSavingsGender,
+    statusFilter: councilSavingsStatusFilter,
+    searchQuery: councilSavingsSearch,
+    memberSearch: councilSavingsMemberSearch,
+    selectedMember: selectedSavingsMember,
+    matchingMembers: matchingSavingsMembers,
+    today,
+    busy: councilSavingsBusy,
+    esc,
+  })
 }
 
 let rosterGenderTab = 'all'
@@ -4804,6 +4881,7 @@ function summarizeCouncilDutyRows(rows, countAsr = ctx?.cfg?.council_duty_asr_co
 }
 
 async function loadDutyCalendarData() {
+  if (isRolePreviewActive()) return
   dutyCalendarLoading = true
   if (!selectedCouncilTermId) {
     dutyCalendarRecords = []; dutyCalendarActivities = []; dutyCalendarLoading = false; render(); return
@@ -4883,7 +4961,7 @@ function renderDailyDutyTracker() {
     const dayActivities = activitiesByDate.get(dateKey) || []
     const counts = Object.fromEntries(['present','late','absent','excused'].map(status => [status, records.filter(row => row.status === status).length]))
     const isToday = dateKey === localDateString(new Date())
-    dateButtons.push(`<button type="button" class="council-duty-calendar-day min-h-24 sm:min-h-28 rounded-xl border ${isToday ? 'border-[var(--primary-45)] bg-[var(--primary-soft)]' : 'border-[var(--line-soft)] bg-[var(--surface)]'} p-1.5 sm:p-2 text-left hover:border-[var(--primary-45)] hover:shadow-sm transition" data-duty-open-date="${dateKey}"><span class="flex items-center justify-between"><b class="text-xs sm:text-sm">${day}</b>${dayActivities.length ? `<span class="rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] px-1.5 py-0.5 text-[9px] font-bold">กิจกรรม ${dayActivities.length}</span>` : ''}</span><span class="mt-1 block text-[9px] sm:text-[10px] text-[var(--muted)]">${records.length}/${members.length} เช็คชื่อ</span><span class="mt-1 flex flex-wrap gap-1">${counts.present ? `<i class="not-italic rounded bg-[var(--ok-soft)] text-[#106143] px-1 text-[9px]">ม ${counts.present}</i>` : ''}${counts.late ? `<i class="not-italic rounded bg-[var(--gold-soft)] text-[var(--gold-ink)] px-1 text-[9px]">ส ${counts.late}</i>` : ''}${counts.absent ? `<i class="not-italic rounded bg-[var(--bad-soft)] text-[var(--bad)] px-1 text-[9px]">ข ${counts.absent}</i>` : ''}${counts.excused ? `<i class="not-italic rounded bg-[var(--bg-2)] text-[var(--muted)] px-1 text-[9px]">ล ${counts.excused}</i>` : ''}</span>${dayActivities.length ? `<span class="mt-1 block truncate text-[9px] text-[var(--gold-ink)]">${esc(dayActivities[0].title)}${dayActivities.length > 1 ? ` +${dayActivities.length - 1}` : ''}</span>` : ''}</button>`)
+    dateButtons.push(`<button type="button" class="council-duty-calendar-day min-h-24 sm:min-h-28 rounded-xl border ${isToday ? 'border-[var(--primary-45)] bg-[var(--primary-soft)]' : 'border-[var(--line-soft)] bg-[var(--surface)]'} p-1.5 sm:p-2 text-left hover:border-[var(--primary-45)] hover:shadow-sm transition" data-duty-open-date="${dateKey}"><span class="flex items-center justify-between"><b class="text-xs sm:text-sm">${day}</b>${dayActivities.length ? `<span class="rounded-full bg-[var(--gold-soft)] text-[var(--gold-ink)] px-1.5 py-0.5 text-[9px] font-bold">กิจกรรม ${dayActivities.length}</span>` : ''}</span><span class="mt-1 block text-[9px] sm:text-[10px] text-[var(--muted)]">${records.length}/${members.length} เช็คชื่อ</span><span class="mt-1 flex flex-wrap gap-1">${counts.present ? `<i class="not-italic rounded bg-[var(--ok-soft)] text-[var(--ok)] px-1 text-[9px]">ม ${counts.present}</i>` : ''}${counts.late ? `<i class="not-italic rounded bg-[var(--gold-soft)] text-[var(--gold-ink)] px-1 text-[9px]">ส ${counts.late}</i>` : ''}${counts.absent ? `<i class="not-italic rounded bg-[var(--bad-soft)] text-[var(--bad)] px-1 text-[9px]">ข ${counts.absent}</i>` : ''}${counts.excused ? `<i class="not-italic rounded bg-[var(--bg-2)] text-[var(--muted)] px-1 text-[9px]">ล ${counts.excused}</i>` : ''}</span>${dayActivities.length ? `<span class="mt-1 block truncate text-[9px] text-[var(--gold-ink)]">${esc(dayActivities[0].title)}${dayActivities.length > 1 ? ` +${dayActivities.length - 1}` : ''}</span>` : ''}</button>`)
   }
   const monthCalendar = `<div class="grid grid-cols-7 gap-1 sm:gap-2">${['จ','อ','พ','พฤ','ศ','ส','อา'].map(day => `<div class="py-1 text-center text-[10px] font-bold text-[var(--muted)]">${day}</div>`).join('')}${dateButtons.join('')}</div>`
 
@@ -4901,16 +4979,26 @@ function renderDailyDutyTracker() {
     const eventCount = dutyCalendarActivities.filter(item => item.activity_date >= startKey && item.activity_date <= endKey && item.status !== 'cancelled').length
     monthCards.push(`<button type="button" class="council-duty-term-month rounded-xl border border-[var(--line-soft)] p-3 text-left hover:border-[var(--primary-45)]" data-month="${key}"><b class="text-xs">${cursor.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' })}</b><span class="mt-1 block text-[10px] text-[var(--muted)]">ลงผลเวร ${dutyCount} รายการ · กิจกรรม ${eventCount}</span></button>`)
   }
-  const summaryByMember = summarizeCouncilDutyRows(visibleRows)
-  const countableActivities = dutyCalendarActivities.filter(item => ['ongoing','completed'].includes(item.status) && item.counts_for_evaluation !== false)
-  const termTable = members.map((member, index) => {
-    const duty = summaryByMember[Number(member.id)] || {}
-    const eligibleEvents = countableActivities.filter(item => !item.gender || normalizeGender(item.gender) === normalizeGender(member.council_positions?.gender))
-    const attendedEvents = eligibleEvents.filter(item => dutyCalendarActivityAttendance[item.id]?.has(member.student_id)).length
-    return `<tr class="border-t border-[var(--line-soft)]"><td class="p-2 text-center text-[var(--muted)]">${index + 1}</td><td class="p-2"><b>${esc(member.students?.full_name || '—')}</b><span class="block text-[10px] text-[var(--muted)]">${esc(member.students?.student_code || '')}</span></td><td class="p-2 text-center">${Number(duty.total_count || 0)}</td><td class="p-2 text-center text-[#106143]">${Number(duty.present_count || 0)}</td><td class="p-2 text-center text-[var(--gold-ink)]">${Number(duty.late_count || 0)}</td><td class="p-2 text-center text-[var(--bad)]">${Number(duty.absent_count || 0)}</td><td class="p-2 text-center">${duty.duty_rate == null ? '—' : `${duty.duty_rate}%`}</td><td class="p-2 text-center">${attendedEvents}/${eligibleEvents.length}</td></tr>`
-  }).join('')
-  const asrEvaluationLabel = ctx.cfg?.council_duty_asr_counts_for_evaluation === 'true' ? 'นับเวรอัศรี' : 'ไม่นับเวรอัศรี'
-  const termOverview = `<section class="space-y-3"><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${monthCards.join('') || '<p class="text-xs text-[var(--muted)]">ไม่พบช่วงวันที่ของวาระ</p>'}</div><div class="overflow-x-auto rounded-xl border border-[var(--line-soft)]"><table class="w-full min-w-[760px] text-xs"><thead class="bg-[var(--bg-2)]"><tr><th class="p-2">#</th><th class="p-2 text-left">สมาชิก</th><th class="p-2">เวรที่บันทึก</th><th class="p-2">มา</th><th class="p-2">สาย</th><th class="p-2">ขาด</th><th class="p-2">อัตราปฏิบัติ</th><th class="p-2">เข้าร่วมกิจกรรม</th></tr></thead><tbody>${termTable || '<tr><td colspan="8" class="p-6 text-center text-[var(--muted)]">ไม่มีสมาชิกในขอบเขตนี้</td></tr>'}</tbody></table></div><p class="text-[10px] text-[var(--muted)]">อัตราปฏิบัติเวรคำนวณจาก มา+สาย เทียบกับรายการที่ไม่ใช่ลา · ${asrEvaluationLabel} ในอัตราประเมิน · ปรับได้ที่ ตั้งค่า &gt; ทั่วไป · กิจกรรมนับเฉพาะกิจกรรมที่กำลังดำเนินการหรือเสร็จแล้วและตั้งให้นับประเมิน</p></section>`
+  const countAsr = ctx.cfg?.council_duty_asr_counts_for_evaluation === 'true'
+  const minAttendancePct = ctx.cfg?.council_min_attendance_pct ? Number(ctx.cfg.council_min_attendance_pct) : 80
+  const asrEvaluationLabel = countAsr ? 'นับเวรอัศรี' : 'ไม่นับเวรอัศรี'
+  const watchlist = computeStaffDutyWatchlist({
+    members,
+    dutyRows: visibleRows,
+    activities: dutyCalendarActivities,
+    activityAttendanceMap: dutyCalendarActivityAttendance,
+    countAsr,
+    minAttendancePct,
+  })
+  const termOverview = renderStaffDutyTermOverview({
+    watchlist,
+    genderFilter: dutyTermGender,
+    riskFilter: dutyTermRisk,
+    searchQuery: dutyTermSearch,
+    monthCardsHtml: monthCards.join(''),
+    asrEvaluationLabel,
+    esc,
+  })
   const typeSelect = `<label class="text-xs font-bold">ประเภทเวร<select id="council-duty-type" class="ml-2 border border-[var(--line)] rounded-lg px-2 py-1.5 bg-[var(--surface)]">${Object.entries(typeLabels).map(([key, label]) => `<option value="${key}" ${dailyDutyType === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
   const viewTabs = [['month','ปฏิทินรายเดือน'],['term','ภาพรวมทั้งวาระ']].map(([key,label]) => `<button type="button" class="council-duty-view px-3 py-2 rounded-lg text-xs font-bold ${dutyCalendarMode === key ? 'bg-[var(--primary)] text-white' : 'border border-[var(--line)] text-[var(--ink-2)]'}" data-view="${key}">${label}</button>`).join('')
   const monthHeader = `<div class="flex items-center justify-between gap-2"><button type="button" id="council-duty-month-prev" ${dutyCalendarMonth <= termStartMonthKey ? 'disabled' : ''} class="px-3 py-2 rounded-lg border border-[var(--line)] disabled:opacity-40" aria-label="เดือนก่อนหน้า">‹</button><h3 class="font-bold text-[var(--ink)]">${esc(monthLabel)}</h3><button type="button" id="council-duty-month-next" ${dutyCalendarMonth >= termEndMonthKey ? 'disabled' : ''} class="px-3 py-2 rounded-lg border border-[var(--line)] disabled:opacity-40" aria-label="เดือนถัดไป">›</button></div>`
@@ -7575,6 +7663,7 @@ function wireContentEvents() {
   })
   document.getElementById('council-savings-form')?.addEventListener('submit', async event => {
     event.preventDefault()
+    if (isRolePreviewActive()) { showToast('โหมดจำลอง: ไม่บันทึกรายการออมลงฐานข้อมูลจริง', 'info'); return }
     if (councilSavingsBusy) return
     const form = event.currentTarget
     const membershipId = form.elements.membership_id.value
@@ -7608,7 +7697,74 @@ function wireContentEvents() {
     nextInput?.focus()
     nextInput?.setSelectionRange(cursor, cursor)
   })
+  document.querySelectorAll('.staff-watchlist-gender-btn').forEach(btn => btn.addEventListener('click', () => {
+    staffWatchlistGender = btn.dataset.gender || 'all'
+    render()
+  }))
+  document.querySelectorAll('[data-open-duty-term]').forEach(btn => btn.addEventListener('click', () => {
+    dutyCalendarMode = 'term'
+    dutyTermGender = staffWatchlistGender
+    setActiveView('dutyTracker')
+    render()
+  }))
+  document.querySelectorAll('.duty-term-gender-btn').forEach(btn => btn.addEventListener('click', () => {
+    dutyTermGender = btn.dataset.gender || 'all'
+    render()
+  }))
+  document.querySelectorAll('.duty-term-risk-btn').forEach(btn => btn.addEventListener('click', () => {
+    dutyTermRisk = btn.dataset.risk || 'all'
+    render()
+  }))
+  document.getElementById('duty-term-search')?.addEventListener('input', event => {
+    dutyTermSearch = event.target.value
+    const cursor = event.target.selectionStart
+    render()
+    const nextInput = document.getElementById('duty-term-search')
+    nextInput?.focus()
+    nextInput?.setSelectionRange(cursor, cursor)
+  })
+  document.querySelectorAll('.savings-gender-tab').forEach(btn => btn.addEventListener('click', () => {
+    councilSavingsGender = btn.dataset.gender || 'all'
+    render()
+  }))
+  document.querySelectorAll('.savings-status-tab').forEach(btn => btn.addEventListener('click', () => {
+    councilSavingsStatusFilter = btn.dataset.status || 'all'
+    render()
+  }))
+  document.getElementById('savings-week-select')?.addEventListener('change', event => {
+    councilSavingsSelectedWeek = event.target.value || null
+    render()
+  })
+  document.getElementById('savings-week-prev')?.addEventListener('click', () => {
+    if (!councilSavingsSnapshot) return
+    const term = selectedCouncilTerm()
+    const report = computeStaffSavingsReport({ snapshot: councilSavingsSnapshot, ctxMembers: ctx.members ?? [], selectedWeek: councilSavingsSelectedWeek, termStartDate: councilTermDateRange(term).start })
+    const nextIdx = report.activeWeekIndex + 1
+    if (nextIdx >= 0 && nextIdx < report.availableWeeks.length) {
+      councilSavingsSelectedWeek = report.availableWeeks[nextIdx]
+      render()
+    }
+  })
+  document.getElementById('savings-week-next')?.addEventListener('click', () => {
+    if (!councilSavingsSnapshot) return
+    const term = selectedCouncilTerm()
+    const report = computeStaffSavingsReport({ snapshot: councilSavingsSnapshot, ctxMembers: ctx.members ?? [], selectedWeek: councilSavingsSelectedWeek, termStartDate: councilTermDateRange(term).start })
+    const nextIdx = report.activeWeekIndex - 1
+    if (nextIdx >= 0 && nextIdx < report.availableWeeks.length) {
+      councilSavingsSelectedWeek = report.availableWeeks[nextIdx]
+      render()
+    }
+  })
+  document.querySelectorAll('[data-savings-quick-pick]').forEach(btn => btn.addEventListener('click', () => {
+    councilSavingsSelectedMemberId = btn.dataset.savingsQuickPick
+    councilSavingsMemberSearch = ''
+    render()
+    const form = document.getElementById('council-savings-form')
+    form?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    form?.querySelector('input[name="amount"]')?.focus()
+  }))
   document.querySelectorAll('.btn-reverse-savings').forEach(button => button.addEventListener('click', async () => {
+    if (isRolePreviewActive()) { showToast('โหมดจำลอง: ไม่ยกเลิกรายการในฐานข้อมูลจริง', 'info'); return }
     const reason = window.prompt('ระบุเหตุผลที่ยกเลิกรายการออมนี้')
     if (reason == null) return
     if (reason.trim().length < 3) { showToast('กรุณาระบุเหตุผลอย่างน้อย 3 ตัวอักษร', 'warning'); return }
