@@ -21,6 +21,7 @@ html { font-size: clamp(16px, 13px + 0.4vw, 22px); }
   --ok: #157a52; --ok-soft: #ecf5f0; --ok-soft-line: #cfe4d9;
   --gold: #b5892b; --gold-ink: #8a6a1f; --gold-soft: #fdf7e9; --gold-soft-line: #efe0bd;
   --bad: #a63a2c; --bad-soft: #fbeeec; --bad-soft-line: #eed3ce;
+  --danger: var(--bad);
   --info: #14563b; --teal: #0f6b60;
   --photo-1: #f3ecee; --photo-2: #ddd0d5;
   --btn-dark-bg: #1d1519; --btn-dark-fg: #ffffff;
@@ -40,6 +41,7 @@ html { font-size: clamp(16px, 13px + 0.4vw, 22px); }
   --ok: #35a273; --ok-soft: #142a20; --ok-soft-line: #29513c;
   --gold: #d9a94a; --gold-ink: #e5bc66; --gold-soft: #2b2214; --gold-soft-line: #4a3a1c;
   --bad: #e07a68; --bad-soft: #2e1a17; --bad-soft-line: #4d2a24;
+  --danger: var(--bad);
   --info: #4fb488; --teal: #2f9c8e;
   --photo-1: #3a3134; --photo-2: #241e20;
   --btn-dark-bg: #c53a70; --btn-dark-fg: #ffffff;
@@ -59,3 +61,25 @@ html { font-size: clamp(16px, 13px + 0.4vw, 22px); }
   --primary-25: #55253a; --primary-45: #8d3459; --primary-70: #c74a7e;
   --info: #ef7fae; --hero-1: #6e1136; --hero-2: #530d29; --hero-3: #38081c; --hero-btn-fg: #a3134f;
 }
+
+/* ป้องกัน iPhone Safari auto-zoom เมื่อแตะช่องกรอกข้อความบนมือถือ */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@keyframes council-sheet-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.council-sheet-panel {
+  animation: council-sheet-up 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .council-sheet-panel { animation: none; }
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }

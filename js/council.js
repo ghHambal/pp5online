@@ -6,12 +6,20 @@ import { getMyStudentProfile } from './student-api.js'
 import { getMyTeacherProfile, getMyHomeroomRooms, getTeachers, getSystemConfig } from './api.js'
 import { uploadCouncilApplicationPhoto, uploadCouncilTeacherSignature, uploadCouncilTeacherPhoto, uploadCouncilCertificate, uploadCertificateTemplateImage } from './storage.js'
 import { openCouncilCheckinScanner } from './council-checkin-scanner.js'
-import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1230'
+import { openStudentAttendanceQrScanner } from './student-council-qr-scanner.js?v=10.22.1297'
 import { CERT_PRESET_LABELS, defaultLayoutFor, openCertificatePrint as openCentralCertificatePrint } from './certificate-engine.js'
 import { openCertificateLayoutEditor } from './certificate-editor.js'
 import { openHtmlPrintOverlay } from './print-overlay.js'
 import { renderCouncilRegulationView, wireCouncilRegulationEvents } from './council-regulation.js'
 import { renderCouncilResourceCenter, wireCouncilResourceEvents } from './council-resource-center.js'
+import {
+  councilIcon,
+  computeMandatoryAttendanceSummary,
+  computeMySavingsSummary,
+  renderMemberHubHome,
+  renderMemberSavingsView,
+  renderMemberSummaryDetailView,
+} from './council-member-hub.js'
 import {
   getCertificateTemplates, createCertificateTemplate, deleteCertificateTemplate, updateCertificateTemplateLayout,
   issueCertificate as issueCentralCertificate, getCertificatesBySource,
@@ -21,6 +29,7 @@ import {
   getCouncilConfig, updateCouncilConfig, getCouncilTerms, createCouncilTerm, previewCouncilTermActivation, activateCouncilTerm,
   getCouncilRosterTemplates, saveCouncilRosterTemplate, deleteCouncilRosterTemplate,
   getCouncilDailyDutyCalendar, saveCouncilDailyDutyAttendance,
+  getMyCouncilDailyDutyOverview,
   createCouncilDailyDutyQr, getCouncilDailyDutyQrScans,
   createCouncilActivityQr, getCouncilActivityQrScans,
   getCouncilSavingsOverview, recordCouncilSavingsDeposit, reverseCouncilSavingsDeposit,
@@ -94,8 +103,10 @@ const initialRouteParams = new URLSearchParams(window.location.search)
 const initialRouteView = initialRouteParams.get('view')
 const hasExplicitViewRoute = Boolean(initialRouteView)
 let activeView = initialRouteView || 'overview'
+let lastRenderedView = activeView
 
-function setActiveView(view, { preserveDetail = false } = {}) {
+function setActiveView(view, { preserveDetail = false, pushHistory = true } = {}) {
+  const changed = view !== activeView
   activeView = view
   const url = new URL(window.location.href)
   url.searchParams.set('view', view)
@@ -103,7 +114,11 @@ function setActiveView(view, { preserveDetail = false } = {}) {
     url.searchParams.delete('clause')
     url.searchParams.delete('version')
   }
-  window.history.replaceState(null, '', url)
+  if (pushHistory && changed) {
+    window.history.pushState({ view }, '', url)
+  } else {
+    window.history.replaceState({ view }, '', url)
+  }
 }
 // ─── สมัครสภานักเรียน — wizard 5 ขั้น (สเปคข้อ 8.2 + เกียรติบัตร/รางวัลขั้นต่ำ 5 รายการ) ──
 let showApplyForm = false // true = กำลังแสดง wizard (แทนปุ่มเปิดฟอร์ม)
@@ -228,6 +243,9 @@ let councilSavingsSearch = ''
 let councilSavingsMemberSearch = ''
 let councilSavingsSelectedMemberId = null
 let councilSavingsBusy = false
+let myDailyDutyOverview = null // { unavailable, membership_id, records } | null
+let memberHubLoading = false
+let memberHubLoadedTermId = null
 let councilOfficerModalRole = null
 const attendanceByActivity = {} // { [activityId]: Set<studentId> }
 let ylaEvents = null
@@ -426,10 +444,150 @@ async function init() {
   const memberCheckinButton = document.getElementById('council-member-checkin')
   const canMemberCheckIn = role === 'student' && !!student && membership.some(m => m.status === 'active')
   memberCheckinButton?.classList.toggle('hidden', !canMemberCheckIn)
-  if (canMemberCheckIn) memberCheckinButton?.addEventListener('click', () => openStudentAttendanceQrScanner(student))
+  if (canMemberCheckIn) memberCheckinButton?.addEventListener('click', () => openCouncilHubQrScanner())
   electionYear = electionYearForTerm
-  if (role === 'teacher' && pendingEndorsements.length && !hasExplicitViewRoute) setActiveView('endorse')
+  syncCouncilThemeSide()
+  window.addEventListener('popstate', () => {
+    const viewFromUrl = new URLSearchParams(window.location.search).get('view') || 'overview'
+    if (viewFromUrl !== activeView) {
+      activeView = viewFromUrl
+      mobileSheetGroup = null
+      render()
+    }
+  })
+  if (role === 'teacher' && pendingEndorsements.length && !hasExplicitViewRoute) setActiveView('endorse', { pushHistory: false })
   render()
+}
+
+function isActiveCouncilMember() {
+  return Boolean(ctx && ctx.role === 'student' && ctx.student && ctx.membership.some(m => m.status === 'active'))
+}
+
+function isRegularCouncilMember() {
+  return Boolean(isActiveCouncilMember() && !ctx.isAdmin && !ctx.isCouncilAdvisor && !ctx.isChair)
+}
+
+function syncCouncilThemeSide() {
+  if (ctx?.role === 'student') {
+    const activeMember = ctx.membership?.find(m => m.status === 'active') || ctx.membership?.[0]
+    const g = normalizeGender(activeMember?.council_positions?.gender || ctx.student?.gender)
+    if (g === 'W') document.documentElement.dataset.side = 'W'
+    else delete document.documentElement.dataset.side
+  } else {
+    delete document.documentElement.dataset.side
+  }
+  updateCouncilThemeColorMeta()
+}
+
+function updateCouncilThemeColorMeta() {
+  const meta = document.getElementById('council-theme-color')
+  if (!meta) return
+  const dark = document.documentElement.hasAttribute('data-dark')
+  const computed = getComputedStyle(document.documentElement)
+  const color = (dark ? computed.getPropertyValue('--surface') : computed.getPropertyValue('--primary')).trim()
+  if (color && !color.startsWith('var(')) meta.setAttribute('content', color)
+}
+
+function openCouncilHubQrScanner() {
+  if (!ctx?.student) return
+  openStudentAttendanceQrScanner(ctx.student, {
+    returnLabel: 'เรียบร้อย · กลับฮับสภานักเรียน',
+    onSuccess: () => {
+      myDailyDutyOverview = null
+      mySummaryData = null
+      memberHubLoadedTermId = null
+      if (isActiveCouncilMember()) loadMemberHubData(true)
+    },
+  })
+}
+
+async function loadMemberHubData(force = false) {
+  if (!isActiveCouncilMember() || memberHubLoading) return
+  const termId = selectedCouncilTermId
+  if (!force && memberHubLoadedTermId === termId) return
+  const member = ctx.membership.find(m => m.status === 'active') || ctx.membership[0]
+  if (!member || !ctx.student) return
+
+  memberHubLoading = true
+  const reqTermId = termId
+  const tasks = []
+
+  if (announcements === null || force) {
+    tasks.push(getCouncilAnnouncements().then(r => { announcements = r }).catch(() => { announcements = announcements ?? [] }))
+  }
+  if (myAcks === null || force) {
+    tasks.push(getMyAnnouncementAcks(ctx.student.id).then(r => { myAcks = r }).catch(() => { myAcks = myAcks ?? new Set() }))
+  }
+  if (myRoutines === null || myAssignments === null || force) {
+    tasks.push((async () => {
+      const [routines, assignments] = await Promise.all([
+        getMyRoutines(member.id).catch(() => []),
+        getMyAssignments(member.id).catch(() => []),
+      ])
+      myRoutines = routines
+      myAssignments = assignments
+      myRoutineLogDone = await getRoutineLogsForWeek(routines.map(r => r.id), currentWeekStart()).catch(() => new Set())
+    })())
+  }
+  if (mySummaryData === null || force) {
+    tasks.push(getMyActivityAttendanceSummary(ctx.student.id, member.council_positions?.gender, electionYear)
+      .then(r => { mySummaryData = r })
+      .catch(() => { mySummaryData = mySummaryData ?? { activities: [], myAttendance: [] } }))
+  }
+  if (reqTermId && (councilSavingsTermId !== reqTermId || !councilSavingsSnapshot || force)) {
+    councilSavingsLoading = true
+    tasks.push(getCouncilSavingsOverview(reqTermId)
+      .then(snap => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) {
+          councilSavingsSnapshot = snap
+          councilSavingsTermId = reqTermId
+          councilSavingsLoadError = false
+        }
+      })
+      .catch(() => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) {
+          councilSavingsTermId = reqTermId
+          councilSavingsLoadError = true
+        }
+      })
+      .finally(() => { councilSavingsLoading = false }))
+  }
+  if (reqTermId && (myDailyDutyOverview === null || force)) {
+    tasks.push(getMyCouncilDailyDutyOverview(reqTermId)
+      .then(res => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) myDailyDutyOverview = res
+      })
+      .catch(() => {
+        if (String(selectedCouncilTermId) === String(reqTermId)) {
+          myDailyDutyOverview = { unavailable: true, membership_id: null, records: [] }
+        }
+      }))
+  }
+  if (evalCriteria === null || evaluations === null || force) {
+    tasks.push(Promise.all([
+      getEvaluationCriteria().catch(() => []),
+      getCouncilEvaluations(electionYear, reqTermId).catch(() => []),
+    ]).then(([crit, evalRows]) => {
+      evalCriteria = crit
+      evaluations = Object.fromEntries(evalRows.map(r => [r.member_id, r]))
+    }))
+  }
+  if (ctx.cfg.council_require_peer_endorsement === 'true' && (peerEndorsements[member.id] === undefined || force)) {
+    const gender = member.council_positions?.gender
+    if (gender) {
+      tasks.push(getPendingPeerEndorsements(gender, member.id)
+        .then(list => { peerEndorsements[member.id] = list })
+        .catch(() => { peerEndorsements[member.id] = [] }))
+    }
+  }
+
+  try {
+    await Promise.allSettled(tasks)
+  } finally {
+    memberHubLoading = false
+    if (String(selectedCouncilTermId) === String(reqTermId)) memberHubLoadedTermId = reqTermId
+    render()
+  }
 }
 
 // โหลดใบสมัคร/สมาชิกภาพของตัวเองใหม่หลังส่งใบสมัครสำเร็จ — ไม่ต้องรีโหลดทั้งหน้า
@@ -453,6 +611,12 @@ async function switchCouncilTerm(termId) {
   councilSavingsLoadError = false
   councilSavingsMemberSearch = ''
   councilSavingsSelectedMemberId = null
+  myDailyDutyOverview = null
+  memberHubLoadedTermId = null
+  mySummaryData = null
+  myRoutines = null
+  myAssignments = null
+  evaluations = null
   const termDateRange = councilTermDateRange(term)
   const startMonth = termDateRange.start.slice(0, 7)
   const endMonth = termDateRange.end.slice(0, 7)
@@ -493,6 +657,7 @@ async function switchCouncilTerm(termId) {
   const url = new URL(window.location.href)
   url.searchParams.set('term', term.id)
   history.replaceState(null, '', url)
+  syncCouncilThemeSide()
   render()
 }
 
@@ -500,7 +665,20 @@ const TERM_STATUS_LABEL = { draft: 'ร่าง', upcoming: 'วาระให
 function renderCouncilTermBar() {
   const term = selectedCouncilTerm()
   if (!term) return ''
-  const tone = term.status === 'active' ? 'bg-[var(--ok-soft)] text-[#106143] border-[var(--ok-soft-line)]'
+  // สมาชิกสภาบนหน้าหลัก (Hub) เห็นป้ายวาระใน Digital Member Card อยู่แล้ว ไม่ต้องแสดงซ้ำด้านบน
+  if (isActiveCouncilMember() && activeView === 'overview') return ''
+  if (isRegularCouncilMember()) {
+    return `<div class="mb-3 flex items-center justify-between gap-2 px-1">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="rounded-full px-2.5 py-0.5 text-[0.6875rem] font-bold border ${term.status === 'active' ? 'bg-[var(--ok-soft)] text-[var(--ok)] border-[var(--ok-soft-line)]' : term.status === 'upcoming' ? 'bg-[var(--gold-soft)] text-[var(--gold-ink)] border-[var(--gold-soft-line)]' : 'bg-[var(--surface-2)] text-[var(--muted)] border-[var(--line)]'}">${esc(TERM_STATUS_LABEL[term.status] || term.status)}</span>
+        <span class="text-xs font-bold text-[var(--muted)] truncate">${esc(term.term_label)}</span>
+      </div>
+      ${councilTerms.length > 1 ? `<select id="council-term-switcher" aria-label="เลือกวาระสภานักเรียน" class="border border-[var(--line)] rounded-full px-2.5 py-1 text-xs bg-[var(--surface)] text-[var(--ink)]">
+        ${councilTerms.map(t => `<option value="${t.id}" ${String(t.id) === String(term.id) ? 'selected' : ''}>${esc(t.term_label)}</option>`).join('')}
+      </select>` : ''}
+    </div>`
+  }
+  const tone = term.status === 'active' ? 'bg-[var(--ok-soft)] text-[var(--ok)] border-[var(--ok-soft-line)]'
     : term.status === 'upcoming' ? 'bg-[var(--gold-soft)] text-[var(--gold-ink)] border-[var(--gold-soft-line)]'
       : 'bg-[var(--surface-2)] text-[var(--muted)] border-[var(--line)]'
   return `<div class="mb-4 rounded-2xl border border-[var(--line-soft)] bg-[var(--surface)] p-3 flex flex-col sm:flex-row sm:items-center gap-2">
@@ -539,12 +717,19 @@ function applyBranding(cfg) {
 // หน้าที่ยังไม่ได้สร้าง (เสนอคณะทำงาน/
 // มอบหมายงาน/หน้าที่ของฉัน/ตั้งค่า/มอบสิทธิ์) จะยังไม่โผล่ในกลุ่มจนกว่าจะสร้างเสร็จ
 const NAV_GROUPS = {
-  main: { label: 'หน้าหลัก', icon: '🏠' },
-  council: { label: 'งานสภา', icon: '👥' },
-  resources: { label: 'เอกสาร/กิจกรรม', icon: '📚' },
-  election: { label: 'เลือกตั้ง', icon: '🗳️' },
-  teacherWork: { label: 'งานครู', icon: '📋' },
-  system: { label: 'ระบบ', icon: '⚙️' },
+  main: { label: 'หน้าหลัก', icon: '🏠', svg: 'home' },
+  council: { label: 'งานสภา', icon: '👥', svg: 'users' },
+  resources: { label: 'เอกสาร/กิจกรรม', icon: '📚', svg: 'book' },
+  election: { label: 'เลือกตั้ง', icon: '🗳️', svg: 'vote' },
+  teacherWork: { label: 'งานครู', icon: '📋', svg: 'clipboard' },
+  system: { label: 'ระบบ', icon: '⚙️', svg: 'settings' },
+}
+
+const MEMBER_NAV_GROUPS = {
+  main: { label: 'หน้าหลัก', icon: '🏠', svg: 'home' },
+  mywork: { label: 'งานของฉัน', icon: '🎫', svg: 'briefcase' },
+  feed: { label: 'ข่าว/กิจกรรม', icon: '📣', svg: 'bell' },
+  hub: { label: 'สภา/คลัง', icon: '🏛️', svg: 'compass' },
 }
 
 function hasIbadatPrayerScannerAccess({ role, isCouncilAdvisor, advisorPositionIds = [], membership = [], positions = [] }) {
@@ -558,55 +743,71 @@ function hasIbadatPrayerScannerAccess({ role, isCouncilAdvisor, advisorPositionI
   return !!(assignedAdvisor || assignedHead)
 }
 
+function getMemberUnackedAnnouncementCount() {
+  if (!ctx?.student || !Array.isArray(announcements) || !(myAcks instanceof Set)) return 0
+  return announcements.filter(a =>
+    a.type === 'ack' && !myAcks.has(a.id) && (
+      a.audience === 'all' ||
+      a.audience === normalizeGender(ctx.student.gender) ||
+      (a.audience === 'candidates' && !!myCouncilCampaign)
+    )
+  ).length
+}
+
 function getNavItems() {
+  const regularMember = isRegularCouncilMember()
+  const isStudent = ctx.role === 'student' && !ctx.isAdmin
+  const unackedCount = regularMember || isActiveCouncilMember() ? getMemberUnackedAnnouncementCount() : 0
+  const pendingTaskCount = isActiveCouncilMember() && Array.isArray(myAssignments)
+    ? myAssignments.filter(a => a.status !== 'done').length
+    : 0
+
   // เมนูหลัก = ดูภาพรวมสภานักเรียนเท่านั้น ("สมัคร" ไม่อยู่ที่นี่ — เป็นปุ่มบนหน้าภาพรวมแทน)
-  // ⚠️ label "หน้าหลัก" ไม่ใช่ "ภาพรวม" — "ภาพรวม" ชื่อนี้สงวนไว้สำหรับหน้าแดชบอร์ดสถิติของ
-  // แอดมิน (สเปคข้อ 8.17, กลุ่ม "ระบบ") ที่ยังไม่ได้สร้าง ห้ามใช้ชื่อซ้ำกับหน้านี้ซึ่งเป็นคนละหน้า
-  const items = [{ id: 'overview', icon: '🏠', label: 'หน้าหลัก', group: 'main' }]
+  const items = [{ id: 'overview', icon: '🏠', svg: 'home', label: 'หน้าหลัก', group: 'main' }]
   // งานสภา — สาธารณะ/สมาชิกสภา
-  items.push({ id: 'news', icon: '📣', label: 'ประกาศ', group: 'council' })
-  items.push({ id: 'roster', icon: '🏛️', label: 'สภาของเรา', group: 'council' })
-  if (ctx.canScanIbadatPrayer) items.push({ id: 'ibadatScanner', icon: '🕌', label: 'ผู้สแกนละหมาด', group: 'council' })
-  if (ctx.isChair && ctx.chairGender === 'W') items.push({ id: 'prayerDuty', icon: '🗓️', label: 'เวรสแกนละหมาด', group: 'council' })
-  if (ctx.isAdmin || ctx.isChair || ctx.isAttendanceDelegate || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)) items.push({ id: 'dutyTracker', icon: '🗓️', label: 'บันทึกเวรรายวัน', group: 'council' })
-  items.push({ id: 'activities', icon: '📅', label: 'กิจกรรม/การเข้าร่วม', group: 'council' })
+  items.push({ id: 'news', icon: '📣', svg: 'bell', label: 'ประกาศ', badge: unackedCount || undefined, group: regularMember ? 'feed' : 'council' })
+  items.push({ id: 'roster', icon: '🏛️', svg: 'users', label: 'สภาของเรา', group: regularMember ? 'hub' : 'council' })
+  if (ctx.canScanIbadatPrayer) items.push({ id: 'ibadatScanner', icon: '🕌', svg: 'qrScan', label: 'ผู้สแกนละหมาด', group: regularMember ? 'hub' : 'council' })
+  if (ctx.isChair && ctx.chairGender === 'W') items.push({ id: 'prayerDuty', icon: '🗓️', svg: 'calendar', label: 'เวรสแกนละหมาด', group: 'council' })
+  if (ctx.isAdmin || ctx.isChair || ctx.isAttendanceDelegate || (ctx.isCouncilAdvisor && ctx.advisorPositionIds?.length)) items.push({ id: 'dutyTracker', icon: '🗓️', svg: 'calendar', label: 'บันทึกเวรรายวัน', group: regularMember ? 'mywork' : 'council' })
+  items.push({ id: 'activities', icon: '📅', svg: 'calendar', label: 'กิจกรรม/การเข้าร่วม', group: regularMember ? 'feed' : 'council' })
   if (ctx.isAdmin || ctx.isCouncilAdvisor || ctx.isSavingsTreasurer || ctx.membership.some(m => m.status === 'active')) {
-    items.push({ id: 'savings', icon: '💰', label: 'เงินออมสภา', group: 'council' })
+    items.push({ id: 'savings', icon: '💰', svg: 'wallet', label: regularMember ? 'เงินออมของฉัน' : 'เงินออมสภา', group: regularMember ? 'mywork' : 'council' })
   }
-  if (ctx.isChair || ctx.isAdmin || ctx.isCouncilAdvisor) items.push({ id: 'chairteam', icon: '👔', label: 'เสนอคณะทำงาน', group: 'council' })
-  if (ctx.isChair) items.push({ id: 'assignments', icon: '📌', label: 'มอบหมายงาน', group: 'council' })
-  if (ctx.membership.length) items.push({ id: 'myduty', icon: '🎫', label: 'หน้าที่/งานของฉัน', group: 'council' })
-  // สรุปของฉัน — กิจกรรม/กำหนดการ + ผลเช็คชื่อ + ผลประเมิน % ของตัวเอง หน้าเดียวจบ ไม่ต้องไปหาหลายที่
-  if (ctx.membership.length) items.push({ id: 'mysummary', icon: '📊', label: 'สรุปของฉัน', group: 'council' })
+  if (ctx.isChair || ctx.isAdmin || ctx.isCouncilAdvisor) items.push({ id: 'chairteam', icon: '👔', svg: 'users', label: 'เสนอคณะทำงาน', group: 'council' })
+  if (ctx.isChair) items.push({ id: 'assignments', icon: '📌', svg: 'clipboard', label: 'มอบหมายงาน', group: 'council' })
+  if (ctx.membership.length) items.push({ id: 'mysummary', icon: '📊', svg: 'award', label: regularMember ? 'สรุปและสถิติของฉัน' : 'สรุปของฉัน', group: regularMember ? 'mywork' : 'council' })
+  if (ctx.membership.length) items.push({ id: 'myduty', icon: '🎫', svg: 'briefcase', label: 'หน้าที่/งานของฉัน', badge: pendingTaskCount || undefined, group: regularMember ? 'mywork' : 'council' })
   // รับรองจากสภานักเรียนปัจจุบัน — เห็นเฉพาะสมาชิกสภา active เมื่อเปิดใช้บังคับจากหน้าตั้งค่า
   if (ctx.membership.length && ctx.cfg.council_require_peer_endorsement === 'true') {
-    items.push({ id: 'peerEndorse', icon: '✋', label: 'รับรองผู้สมัคร (สภา)', group: 'council' })
+    items.push({ id: 'peerEndorse', icon: '✋', svg: 'clipboard', label: 'รับรองผู้สมัคร (สภา)', group: regularMember ? 'mywork' : 'council' })
   }
-  // ศูนย์เอกสาร/กิจกรรม — รวมระเบียบ แบบฟอร์ม YLA และทะเบียนกิจกรรมไว้เป็นกลุ่มเดียว
-  // เพื่อให้ผู้ใช้มือถือกดปุ่มเดียวแล้วเลือกเอกสารที่เกี่ยวข้องได้ทันที
-  items.push({ id: 'regulation', icon: '📚', label: 'ระเบียบ/ประกาศ', group: 'resources' })
-  items.push({ id: 'forms', icon: '🗂️', label: 'เอกสารและแบบฟอร์ม', group: 'resources' })
-  items.push({ id: 'yla', icon: '🌱', label: 'กิจกรรม YLA', group: 'resources' })
-  items.push({ id: 'activityDocs', icon: '🧩', label: 'โครงการและกิจกรรม', group: 'resources' })
+  // ศูนย์เอกสาร/กิจกรรม
+  items.push({ id: 'regulation', icon: '📚', svg: 'book', label: 'ระเบียบ/ประกาศ', group: regularMember ? 'hub' : 'resources' })
+  items.push({ id: 'forms', icon: '🗂️', svg: 'book', label: 'เอกสารและแบบฟอร์ม', group: regularMember ? 'hub' : 'resources' })
+  items.push({ id: 'yla', icon: '🌱', svg: 'calendar', label: 'กิจกรรม YLA', group: regularMember ? 'feed' : 'resources' })
+  items.push({ id: 'activityDocs', icon: '🧩', svg: 'book', label: 'โครงการและกิจกรรม', group: regularMember ? 'hub' : 'resources' })
   // เลือกตั้ง — สาธารณะ
-  items.push({ id: 'candidates', icon: '🗳️', label: 'ว่าที่ประธาน', group: 'election' })
-  if (ctx.role === 'student' && myCouncilCampaign) items.push({ id: 'myCampaign', icon: '📣', label: 'บอร์ดหาเสียงของฉัน', group: 'election' })
-  items.push({ id: 'result', icon: '📊', label: 'ผลเลือกตั้ง', group: 'election' })
+  items.push({ id: 'candidates', icon: '🗳️', svg: 'vote', label: 'ว่าที่ประธาน', group: regularMember ? 'hub' : 'election' })
+  if (ctx.role === 'student' && myCouncilCampaign) items.push({ id: 'myCampaign', icon: '📣', svg: 'bell', label: 'บอร์ดหาเสียงของฉัน', group: regularMember ? 'hub' : 'election' })
+  items.push({ id: 'result', icon: '📊', svg: 'vote', label: 'ผลเลือกตั้ง', group: regularMember ? 'hub' : 'election' })
   // งานครู — ครูที่ปรึกษาสามัญ/ครูที่ปรึกษาสภา/แอดมิน
   if (ctx.role === 'teacher' && ctx.pendingEndorsements.length) {
-    items.push({ id: 'endorse', icon: '✋', label: 'รับรองผู้สมัคร', badge: ctx.pendingEndorsements.length, group: 'teacherWork' })
+    items.push({ id: 'endorse', icon: '✋', svg: 'clipboard', label: 'รับรองผู้สมัคร', badge: ctx.pendingEndorsements.length, group: 'teacherWork' })
   }
   const isTeacherStaff = ctx.isAdmin || ctx.isCouncilAdvisor
-  if (isTeacherStaff) items.push({ id: 'apps', icon: '📋', label: 'ใบสมัคร', group: 'teacherWork' })
-  if (isTeacherStaff) items.push({ id: 'interview', icon: '🗓️', label: 'สัมภาษณ์', group: 'teacherWork' })
-  if (isTeacherStaff) items.push({ id: 'appoint', icon: '✅', label: 'แต่งตั้งสมาชิก', group: 'teacherWork' })
-  if (isTeacherStaff) items.push({ id: 'candidateAdmin', icon: '🗳️', label: 'จัดการผู้สมัครประธาน', group: 'teacherWork' })
-  if (isTeacherStaff) items.push({ id: 'printCenter', icon: '🖨️', label: 'พิมพ์ใบรายชื่อ', group: 'teacherWork' })
-  if (isTeacherStaff || ctx.membership.length) items.push({ id: 'eval', icon: '🎖️', label: 'ประเมิน/เกียรติบัตร', group: 'teacherWork' })
+  if (isTeacherStaff) items.push({ id: 'apps', icon: '📋', svg: 'clipboard', label: 'ใบสมัคร', group: 'teacherWork' })
+  if (isTeacherStaff) items.push({ id: 'interview', icon: '🗓️', svg: 'calendar', label: 'สัมภาษณ์', group: 'teacherWork' })
+  if (isTeacherStaff) items.push({ id: 'appoint', icon: '✅', svg: 'clipboard', label: 'แต่งตั้งสมาชิก', group: 'teacherWork' })
+  if (isTeacherStaff) items.push({ id: 'candidateAdmin', icon: '🗳️', svg: 'vote', label: 'จัดการผู้สมัครประธาน', group: 'teacherWork' })
+  if (isTeacherStaff) items.push({ id: 'printCenter', icon: '🖨️', svg: 'clipboard', label: 'พิมพ์ใบรายชื่อ', group: 'teacherWork' })
+  // สมาชิกสภาไม่ควรเห็นแท็บ "งานครู" — ย้ายประเมิน/เกียรติบัตรไปอยู่กลุ่มงานของตัวเอง
+  if (isTeacherStaff || ctx.membership.length) {
+    items.push({ id: 'eval', icon: '🎖️', svg: 'award', label: 'ประเมิน/เกียรติบัตร', group: isStudent ? (regularMember ? 'mywork' : 'council') : 'teacherWork' })
+  }
   // เอกสารโครงการ — เห็นด้วยกันทั้งครูที่ปรึกษาสภา/ประธานสภา (ริเริ่ม+รับรอง) และหัวหน้าฝ่าย
-  // กิจการนักเรียน/ผู้อำนวยการ (อนุมัติขั้นถัดไป) แม้ไม่ใช่ครูที่ปรึกษาสภาก็ตาม
   if (isTeacherStaff || ctx.isChair || ctx.isStudentAffairsHead || ctx.isSchoolDirector) {
-    items.push({ id: 'docs', icon: '📄', label: 'งานเอกสารโครงการ', group: 'teacherWork' })
+    items.push({ id: 'docs', icon: '📄', svg: 'book', label: 'งานเอกสารโครงการ', group: isStudent ? 'council' : 'teacherWork' })
   }
   // ระบบ — ภาพรวมผู้บริหาร (สเปคข้อ 8.17) อ่านอย่างเดียว เห็นได้ทั้งแอดมินและผู้บริหาร
   if (ctx.isAdmin || ctx.isExecutive) items.push({ id: 'dashboard', icon: '📊', label: 'ภาพรวม', group: 'system' })
@@ -635,13 +836,18 @@ function getNavItems() {
   return items.filter(it => !hiddenByModule.has(it.id))
 }
 
-let mobileSheetGroup = null // null | group id — กลุ่มที่กำลังเปิดแคปซูลกระจกฝ้าอยู่ (มือถือ)
+let mobileSheetGroup = null // null | group id — กลุ่มที่กำลังเปิด Bottom Sheet อยู่ (มือถือ)
 let desktopNavOpenGroup = null
 
+function activeNavGroupsMap() {
+  return isRegularCouncilMember() ? MEMBER_NAV_GROUPS : NAV_GROUPS
+}
+
 function renderNav(items) {
-  const groupOrder = Object.keys(NAV_GROUPS)
+  const navGroups = activeNavGroupsMap()
+  const groupOrder = Object.keys(navGroups)
   const activeGroup = items.find(item => item.id === activeView)?.group
-  if (desktopNavOpenGroup === null) desktopNavOpenGroup = activeGroup || 'main'
+  if (desktopNavOpenGroup === null || !navGroups[desktopNavOpenGroup]) desktopNavOpenGroup = activeGroup || 'main'
   document.getElementById('council-sidebar-nav').innerHTML = groupOrder.map(g => {
     const groupItems = items.filter(it => it.group === g)
     if (!groupItems.length) return ''
@@ -649,31 +855,30 @@ function renderNav(items) {
     return `
       <div class="pb-1">
         <button type="button" class="council-nav-group-toggle w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-bold tracking-wide text-[var(--primary-45)] hover:bg-white/10 transition" data-group="${g}" aria-expanded="${expanded}">
-          <span>${NAV_GROUPS[g].icon}</span><span class="flex-1">${esc(NAV_GROUPS[g].label)}</span><span class="text-[10px]">${groupItems.length}</span><span class="text-[10px]">${expanded ? '⌄' : '›'}</span>
+          ${councilIcon(navGroups[g].svg || 'compass', 'w-4 h-4')}<span class="flex-1">${esc(navGroups[g].label)}</span><span class="text-[10px]">${groupItems.length}</span><span class="text-[10px]">${expanded ? '⌄' : '›'}</span>
         </button>
         ${expanded ? groupItems.map(it => `
           <button type="button" class="council-nav-link w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition
-            ${it.id === activeView ? 'bg-[var(--hero-3)] text-white' : 'text-[var(--primary-45)] hover:bg-[var(--hero-3)] hover:text-white'}" data-view="${it.id}">
-            <span>${it.icon}</span> ${esc(it.label)}
-            ${it.badge ? `<span class="ml-auto bg-[var(--gold)] text-white text-[0.625rem] rounded-full w-5 h-5 flex items-center justify-center font-bold">${it.badge}</span>` : ''}
+            ${it.id === activeView ? 'bg-[var(--hero-3)] text-white font-bold' : 'text-[var(--primary-45)] hover:bg-[var(--hero-3)] hover:text-white'}" data-view="${it.id}">
+            ${councilIcon(it.svg || 'compass', 'w-4 h-4')} <span class="truncate">${esc(it.label)}</span>
+            ${it.badge ? `<span class="ml-auto bg-[var(--gold)] text-white text-[0.625rem] rounded-full min-w-5 h-5 px-1 flex items-center justify-center font-bold tabular-nums">${it.badge}</span>` : ''}
           </button>`).join('') : ''}
       </div>`
   }).join('')
 
-  // แถบล่างมือถือ — จัดกลุ่มตาม NAV_GROUPS กลุ่มที่มีหลายหน้า
-  // กดแล้วเด้งแคปซูลกระจกฝ้าลอยขึ้นแทนเปลี่ยนหน้าตรงๆ
+  // แถบล่างมือถือ — สมาชิกสภาใช้ 4 แท็บหลักชัดเจน, ครู/แอดมินใช้กลุ่มงานครบทุกสิทธิ์
   const groupsWithItems = groupOrder
-    .map(g => ({ id: g, ...NAV_GROUPS[g], items: items.filter(it => it.group === g) }))
+    .map(g => ({ id: g, ...navGroups[g], items: items.filter(it => it.group === g) }))
     .filter(g => g.items.length)
   const activeGroupId = (groupsWithItems.find(g => g.items.some(it => it.id === activeView)) || groupsWithItems[0])?.id
   document.getElementById('council-bottom-tabs').innerHTML = `<div class="flex overflow-x-auto">${groupsWithItems.map(g => {
     const on = g.id === activeGroupId
     const badge = g.items.reduce((n, it) => n + (it.badge || 0), 0)
     return `
-    <button type="button" class="council-nav-group-btn relative flex-1 min-w-[68px] shrink-0 flex flex-col items-center justify-center py-2.5 gap-0.5 min-h-[44px] ${on ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}" data-group="${g.id}">
-      <span class="text-xl">${g.icon}</span>
-      <span class="text-[0.625rem] font-medium">${esc(g.label)}</span>
-      ${badge ? `<span class="absolute top-1 right-1/4 bg-[var(--gold)] text-white text-[0.5625rem] rounded-full w-4 h-4 flex items-center justify-center font-bold">${badge}</span>` : ''}
+    <button type="button" class="council-nav-group-btn relative flex-1 min-w-[68px] shrink-0 flex flex-col items-center justify-center py-2 gap-1 min-h-[52px] transition ${on ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}" data-group="${g.id}" aria-current="${on ? 'page' : 'false'}">
+      <span class="inline-flex items-center justify-center rounded-full px-3 py-0.5 ${on ? 'bg-[var(--primary-soft)]' : ''}">${councilIcon(g.svg || 'compass', 'w-5 h-5')}</span>
+      <span class="text-[0.6875rem] leading-none ${on ? 'font-extrabold' : 'font-semibold'} truncate max-w-[82px]">${esc(g.label)}</span>
+      ${badge ? `<span class="absolute top-1.5 right-[22%] bg-[var(--bad)] text-white text-[0.5625rem] rounded-full min-w-4 h-4 px-1 flex items-center justify-center font-extrabold tabular-nums">${badge > 99 ? '99+' : badge}</span>` : ''}
     </button>`
   }).join('')}</div>`
 
@@ -696,32 +901,52 @@ function renderNav(items) {
   })
 
   const activeItem = items.find(it => it.id === activeView)
-  document.getElementById('council-view-title').textContent = activeItem?.label ?? 'หน้าหลัก'
+  const pageTitle = activeItem?.label ?? 'หน้าหลัก'
+  document.getElementById('council-view-title').textContent = pageTitle
+  const mobileTitle = document.getElementById('council-title-mobile')
+  if (mobileTitle) mobileTitle.textContent = pageTitle
+  const mobileSubtitle = document.getElementById('council-subtitle-mobile')
+  if (mobileSubtitle) mobileSubtitle.textContent = ctx?.cfg?.council_name || 'ระบบสภานักเรียน'
   renderMobileSheet(items)
 }
 
-// แคปซูลกระจกฝ้าลอย — เมนูย่อยของกลุ่มที่มีหลายหน้า (มือถือเท่านั้น)
+// Bottom Sheet สำหรับเมนูย่อยบนมือถือ — มีหัวข้อกลุ่ม ปุ่มปิดขนาด 44px และเลื่อนได้บนจอเล็ก
 function renderMobileSheet(items) {
   const el = document.getElementById('council-mobile-sheet')
   if (!el) return
   if (!mobileSheetGroup) { el.innerHTML = ''; return }
+  const navGroups = activeNavGroupsMap()
+  const groupMeta = navGroups[mobileSheetGroup] || { label: 'เมนู', svg: 'compass' }
   const groupItems = items.filter(it => it.group === mobileSheetGroup)
   el.innerHTML = `
-    <div class="fixed inset-0 z-[70] bg-black/20" id="mobile-sheet-backdrop">
-      <div class="absolute left-1/2 -translate-x-1/2" style="bottom: calc(78px + env(safe-area-inset-bottom));">
-        <div class="flex flex-col-reverse gap-2 items-stretch" style="width: min(74vw, 260px);">
-          ${groupItems.map((it, i) => `
-            <button type="button" class="mobile-sheet-item text-left border ${it.id === activeView ? 'border-[var(--primary-soft-line)] bg-[var(--glass-on)] text-[var(--primary)]' : 'border-[var(--glass-line)] bg-[var(--glass)] text-[var(--ink)]'}
-              backdrop-blur-md px-4 py-3 rounded-full text-sm font-bold flex items-center gap-3 min-h-[44px] shadow-[0_8px_22px_rgba(11,20,16,0.18)]" data-view="${it.id}">
-              <span class="text-base">${it.icon}</span><span>${esc(it.label)}</span>
-              ${it.badge ? `<span class="ml-auto bg-[var(--gold)] text-white text-[0.625rem] rounded-full w-5 h-5 flex items-center justify-center font-bold">${it.badge}</span>` : ''}
+    <div class="fixed inset-0 z-[70] bg-black/35 flex items-end" id="mobile-sheet-backdrop" role="dialog" aria-modal="true" aria-label="${esc(groupMeta.label)}">
+      <div class="council-sheet-panel w-full max-h-[72dvh] rounded-t-3xl border-t border-[var(--line-soft)] bg-[var(--surface)] shadow-[0_-12px_32px_rgba(0,0,0,0.2)] flex flex-col" style="padding-bottom: calc(16px + env(safe-area-inset-bottom));">
+        <div class="flex justify-center pt-2.5 pb-1"><span class="w-10 h-1 rounded-full bg-[var(--line)]"></span></div>
+        <div class="flex items-center justify-between gap-2 px-5 pb-3 border-b border-[var(--line-soft)]">
+          <div class="flex items-center gap-2 text-[var(--ink)]">
+            <span class="text-[var(--primary)]">${councilIcon(groupMeta.svg || 'compass', 'w-5 h-5')}</span>
+            <p class="text-base font-extrabold">${esc(groupMeta.label)}</p>
+          </div>
+          <button type="button" id="mobile-sheet-close" aria-label="ปิดเมนู" class="min-w-11 min-h-11 rounded-full flex items-center justify-center text-[var(--muted)] hover:bg-[var(--surface-2)]">
+            ${councilIcon('x', 'w-5 h-5')}
+          </button>
+        </div>
+        <div class="overflow-y-auto px-4 pt-3 space-y-2">
+          ${groupItems.map(it => `
+            <button type="button" class="mobile-sheet-item w-full text-left border ${it.id === activeView ? 'border-[var(--primary-soft-line)] bg-[var(--primary-soft)] text-[var(--primary)]' : 'border-[var(--line-soft)] bg-[var(--surface-2)] text-[var(--ink)]'}
+              px-4 py-3.5 rounded-2xl text-sm font-bold flex items-center gap-3 min-h-[52px] transition hover:opacity-95" data-view="${it.id}">
+              <span class="${it.id === activeView ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}">${councilIcon(it.svg || 'compass', 'w-5 h-5')}</span>
+              <span class="flex-1 truncate">${esc(it.label)}</span>
+              ${it.badge ? `<span class="bg-[var(--bad)] text-white text-[0.6875rem] rounded-full min-w-6 h-6 px-1.5 flex items-center justify-center font-extrabold tabular-nums">${it.badge}</span>` : councilIcon('chevronRight', 'w-4 h-4 text-[var(--muted-2)]')}
             </button>`).join('')}
         </div>
       </div>
     </div>`
-  document.getElementById('mobile-sheet-backdrop').addEventListener('click', e => {
-    if (e.target.id === 'mobile-sheet-backdrop') { mobileSheetGroup = null; render() }
+  const closeSheet = () => { mobileSheetGroup = null; renderMobileSheet(items) }
+  document.getElementById('mobile-sheet-backdrop')?.addEventListener('click', e => {
+    if (e.target.id === 'mobile-sheet-backdrop') closeSheet()
   })
+  document.getElementById('mobile-sheet-close')?.addEventListener('click', closeSheet)
   document.querySelectorAll('.mobile-sheet-item').forEach(btn => {
     btn.addEventListener('click', () => { setActiveView(btn.dataset.view); mobileSheetGroup = null; render() })
   })
@@ -920,6 +1145,66 @@ function renderHomeApplicationsPreview() {
 }
 
 function renderOverviewView() {
+  if (isActiveCouncilMember()) {
+    if (memberHubLoadedTermId !== selectedCouncilTermId && !memberHubLoading) loadMemberHubData()
+    const member = ctx.membership.find(m => m.status === 'active') || ctx.membership[0]
+    const term = selectedCouncilTerm()
+    const { start: termStartDate } = councilTermDateRange(term)
+    const countAsr = ctx.cfg?.council_duty_asr_counts_for_evaluation === 'true'
+    const minAttendancePct = ctx.cfg?.council_min_attendance_pct ? Number(ctx.cfg.council_min_attendance_pct) : 80
+    const myAttendanceIds = new Set((mySummaryData?.myAttendance ?? []).map(r => Number(r.activity_id)))
+    const mandatorySummary = computeMandatoryAttendanceSummary({
+      dailyDutyRows: myDailyDutyOverview?.records ?? [],
+      activities: mySummaryData?.activities ?? [],
+      myAttendanceIds,
+      countAsr,
+      minAttendancePct,
+    })
+    const savingsSummary = computeMySavingsSummary({
+      snapshot: councilSavingsSnapshot,
+      termStartDate,
+    })
+    const studentGender = normalizeGender(ctx.student?.gender)
+    const visibleAnnouncements = (announcements ?? []).filter(a =>
+      a.audience === 'all' || a.audience === studentGender || (a.audience === 'candidates' && !!myCouncilCampaign)
+    )
+    const unackedAnnouncements = visibleAnnouncements.filter(a => a.type === 'ack' && myAcks instanceof Set && !myAcks.has(a.id))
+    const pendingAssignments = (myAssignments ?? []).filter(a => a.status !== 'done')
+    const todayDow = new Date().getDay()
+    const todayRoutines = (myRoutines ?? []).filter(r => r.day_of_week === todayDow)
+    const upcomingActivities = [...(mySummaryData?.activities ?? [])].sort((a, b) => new Date(b.activity_date || 0) - new Date(a.activity_date || 0))
+    const pendingPeerCount = ctx.cfg.council_require_peer_endorsement === 'true'
+      ? (peerEndorsements[member?.id]?.length ?? 0)
+      : 0
+    const termSwitcherHtml = councilTerms.length > 1
+      ? `<select id="council-term-switcher" aria-label="เลือกวาระสภานักเรียน" class="flex-shrink-0 rounded-full bg-white/15 border border-white/25 px-2.5 py-1.5 text-[0.6875rem] font-bold text-white max-w-[110px] truncate [&>option]:text-[#1d1519]">
+          ${councilTerms.map(t => `<option value="${t.id}" ${String(t.id) === String(selectedCouncilTermId) ? 'selected' : ''}>${esc(t.term_label)}</option>`).join('')}
+        </select>`
+      : ''
+
+    return renderMemberHubHome({
+      ctx,
+      esc,
+      studentPhoto,
+      termLabel: term?.term_label || '',
+      termSwitcherHtml,
+      mandatorySummary,
+      dutyUnavailable: Boolean(myDailyDutyOverview?.unavailable),
+      savingsSummary,
+      savingsSnapshot: councilSavingsSnapshot,
+      savingsLoading: memberHubLoading || councilSavingsLoading,
+      unackedAnnouncements,
+      recentAnnouncements: visibleAnnouncements,
+      pendingAssignments,
+      todayRoutines,
+      allRoutines: myRoutines ?? [],
+      routineLogDone: myRoutineLogDone ?? new Set(),
+      upcomingActivities,
+      myAttendanceIds,
+      evaluation: member ? (evaluations?.[member.id] ?? null) : null,
+      pendingPeerCount,
+    })
+  }
   const hero = renderHomeHero()
   const personal = renderPersonalCard()
   const entryCard = (flow, icon, label, sub) => `
@@ -3181,8 +3466,19 @@ function renderCouncilSavingsView() {
     const isReversal = row.entry_type === 'reversal'
     const sign = isReversal ? '−' : '+'
     const alreadyReversed = reversed.has(Number(row.id))
-    return `<tr class="border-t border-[var(--line-soft)] align-top"><td class="px-3 py-2.5 whitespace-nowrap">${esc(row.deposit_date)}<div class="text-[0.625rem] text-[var(--muted-2)]">สัปดาห์ ${esc(row.week_start)}</div></td>${snapshot.is_manager ? `<td class="px-3 py-2.5"><div class="font-semibold">${esc(row.student_name)}</div><div class="text-[0.625rem] text-[var(--muted-2)]">${esc(row.student_code)}</div></td>` : ''}<td class="px-3 py-2.5"><span class="font-bold ${isReversal ? 'text-[var(--danger)]' : 'text-[var(--ok)]'}">${sign}${savingsMoney(row.amount)} บาท</span><div class="text-[0.625rem] text-[var(--muted-2)]">${row.payment_method === 'cash' ? 'เงินสด' : row.payment_method === 'transfer' ? 'โอนเงิน' : 'อื่น ๆ'}${row.note ? ` · ${esc(row.note)}` : ''}</div><div class="text-[0.625rem] text-[var(--muted-2)]">บันทึกโดย ${esc(row.recorded_by_name)} · ${new Date(row.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</div></td>${snapshot.is_manager ? `<td class="px-3 py-2.5 text-right">${!isReversal && !alreadyReversed ? `<button type="button" class="btn-reverse-savings rounded-lg border border-[var(--line)] px-2.5 py-1.5 text-[0.625rem] font-bold text-[var(--muted)] hover:bg-[var(--surface-2)]" data-id="${row.id}">ยกเลิก</button>` : alreadyReversed ? '<span class="text-[0.625rem] text-[var(--muted-2)]">ยกเลิกแล้ว</span>' : ''}</td>` : ''}</tr>`
+    return `<tr class="border-t border-[var(--line-soft)] align-top"><td class="px-3 py-2.5 whitespace-nowrap">${esc(row.deposit_date)}<div class="text-[0.625rem] text-[var(--muted-2)]">สัปดาห์ ${esc(row.week_start)}</div></td>${snapshot.is_manager ? `<td class="px-3 py-2.5"><div class="font-semibold">${esc(row.student_name)}</div><div class="text-[0.625rem] text-[var(--muted-2)]">${esc(row.student_code)}</div></td>` : ''}<td class="px-3 py-2.5"><span class="font-bold ${isReversal ? 'text-[var(--bad)]' : 'text-[var(--ok)]'}">${sign}${savingsMoney(row.amount)} บาท</span><div class="text-[0.625rem] text-[var(--muted-2)]">${row.payment_method === 'cash' ? 'เงินสด' : row.payment_method === 'transfer' ? 'โอนเงิน' : 'อื่น ๆ'}${row.note ? ` · ${esc(row.note)}` : ''}</div><div class="text-[0.625rem] text-[var(--muted-2)]">บันทึกโดย ${esc(row.recorded_by_name)} · ${new Date(row.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</div></td>${snapshot.is_manager ? `<td class="px-3 py-2.5 text-right">${!isReversal && !alreadyReversed ? `<button type="button" class="btn-reverse-savings rounded-lg border border-[var(--line)] px-2.5 py-1.5 text-[0.625rem] font-bold text-[var(--muted)] hover:bg-[var(--surface-2)]" data-id="${row.id}">ยกเลิก</button>` : alreadyReversed ? '<span class="text-[0.625rem] text-[var(--muted-2)]">ยกเลิกแล้ว</span>' : ''}</td>` : ''}</tr>`
   }).join('')
+  if (!snapshot.is_manager) {
+    const term = selectedCouncilTerm()
+    const { start: termStartDate } = councilTermDateRange(term)
+    const savingsSummary = computeMySavingsSummary({ snapshot, termStartDate })
+    return renderMemberSavingsView({
+      snapshot,
+      savingsSummary,
+      termLabel: term?.term_label ?? '',
+      esc,
+    })
+  }
   const memberRows = visibleMembers.map(member => `<tr class="border-t border-[var(--line-soft)]"><td class="px-3 py-2.5"><div class="font-semibold">${esc(member.full_name)}</div><div class="text-[0.625rem] text-[var(--muted-2)]">${esc(member.student_code)} · ${esc(member.main_room ?? 'ไม่ระบุห้อง')} · ${esc(member.position_name)}</div></td><td class="px-3 py-2.5 text-right font-bold">${savingsMoney(member.this_week_amount)} บาท</td><td class="px-3 py-2.5 text-right font-bold text-[var(--primary)]">${savingsMoney(member.total_amount)} บาท</td></tr>`).join('')
 
   return `<div class="space-y-5">
@@ -3560,7 +3856,7 @@ function renderPeerEndorseView() {
   if (!gender) return ''
   if (peerEndorsements[myMember.id] === undefined) { loadPeerEndorsements(gender, myMember.id); return `<p class="text-sm text-[var(--muted-2)] text-center py-16">⏳ กำลังโหลด...</p>` }
   const list = peerEndorsements[myMember.id]
-  if (!list.length) return `<div class="bg-[var(--ok-soft)] border border-[var(--ok-soft-line)] rounded-2xl p-6 text-center text-[#106143] text-sm">✅ ไม่มีใบสมัครค้างรับรองในตอนนี้</div>`
+  if (!list.length) return `<div class="bg-[var(--ok-soft)] border border-[var(--ok-soft-line)] rounded-2xl p-6 text-center text-[var(--ok)] text-sm">✅ ไม่มีใบสมัครค้างรับรองในตอนนี้</div>`
 
   const card = a => `
     <div class="rounded-xl border border-[var(--line-soft)] p-3 space-y-2.5 bg-[var(--surface)]" data-peer-endorsement-card="${a.id}">
@@ -3619,7 +3915,7 @@ async function handleEndorsement(applicationId, action) {
 const ACT_STATUS_BADGE = {
   planned: ['ยังไม่จัด', 'text-[var(--gold-ink)]', 'bg-[var(--gold-soft-line)]', 'border-[var(--gold-soft-line)]'],
   ongoing: ['กำลังดำเนินการ', 'text-[var(--primary-dark)]', 'bg-[var(--primary-soft-line)]', 'border-[var(--primary-45)]'],
-  completed: ['เสร็จแล้ว', 'text-[#106143]', 'bg-[var(--ok-soft-line)]', 'border-[var(--ok-soft-line)]'],
+  completed: ['เสร็จแล้ว', 'text-[var(--ok)]', 'bg-[var(--ok-soft)]', 'border-[var(--ok-soft-line)]'],
   cancelled: ['ยกเลิก', 'text-[var(--muted-2)]', 'bg-[var(--surface-2)]', 'border-[var(--line)]'],
 }
 const ACT_SUMMARY_TILES = [
@@ -3822,8 +4118,8 @@ function renderActivitiesView() {
       </div>`
   }
 
-  const ylaActivityCards = (ylaEvents ?? []).map(event => `<button type="button" class="btn-open-yla-from-activities w-full text-left rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1" data-event-id="${event.id}"><p class="text-sm font-bold text-emerald-900">🌱 ${esc(event.title)} <span class="text-xs font-medium text-emerald-700">· YLA</span></p><p class="text-xs text-emerald-800">${esc(ylaDateRange(event))}${event.location ? ` · ${esc(event.location)}` : ''}</p><span class="inline-block text-xs font-bold text-emerald-700">เปิดรายละเอียดและผู้เข้าร่วม →</span></button>`).join('')
-  const ylaSection = (ylaEvents ?? []).length ? `<section class="rounded-2xl border border-emerald-200 bg-[var(--surface)] p-4 space-y-3"><div><h2 class="font-bold text-[var(--ink)]">กิจกรรม YLA</h2><p class="text-xs text-[var(--muted)] mt-1">กิจกรรมที่สร้างในเมนู YLA จะแสดงที่นี่ด้วย และใช้รายชื่อผู้เข้าร่วมชุดเดียวกัน</p></div><div class="grid grid-cols-1 lg:grid-cols-2 gap-2">${ylaActivityCards}</div></section>` : ''
+  const ylaActivityCards = (ylaEvents ?? []).map(event => `<button type="button" class="btn-open-yla-from-activities w-full text-left rounded-xl border border-[var(--ok-soft-line)] bg-[var(--ok-soft)] p-3 space-y-1 transition hover:opacity-95" data-event-id="${event.id}"><p class="text-sm font-bold text-[var(--ink)]">🌱 ${esc(event.title)} <span class="text-xs font-bold text-[var(--ok)]">· YLA</span></p><p class="text-xs text-[var(--ink-2)]">${esc(ylaDateRange(event))}${event.location ? ` · ${esc(event.location)}` : ''}</p><span class="inline-block text-xs font-bold text-[var(--ok)]">เปิดรายละเอียดและผู้เข้าร่วม →</span></button>`).join('')
+  const ylaSection = (ylaEvents ?? []).length ? `<section class="rounded-2xl border border-[var(--ok-soft-line)] bg-[var(--surface)] p-4 space-y-3"><div><h2 class="font-bold text-[var(--ink)]">กิจกรรม YLA</h2><p class="text-xs text-[var(--muted)] mt-1">กิจกรรมที่สร้างในเมนู YLA จะแสดงที่นี่ด้วย และใช้รายชื่อผู้เข้าร่วมชุดเดียวกัน</p></div><div class="grid grid-cols-1 lg:grid-cols-2 gap-2">${ylaActivityCards}</div></section>` : ''
   return `${summary}${createForm}${ylaEvents === null ? '<p class="text-xs text-[var(--muted)]">กำลังโหลดกิจกรรม YLA...</p>' : ylaSection}<div class="space-y-3">${activities.map(card).join('') || (!ylaSection ? '<p class="text-sm text-[var(--muted-2)] text-center py-10">ยังไม่มีกิจกรรม</p>' : '')}</div>`
 }
 
@@ -4106,9 +4402,9 @@ async function loadDutyCalendarData() {
 }
 
 const DECISION_LABEL = {
-  pass: ['ผ่าน', 'text-[#106143] bg-[var(--ok-soft-line)] border-[var(--ok-soft-line)]'],
-  improve: ['ควรปรับปรุง', 'text-[var(--gold-ink)] bg-[var(--gold-soft-line)] border-[var(--gold-soft-line)]'],
-  fail: ['ไม่ผ่าน', 'text-[#8a2f22] bg-[var(--bad-soft-line)] border-[var(--bad-soft-line)]'],
+  pass: ['ผ่าน', 'text-[var(--ok)] bg-[var(--ok-soft)] border-[var(--ok-soft-line)]'],
+  improve: ['ควรปรับปรุง', 'text-[var(--gold-ink)] bg-[var(--gold-soft)] border-[var(--gold-soft-line)]'],
+  fail: ['ไม่ผ่าน', 'text-[var(--bad)] bg-[var(--bad-soft)] border-[var(--bad-soft-line)]'],
 }
 
 async function loadEvalCriteria() {
@@ -6155,14 +6451,16 @@ function renderMyDutyTab(member) {
       ${myRoutines.length ? `<div class="space-y-1.5">${myRoutines.map(r => {
         const done = myRoutineLogDone.has(r.id)
         return `
-        <label class="flex items-center gap-2.5 rounded-xl border ${done ? 'border-[var(--ok-soft-line)] bg-[var(--ok-soft)]' : 'border-[var(--line-soft)]'} p-2.5">
-          <input type="checkbox" class="routine-check w-[1.125rem] h-[1.125rem] flex-shrink-0" data-id="${r.id}" ${done ? 'checked' : ''} />
-          <div class="min-w-0 flex-1">
-            <p class="text-sm ${done ? 'text-[#106143] line-through' : 'text-[var(--ink-2)]'} truncate">${esc(r.task)}</p>
-            <p class="text-[0.6875rem] text-[var(--muted-2)]">${r.day_of_week != null ? DAY_NAMES[r.day_of_week] : ''}${r.time_range ? ' · ' + esc(r.time_range) : ''}${r.location ? ' · ' + esc(r.location) : ''}</p>
-          </div>
-          <button type="button" class="btn-remove-routine text-[var(--bad)] text-lg leading-none flex-shrink-0" data-id="${r.id}">✕</button>
-        </label>`
+        <div class="flex items-center gap-2 rounded-xl border ${done ? 'border-[var(--ok-soft-line)] bg-[var(--ok-soft)]' : 'border-[var(--line-soft)]'} pl-3 pr-1 py-1.5">
+          <label class="flex items-center gap-3 min-w-0 flex-1 py-1 cursor-pointer">
+            <input type="checkbox" class="routine-check w-5 h-5 flex-shrink-0 accent-[var(--primary)]" data-id="${r.id}" ${done ? 'checked' : ''} />
+            <div class="min-w-0 flex-1">
+              <p class="text-sm ${done ? 'text-[var(--ok)] line-through' : 'text-[var(--ink-2)]'} truncate">${esc(r.task)}</p>
+              <p class="text-[0.6875rem] text-[var(--muted-2)]">${r.day_of_week != null ? DAY_NAMES[r.day_of_week] : ''}${r.time_range ? ' · ' + esc(r.time_range) : ''}${r.location ? ' · ' + esc(r.location) : ''}</p>
+            </div>
+          </label>
+          <button type="button" aria-label="ลบรูทีนนี้" class="btn-remove-routine min-w-10 min-h-10 rounded-lg flex items-center justify-center text-[var(--bad)] hover:bg-[var(--bad-soft)] flex-shrink-0" data-id="${r.id}">${councilIcon('x', 'w-4 h-4')}</button>
+        </div>`
       }).join('')}</div>` : '<p class="text-xs text-[var(--muted-2)] text-center py-4">ยังไม่มีรูทีน — เพิ่มได้ด้านล่าง</p>'}
       <form id="routine-add-form" class="grid grid-cols-2 gap-2 mt-3">
         <select name="dayOfWeek" class="col-span-2 border border-[var(--line)] rounded-[10px] px-2.5 py-2 text-xs bg-[var(--surface)] text-[var(--ink)]">
@@ -6181,13 +6479,13 @@ function renderMyWorkTab() {
   const openTasks = myAssignments.filter(a => a.status !== 'done')
   const doneTasks = myAssignments.filter(a => a.status === 'done')
   const taskCard = a => `
-    <label class="flex items-center gap-2.5 rounded-xl border ${a.status === 'done' ? 'border-[var(--ok-soft-line)] bg-[var(--ok-soft)]' : 'border-[var(--line-soft)] bg-[var(--surface)]'} p-3">
-      <input type="checkbox" class="assignment-check w-[1.125rem] h-[1.125rem] flex-shrink-0" data-id="${a.id}" ${a.status === 'done' ? 'checked' : ''} />
+    <label class="flex items-center gap-2.5 rounded-xl border ${a.status === 'done' ? 'border-[var(--ok-soft-line)] bg-[var(--ok-soft)]' : 'border-[var(--line-soft)] bg-[var(--surface)]'} p-3 min-h-12 cursor-pointer">
+      <input type="checkbox" class="assignment-check w-5 h-5 flex-shrink-0 accent-[var(--primary)]" data-id="${a.id}" ${a.status === 'done' ? 'checked' : ''} />
       <div class="min-w-0 flex-1">
-        <p class="text-sm ${a.status === 'done' ? 'text-[#106143] line-through' : 'text-[var(--ink)]'}">${esc(a.task)}</p>
+        <p class="text-sm ${a.status === 'done' ? 'text-[var(--ok)] line-through' : 'text-[var(--ink)]'}">${esc(a.task)}</p>
         <p class="text-[0.6875rem] text-[var(--muted-2)]">${a.due_date ? 'กำหนดส่ง ' + new Date(a.due_date).toLocaleDateString('th-TH', { dateStyle: 'medium' }) : 'ไม่กำหนดวัน'}</p>
       </div>
-      <span class="text-[0.6875rem] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${a.status === 'done' ? 'bg-[var(--ok-soft-line)] text-[#106143]' : 'bg-[var(--gold-soft-line)] text-[var(--gold-ink)]'}">${a.status === 'done' ? 'ส่งงานแล้ว' : 'กำลังทำ'}</span>
+      <span class="text-[0.6875rem] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${a.status === 'done' ? 'bg-[var(--ok-soft)] text-[var(--ok)] border border-[var(--ok-soft-line)]' : 'bg-[var(--gold-soft)] text-[var(--gold-ink)] border border-[var(--gold-soft-line)]'}">${a.status === 'done' ? 'ส่งงานแล้ว' : 'กำลังทำ'}</span>
     </label>`
   return `
     <div class="bg-[var(--surface)] rounded-2xl shadow-[0_4px_12px_rgba(23,32,42,0.07)] border border-[var(--line-soft)] p-4 mb-4 text-center">
@@ -6241,65 +6539,56 @@ function showMyCouncilQr(student) {
 let mySummaryData = null // { activities, myAttendance } | null = ยังไม่โหลด
 
 async function loadMySummary() {
-  const member = ctx.membership[0]
-  if (!member || !ctx.student) { mySummaryData = { activities: [], myAttendance: [] }; render(); return }
-  mySummaryData = await getMyActivityAttendanceSummary(ctx.student.id, member.council_positions?.gender, electionYear)
-    .catch(() => ({ activities: [], myAttendance: [] }))
+  const member = ctx.membership.find(m => m.status === 'active') || ctx.membership[0]
+  if (!member || !ctx.student) {
+    mySummaryData = { activities: [], myAttendance: [] }
+    myDailyDutyOverview = { unavailable: false, membership_id: null, records: [] }
+    render()
+    return
+  }
+  const reqTermId = selectedCouncilTermId
+  const [summaryRes, dutyRes, critRes, evalRes] = await Promise.allSettled([
+    getMyActivityAttendanceSummary(ctx.student.id, member.council_positions?.gender, electionYear),
+    reqTermId ? getMyCouncilDailyDutyOverview(reqTermId) : Promise.resolve({ unavailable: false, membership_id: null, records: [] }),
+    evalCriteria === null ? getEvaluationCriteria() : Promise.resolve(evalCriteria),
+    evaluations === null ? getCouncilEvaluations(electionYear, reqTermId) : Promise.resolve(null),
+  ])
+  mySummaryData = summaryRes.status === 'fulfilled' ? summaryRes.value : { activities: [], myAttendance: [] }
+  myDailyDutyOverview = dutyRes.status === 'fulfilled' ? dutyRes.value : { unavailable: true, membership_id: null, records: [] }
+  if (critRes.status === 'fulfilled') evalCriteria = critRes.value ?? []
+  if (evalRes.status === 'fulfilled' && Array.isArray(evalRes.value)) {
+    evaluations = Object.fromEntries(evalRes.value.map(r => [r.member_id, r]))
+  }
   render()
 }
 
-const SUMMARY_STATUS_BADGE = {
-  planned: ['ยังไม่จัด', 'text-[var(--gold-ink)]'],
-  ongoing: ['กำลังดำเนินการ', 'text-[var(--primary)]'],
-  completed: ['เสร็จแล้ว', 'text-[#106143]'],
-  cancelled: ['ยกเลิก', 'text-[var(--muted-2)]'],
-}
-
 function renderMySummaryView() {
-  const member = ctx.membership[0]
+  const member = ctx.membership.find(m => m.status === 'active') || ctx.membership[0]
   if (!member) return `<p class="text-sm text-[var(--muted-2)] text-center py-16">หน้านี้ใช้ได้เฉพาะสมาชิกสภาที่ล็อกอินอยู่เท่านั้น</p>`
-  if (mySummaryData === null) { loadMySummary(); return `<p class="text-sm text-[var(--muted-2)] text-center py-16">⏳ กำลังโหลด...</p>` }
+  if (mySummaryData === null || myDailyDutyOverview === null) { loadMySummary(); return `<p class="text-sm text-[var(--muted-2)] text-center py-16">⏳ กำลังโหลดสรุปและสถิติของคุณ...</p>` }
 
-  const { activities, myAttendance } = mySummaryData
-  const attendedIds = new Set(myAttendance.map(r => r.activity_id))
-  const eligible = activities.filter(a => a.counts_for_evaluation)
-  const attendedCount = eligible.filter(a => attendedIds.has(a.id)).length
-  const pct = eligible.length ? Math.round((attendedCount / eligible.length) * 100) : null
-  const threshold = ctx.cfg.council_min_attendance_pct ? Number(ctx.cfg.council_min_attendance_pct) : null
-  const passed = threshold == null || pct == null ? null : pct >= threshold
-
-  const pctCard = `
-    <div class="bg-[var(--surface)] rounded-2xl shadow-[0_4px_12px_rgba(23,32,42,0.07)] border border-[var(--line-soft)] p-4 mb-4">
-      <p class="text-sm font-bold text-[var(--ink-2)] mb-2">📈 ผลเช็คชื่อของฉัน</p>
-      ${eligible.length ? `
-        <div class="flex items-end gap-2 mb-2">
-          <span class="text-3xl font-bold text-[var(--primary)]">${pct}%</span>
-          <span class="text-xs text-[var(--muted-2)] mb-1">${attendedCount}/${eligible.length} กิจกรรม</span>
-        </div>
-        <div class="w-full h-2 rounded-full bg-[var(--bg-2)] overflow-hidden mb-2"><div class="h-full ${passed === false ? 'bg-[var(--bad)]' : 'bg-[var(--primary)]'}" style="width:${pct}%"></div></div>
-        ${threshold != null ? `<p class="text-xs ${passed ? 'text-[var(--ok)]' : 'text-[var(--bad)]'} font-bold">${passed ? '✅ ผ่านเกณฑ์ขั้นต่ำ' : '⚠️ ยังไม่ถึงเกณฑ์ขั้นต่ำ'} ${threshold}%</p>` : `<p class="text-xs text-[var(--muted-2)]">ยังไม่มีการตั้งเกณฑ์ขั้นต่ำจากผู้ดูแล</p>`}
-      ` : `<p class="text-xs text-[var(--muted-2)] py-4 text-center">ยังไม่มีกิจกรรมที่นับผลในระบบ</p>`}
-      <p class="text-[0.625rem] text-[var(--muted-2)] mt-2">นับจากกิจกรรมที่เกิดขึ้นแล้วและถูกตั้งค่าให้ "นับผล" เท่านั้น — ผลนี้เป็นข้อมูลให้ครูที่ปรึกษาใช้ประกอบการประเมิน ไม่ได้ตัดสินอัตโนมัติ</p>
-    </div>`
-
-  const listCard = `
-    <div class="bg-[var(--surface)] rounded-2xl shadow-[0_4px_12px_rgba(23,32,42,0.07)] border border-[var(--line-soft)] p-4">
-      <p class="text-sm font-bold text-[var(--ink-2)] mb-3">📅 กิจกรรม/กำหนดการ</p>
-      ${activities.length ? `<div class="space-y-2">${activities.map(a => {
-        const attended = attendedIds.has(a.id)
-        const [label, cls] = SUMMARY_STATUS_BADGE[a.status] ?? ['—', 'text-[var(--muted)]']
-        return `
-        <div class="flex items-center gap-3 rounded-xl border border-[var(--line-soft)] p-3">
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-bold text-[var(--ink)] truncate">${esc(a.title)}</p>
-            <p class="text-[0.6875rem] text-[var(--muted-2)]">${a.activity_date ? new Date(a.activity_date).toLocaleDateString('th-TH', { dateStyle: 'medium' }) : 'ยังไม่กำหนดวัน'} · <span class="${cls}">${label}</span>${!a.counts_for_evaluation ? ' · <span class="text-[var(--muted-2)]">ไม่นับผล</span>' : ''}</p>
-          </div>
-          <span class="flex-shrink-0 text-[0.6875rem] font-bold px-2.5 py-1 rounded-full ${attended ? 'bg-[var(--ok-soft-line)] text-[#106143]' : 'bg-[var(--bad-soft)] text-[var(--bad)]'}">${attended ? '✅ เช็คชื่อแล้ว' : '✗ ยังไม่เช็คชื่อ'}</span>
-        </div>`
-      }).join('')}</div>` : `<p class="text-xs text-[var(--muted-2)] text-center py-8">ยังไม่มีกิจกรรม</p>`}
-    </div>`
-
-  return `${pctCard}${listCard}`
+  const countAsr = ctx.cfg?.council_duty_asr_counts_for_evaluation === 'true'
+  const minAttendancePct = ctx.cfg?.council_min_attendance_pct ? Number(ctx.cfg.council_min_attendance_pct) : 80
+  const myAttendanceIds = new Set((mySummaryData?.myAttendance ?? []).map(r => Number(r.activity_id)))
+  const dutyRows = myDailyDutyOverview?.records ?? []
+  const mandatorySummary = computeMandatoryAttendanceSummary({
+    dailyDutyRows: dutyRows,
+    activities: mySummaryData?.activities ?? [],
+    myAttendanceIds,
+    countAsr,
+    minAttendancePct,
+  })
+  return renderMemberSummaryDetailView({
+    mandatorySummary,
+    dutyUnavailable: Boolean(myDailyDutyOverview?.unavailable),
+    dutyRows,
+    activities: mySummaryData?.activities ?? [],
+    myAttendanceIds,
+    evaluation: evaluations?.[member.id] ?? null,
+    evalCriteria: evalCriteria ?? [],
+    member,
+    esc,
+  })
 }
 
 // ─── มอบหมายงาน (ประธาน) — สเปคข้อ 8.7 ───────────────────────────────────────────
@@ -6753,7 +7042,10 @@ function render() {
   // เนื้อหาเต็มพื้นที่ที่มีจริง (ไม่ล็อก max-width) — ตามที่ผู้ใช้ทักท้วงว่าจอใหญ่ยังมีขอบว่าง
   // เหลือมาก ระยะขอบ (padding) ไล่กว้างขึ้นตาม breakpoint แทน ให้เนื้อหาไม่ชิดขอบจอเกินไป
   const renderer = VIEW_RENDERERS[activeView] || renderOverviewView
+  const viewChanged = lastRenderedView !== activeView
+  lastRenderedView = activeView
   content.innerHTML = `<div class="w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-4">${renderCouncilTermBar()}${renderer()}</div>`
+  if (viewChanged) content.scrollTop = 0
   wireContentEvents()
 }
 
@@ -6794,6 +7086,10 @@ function renderFullscreenFlow() {
 
 function wireContentEvents() {
   document.getElementById('council-term-switcher')?.addEventListener('change', e => switchCouncilTerm(e.target.value))
+  document.getElementById('btn-hub-scan-qr')?.addEventListener('click', () => openCouncilHubQrScanner())
+  document.getElementById('btn-hub-show-qr')?.addEventListener('click', () => {
+    if (ctx?.student) showMyCouncilQr(ctx.student)
+  })
   document.getElementById('council-savings-retry')?.addEventListener('click', () => {
     councilSavingsLoadError = false
     councilSavingsSnapshot = null
@@ -8870,14 +9166,15 @@ function wireElectionEvents() {
 // ─── โหมดมืด — วน 3 สถานะ ตามระบบ → สว่าง → มืด, เก็บ localStorage['council_theme'] ─────
 // เรียกทันทีตอนโหลดสคริปต์ (ก่อน init() ที่ต้อง await auth) กันจอกะพริบสว่างก่อนสลับมืด
 const THEME_LABEL = { auto: 'ตามระบบ', light: 'สว่าง', dark: 'มืด' }
-const THEME_ICON = { auto: '🌓', light: '☀️', dark: '🌙' }
+const THEME_ICON_SVG = { auto: 'contrast', light: 'sun', dark: 'moon' }
 function applyCouncilTheme(mode) {
   const dark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.toggleAttribute('data-dark', dark)
   const icon = document.getElementById('council-theme-icon')
   const label = document.getElementById('council-theme-label')
-  if (icon) icon.textContent = THEME_ICON[mode]
+  if (icon) icon.innerHTML = councilIcon(THEME_ICON_SVG[mode] || 'contrast', 'w-4 h-4')
   if (label) label.textContent = THEME_LABEL[mode]
+  updateCouncilThemeColorMeta()
 }
 function initTheme() {
   const saved = localStorage.getItem('council_theme') || 'auto'

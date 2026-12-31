@@ -1185,6 +1185,21 @@ export async function getCouncilDailyDutySummary(termId) {
   return data ?? []
 }
 
+export async function getMyCouncilDailyDutyOverview(termId) {
+  const { data, error } = await supabase.rpc('get_my_council_daily_duty_overview', { p_term_id: Number(termId) })
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883' || /get_my_council_daily_duty_overview/i.test(error.message || '')) {
+      return { unavailable: true, membership_id: null, records: [] }
+    }
+    throw error
+  }
+  return {
+    unavailable: false,
+    membership_id: data?.membership_id ?? null,
+    records: Array.isArray(data?.records) ? data.records : [],
+  }
+}
+
 // ─── บัญชีออมเงินสภา (สิทธิ์อ่าน/บันทึกถูกตรวจใน RPC ฝั่งฐานข้อมูล) ───────────
 export async function getCouncilSavingsOverview(termId) {
   const { data, error } = await supabase.rpc('get_council_savings_overview', { p_term_id: Number(termId) })

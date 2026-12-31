@@ -1,34 +1,36 @@
 import { supabase } from './supabase.js'
-import { getFriendlyErrorMessage } from './ui.js?v=10.22.1230'
-import { startPrayerCamera } from './prayer-camera.js?v=10.22.1230'
+import { getFriendlyErrorMessage } from './ui.js?v=10.22.1297'
+import { startPrayerCamera } from './prayer-camera.js?v=10.22.1297'
 
-export async function openStudentAttendanceQrScanner(student) {
+export async function openStudentAttendanceQrScanner(student, { returnLabel = 'เรียบร้อย · กลับหน้าโปรไฟล์', onSuccess = null } = {}) {
   document.getElementById('student-attendance-checkin-modal')?.remove()
   const modal = document.createElement('div')
   modal.id = 'student-attendance-checkin-modal'
   modal.className = 'fixed inset-0 z-[320] flex items-center justify-center bg-slate-950/75 p-4'
   modal.innerHTML = `
-    <section class="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
-      <header class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
-        <div class="min-w-0 text-left"><h3 class="text-base font-extrabold text-gray-900">สแกน QR เช็กชื่อ</h3>
-          <p data-student-name class="mt-1 truncate text-sm text-gray-600"></p></div>
-        <button type="button" data-close class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-2xl text-gray-500 hover:bg-gray-100" aria-label="ปิด">×</button>
+    <section class="w-full max-w-md overflow-hidden rounded-3xl border border-[var(--line-soft,#f3f4f6)] bg-[var(--surface,#ffffff)] shadow-2xl">
+      <header class="flex items-center justify-between gap-3 border-b border-[var(--line-soft,#f3f4f6)] px-5 py-4">
+        <div class="min-w-0 text-left"><h3 class="text-base font-extrabold text-[var(--ink,#111827)]">สแกน QR เช็กชื่อ</h3>
+          <p data-student-name class="mt-1 truncate text-sm text-[var(--muted,#4b5563)]"></p></div>
+        <button type="button" data-close class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl text-2xl text-[var(--muted,#6b7280)] hover:bg-[var(--surface-2,#f3f4f6)]" aria-label="ปิด">×</button>
       </header>
       <div data-scan-stage class="p-5 text-center">
         <div id="student-attendance-camera" class="mx-auto min-h-64 w-full overflow-hidden rounded-2xl bg-gray-950"></div>
-        <p data-message role="status" aria-live="polite" class="mt-3 text-sm font-semibold text-gray-700">กำลังขอเปิดกล้อง...</p>
-        <button type="button" data-retry class="mt-3 hidden min-h-11 w-full rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800">ลองเปิดกล้องอีกครั้ง</button>
-        <button type="button" data-close class="mt-3 min-h-11 w-full rounded-xl border border-gray-200 px-4 text-sm font-bold text-gray-700 hover:bg-gray-50">ปิดกล้อง</button>
+        <p data-message role="status" aria-live="polite" class="mt-3 text-sm font-semibold text-[var(--ink-2,#374151)]">กำลังขอเปิดกล้อง...</p>
+        <button type="button" data-retry class="mt-3 hidden min-h-11 w-full rounded-xl bg-[var(--primary,#047857)] px-4 text-sm font-bold text-white hover:opacity-95">ลองเปิดกล้องอีกครั้ง</button>
+        <button type="button" data-close class="mt-3 min-h-11 w-full rounded-xl border border-[var(--line,#e5e7eb)] px-4 text-sm font-bold text-[var(--ink-2,#374151)] hover:bg-[var(--surface-2,#f9fafb)]">ปิดกล้อง</button>
       </div>
       <div data-result role="status" aria-live="assertive" class="hidden p-6 text-center">
-        <div data-result-icon class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-5xl font-black text-emerald-800">✓</div>
-        <h4 data-result-title class="mt-4 text-2xl font-extrabold text-emerald-900">เช็กชื่อสำเร็จ</h4>
-        <p data-result-message class="mt-2 text-sm leading-relaxed text-gray-700"></p>
-        <p data-result-detail class="mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900"></p>
-        <button type="button" data-close class="mt-5 min-h-12 w-full rounded-xl bg-emerald-700 px-4 text-sm font-extrabold text-white hover:bg-emerald-800">เรียบร้อย · กลับหน้าโปรไฟล์</button>
+        <div data-result-icon class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[var(--ok-soft,#d1fae5)] text-5xl font-black text-[var(--ok,#065f46)]">✓</div>
+        <h4 data-result-title class="mt-4 text-2xl font-extrabold text-[var(--ok,#064e3b)]">เช็กชื่อสำเร็จ</h4>
+        <p data-result-message class="mt-2 text-sm leading-relaxed text-[var(--ink-2,#374151)]"></p>
+        <p data-result-detail class="mt-3 rounded-xl bg-[var(--ok-soft,#ecfdf5)] px-4 py-3 text-sm font-semibold text-[var(--ok,#064e3b)]"></p>
+        <button type="button" data-close data-return-btn class="mt-5 min-h-12 w-full rounded-xl bg-[var(--primary,#047857)] px-4 text-sm font-extrabold text-white hover:opacity-95">เรียบร้อย</button>
       </div>
     </div>`
   document.body.appendChild(modal)
+  const returnBtn = modal.querySelector('[data-return-btn]')
+  if (returnBtn) returnBtn.textContent = returnLabel
   const studentName = modal.querySelector('[data-student-name]')
   if (studentName) studentName.textContent = student?.full_name || 'สแกน QR ที่ครูแสดง'
   let scanner = null
@@ -63,15 +65,17 @@ export async function openStudentAttendanceQrScanner(student) {
     if (stage) stage.classList.add('hidden')
     if (result) result.classList.remove('hidden')
     if (preserved) {
-      icon.className = 'mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-amber-100 text-5xl font-black text-amber-800'
+      icon.className = 'mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[var(--gold-soft,#fef3c7)] text-5xl font-black text-[var(--gold-ink,#92400e)]'
       icon.textContent = '✓'
-      title.className = 'mt-4 text-2xl font-extrabold text-amber-900'
+      title.className = 'mt-4 text-2xl font-extrabold text-[var(--gold-ink,#78350f)]'
       title.textContent = dutyCheckin ? 'รับการเช็คอินแล้ว' : activityCheckin ? 'รับการเช็คชื่อกิจกรรมแล้ว' : 'รับการสแกนแล้ว'
       message.textContent = dutyCheckin
         ? `ระบบคงสถานะเวรเดิมที่ผู้ดูแลบันทึกไว้ (${data.attendance_status || 'มีสถานะแล้ว'})`
         : activityCheckin ? 'ระบบบันทึกการเข้าร่วมกิจกรรมนี้ไว้แล้ว' : 'ระบบคงสถานะเช็กชื่อเดิมที่ครูกำหนดไว้ ไม่ได้เปลี่ยนเป็น “มาเรียน”'
-      detail.className = 'mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900'
+      detail.className = 'mt-3 rounded-xl bg-[var(--gold-soft,#fffbeb)] px-4 py-3 text-sm font-semibold text-[var(--gold-ink,#78350f)]'
     } else {
+      icon.className = 'mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[var(--ok-soft,#d1fae5)] text-5xl font-black text-[var(--ok,#065f46)]'
+      title.className = 'mt-4 text-2xl font-extrabold text-[var(--ok,#064e3b)]'
       title.textContent = dutyCheckin
         ? (alreadyChecked ? 'เช็คอินเวรแล้ว' : 'เช็คอินเวรสำเร็จ')
         : activityCheckin ? (alreadyChecked ? 'เช็คชื่อกิจกรรมแล้ว' : 'เช็คชื่อกิจกรรมสำเร็จ')
@@ -80,7 +84,7 @@ export async function openStudentAttendanceQrScanner(student) {
         ? (alreadyChecked ? 'ระบบบันทึกการปฏิบัติงานของคุณไว้แล้ว' : 'ระบบบันทึกสถานะมาปฏิบัติงานของคุณเรียบร้อยแล้ว')
         : activityCheckin ? (alreadyChecked ? 'ระบบบันทึกการเข้าร่วมกิจกรรมของคุณไว้แล้ว' : 'ระบบบันทึกการเข้าร่วมกิจกรรมของคุณเรียบร้อยแล้ว')
           : (alreadyChecked ? 'ระบบบันทึกชื่อของคุณไว้แล้ว' : 'ระบบบันทึกสถานะมาเรียนของคุณเรียบร้อยแล้ว')
-      detail.className = 'mt-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900'
+      detail.className = 'mt-3 rounded-xl bg-[var(--ok-soft,#ecfdf5)] px-4 py-3 text-sm font-semibold text-[var(--ok,#064e3b)]'
     }
     if (dutyCheckin) {
       const dutyLabels = { assembly: 'กิจกรรมเข้าแถว', dhuhr: 'เวรช่วงละหมาดดุฮรี', asr: 'เวรช่วงละหมาดอัศรี' }
@@ -121,6 +125,7 @@ export async function openStudentAttendanceQrScanner(student) {
           ? await supabase.rpc('submit_council_daily_duty_qr_checkin', { p_token: dutyMatch[1] })
           : await supabase.rpc('submit_attendance_qr_checkin', { p_token: attendanceMatch[1] })
       if (error) throw error
+      if (typeof onSuccess === 'function') onSuccess(data)
       if (!closed) showResult(data)
     } catch (err) {
       submitted = false
