@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <link rel="manifest" href="/pp5online/manifest.json" />
+  <meta name="theme-color" id="council-theme-color" content="#14563b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="สภานักเรียน" />
+  <link rel="apple-touch-icon" href="/pp5online/vite.svg" />
+  <title>ระบบสภานักเรียน</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script type="module" crossorigin src="/pp5online/assets/council-CwVKmLa3.js"></script>
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/supabase-BV-W2lsh.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/ui-CUsAEER3.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/anti-pull-refresh-BGrI1pMY.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/ai-prompt-gate-D6R7FVed.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/assignment-annotations-api-Y9qfMpYa.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/supabase-errors-BniCCodr.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/teacher-views-utils-R7r9WiJ2.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/skill-groups-BY1NTbf4.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/api-C0Nj2Cmh.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/score-display-EKXBehKd.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/student-api-_xXgDgs2.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/storage-CuUjCgvI.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/council-api-UIRkBBoj.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/scan-methods-BjQdjal_.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/prayer-face-DTsFdvqA.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/student-face-scan-BIXnhHta.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/prayer-camera.js_v_10.22-DrFMneER.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/print-overlay-BVfxEd6n.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/certificate-engine-Bn4Xdc-e.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/certificate-editor-_SwKQwqp.js">
+  <link rel="modulepreload" crossorigin href="/pp5online/assets/browser-JP79f-a9.js">
+  <link rel="stylesheet" crossorigin href="/pp5online/assets/council-DP9eI8hg.css">
+  <link rel="stylesheet" crossorigin href="/pp5online/assets/main-Cya0Fsc8.css">
+</head>
+
+<body class="bg-[var(--bg)] flex h-dvh overflow-hidden">
+
+  <!-- ─── Sidebar (จอกว้าง md ขึ้นไป) ─────────────────────────────────────────── -->
+  <aside id="council-sidebar" class="hidden md:flex md:flex-col w-64 bg-[var(--hero-3)] text-white flex-shrink-0 h-dvh">
+    <div class="px-4 py-4 border-b border-[var(--hero-3)] flex-shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-full bg-[var(--hero-3)] border border-[var(--primary-dark)] flex-shrink-0 flex items-center justify-center overflow-hidden">
+          <img id="council-logo" src="" alt="" class="w-full h-full object-contain hidden"/>
+          <span id="council-logo-fallback" class="text-lg">🏛️</span>
+        </div>
+        <div class="min-w-0">
+          <p id="council-title" class="text-sm font-bold leading-tight truncate">ระบบสภานักเรียน</p>
+          <p class="text-[11px] text-[var(--primary-45)]">ปพ.5 ออนไลน์</p>
+        </div>
+      </div>
+    </div>
+    <nav id="council-sidebar-nav" class="flex-1 p-3 space-y-1 overflow-y-auto"></nav>
+    <div class="p-3 border-t border-[var(--hero-3)] flex-shrink-0">
+      <a id="council-back-btn-desktop" href="index.html"
+        class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium text-[var(--primary-45)] hover:bg-[var(--hero-3)] hover:text-white transition">
+        <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        กลับ ปพ.5 ออนไลน์
+      </a>
+    </div>
+  </aside>
+
+  <!-- ─── Main column ─────────────────────────────────────────────────────────── -->
+  <div class="flex-1 flex flex-col min-w-0 h-dvh overflow-hidden">
+
+    <!-- Top header (มือถือ: ชื่อหน้าปัจจุบัน+ย้อนกลับ+เช็คอิน+ธีม / เดสก์ท็อป: ชื่อหน้า+ปุ่มจัดการ) -->
+    <header class="bg-[var(--surface)] border-b border-[var(--line-soft)] flex-shrink-0 z-30">
+      <div class="px-2 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1 min-w-0 md:hidden">
+          <a id="council-back-btn-mobile" href="index.html" title="กลับไป ปพ.5 ออนไลน์" aria-label="กลับไป ปพ.5 ออนไลน์"
+            class="min-w-11 min-h-11 flex-shrink-0 flex items-center justify-center rounded-xl text-[var(--ink-2)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] transition">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </a>
+          <div class="min-w-0">
+            <p id="council-title-mobile" class="text-sm font-extrabold text-[var(--ink)] truncate leading-tight">หน้าหลัก</p>
+            <p id="council-subtitle-mobile" class="text-[11px] text-[var(--muted)] truncate leading-tight">ระบบสภานักเรียน</p>
+          </div>
+        </div>
+        <p id="council-view-title" class="hidden md:block text-lg font-bold text-[var(--ink)]">หน้าหลัก</p>
+        <div class="flex items-center gap-1.5 flex-shrink-0">
+          <button id="council-member-checkin" type="button" title="สแกน QR เพื่อเช็คอินปฏิบัติงานหรือเข้าร่วมกิจกรรม" aria-label="สแกน QR เพื่อเช็คอินปฏิบัติงานหรือเข้าร่วมกิจกรรม"
+            class="hidden min-h-11 flex items-center gap-1.5 rounded-full border border-[var(--primary-soft-line)] bg-[var(--primary-soft)] px-3 text-xs font-extrabold text-[var(--primary)] transition hover:bg-[var(--primary)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
+            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M4 12h16"/></svg>
+            <span>เช็คอิน</span>
+          </button>
+          <button id="council-role-preview-btn" type="button" title="จำลองมุมมองระบบสภานักเรียนในหลายบทบาท" aria-label="จำลองมุมมองระบบสภานักเรียนในหลายบทบาท"
+            class="hidden min-h-11 flex items-center gap-1.5 rounded-full border border-[var(--gold-soft-line)] bg-[var(--gold-soft)] px-3 text-xs font-extrabold text-[var(--gold-ink)] transition hover:opacity-90">
+            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span class="hidden sm:inline">จำลองบทบาท</span>
+          </button>
+          <button id="council-theme-toggle" type="button" title="สลับธีมสว่าง/มืด" aria-label="สลับธีมสว่างหรือมืด"
+            class="flex items-center justify-center gap-1.5 min-h-11 min-w-11 px-2.5 sm:px-3 rounded-full border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] hover:bg-[var(--primary-soft)] transition text-xs font-semibold">
+            <span id="council-theme-icon" class="inline-flex items-center justify-center">🌓</span><span id="council-theme-label" class="hidden sm:inline">ตามระบบ</span>
+          </button>
+          <button onclick="window.location.reload()" title="รีเฟรชหน้านี้" aria-label="รีเฟรชหน้านี้"
+            class="hidden md:flex w-10 h-10 flex-shrink-0 items-center justify-center rounded-full text-[var(--muted-2)] hover:bg-[var(--primary-soft)] hover:text-[var(--primary)] transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <div id="council-preview-banner" class="flex-shrink-0"></div>
+
+    <!-- Page Content -->
+    <main id="council-content" class="flex-1 overflow-y-auto pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-6">
+      <div class="flex justify-center py-16 text-[var(--muted-2)]">
+        <svg class="animate-spin h-6 w-6 text-[var(--primary-70)]" viewBox="0 0 24 24" fill="none">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
+        </svg>
+      </div>
+    </main>
+
+    <!-- Bottom tab bar (มือถือเท่านั้น) -->
+    <nav id="council-bottom-tabs" class="md:hidden bg-[var(--surface)] border-t border-[var(--line-soft)] shadow-[0_-1px_4px_rgba(0,0,0,0.06)] flex-shrink-0 fixed bottom-0 inset-x-0 z-30 safe-area-bottom"></nav>
+    <!-- แคปซูลกระจกฝ้าลอย — เมนูย่อยของกลุ่มที่มีหลายหน้า (มือถือเท่านั้น) -->
+    <div id="council-mobile-sheet" class="md:hidden"></div>
+  </div>
+
+</body>
+</html>
