@@ -33,7 +33,7 @@ import { _htmlEsc, _readingGrade, applyReadingGradesFromConfig, _currentWeek, _d
 import { getQuizzesForStudentClass, rpcStartAttempt, getLatestQuizAttempt, getMyQuizFinalizations } from './quiz-api.js'
 import { formatLeaveCountdown } from './leave-time.js'
 import { uploadAssignmentFile } from './storage.js'
-import { APP_VERSION } from './version.js?v=10.22.1295'
+import { APP_VERSION } from './version.js?v=10.22.1296'
 import { supabase } from './supabase.js'
 import QRCode from 'qrcode'
 import { getRegradeConfig } from './regrade-api.js'
@@ -600,23 +600,20 @@ export async function renderStudentOverview(student, navigationToken) {
     ${regradeCtaHtml ? `<div class="mb-4">${regradeCtaHtml}</div>` : ''}
 
     ${tfbShowEntry ? `
-    <div class="mb-4 relative overflow-hidden rounded-2xl p-4 text-white shadow-md"
-      style="background:linear-gradient(132deg,#4338ca,#5147d5 55%,#6259e5)">
-      <div class="absolute -right-10 -top-10 w-28 h-28 rounded-full border border-white/20 pointer-events-none"></div>
-      <div class="relative z-10 flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          ${tfbAccess?.is_test_student ? `<span class="inline-flex items-center gap-1 mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/20 border border-white/30">🧪 โหมดทดสอบ</span>` : ''}
-          <p class="font-bold text-sm leading-snug">เสียงของคุณช่วยพัฒนาการเรียน</p>
-          <p class="text-[11px] text-indigo-100 mt-0.5">${tfbAccess?.student_visible ? 'ประเมินการสอน หรือแจ้งเรื่องกับผู้รับผิดชอบได้อย่างเป็นส่วนตัว' : 'ติดตามสถานะเรื่องที่คุณเคยแจ้งไว้'}</p>
-        </div>
-        <span class="text-xl flex-shrink-0" aria-hidden="true">🛡️</span>
-      </div>
-      <button type="button" onclick="window._stuOpenTeacherFeedback()"
-        class="relative z-10 mt-3 pt-2.5 w-full flex items-center justify-between border-t border-white/30 text-xs font-bold text-white hover:text-indigo-50 transition">
-        <span>${tfbAccess?.student_visible ? 'ประเมินหรือร้องเรียนครูผู้สอน' : 'ติดตามเรื่องที่แจ้งไว้'}</span>
-        <span aria-hidden="true" class="text-base leading-none">›</span>
-      </button>
-    </div>` : ''}
+    <button type="button" onclick="window._stuOpenTeacherFeedback()"
+      class="mb-4 w-full text-left flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 active:scale-[0.99] transition hover:border-emerald-300">
+      <span class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#ECFDF5;color:#0D7A5F" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <span class="flex-1 min-w-0">
+        <span class="flex items-center gap-2">
+          <span class="font-bold text-sm text-slate-900 truncate">${tfbAccess?.student_visible ? 'ประเมินการสอนและแจ้งเรื่อง' : 'ติดตามเรื่องที่แจ้งไว้'}</span>
+          ${tfbAccess?.is_test_student ? `<span class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold" style="background:#ECFDF5;color:#065F46">ทดสอบ</span>` : ''}
+        </span>
+        <span class="block text-xs text-slate-500 mt-0.5 truncate">${tfbAccess?.student_visible ? 'ประเมินรายวิชาหรือแจ้งเรื่องอย่างเป็นส่วนตัว' : 'ดูความคืบหน้าของเรื่องร้องเรียน'}</span>
+      </span>
+      <svg class="w-5 h-5 text-slate-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+    </button>` : ''}
 
     <!-- ระบบอื่น ๆ — กริดไอคอนแอปเลื่อนแนวนอนได้ถ้ามีมากกว่าที่จอแสดงพอดี (sportsVisible/councilVisible/
          terangganuVisible/can_scan_prayer ล้วนเปิด-ปิดแยกอิสระ รวมกันอาจเกิน 4 ช่องได้)
@@ -2474,7 +2471,7 @@ export async function renderStudentSubjectDetail(student, classId, tab = 'todo',
   setContent(`
     <div class="flex items-center justify-between gap-2 mb-3">
       <button onclick="window._stuBackFromSubject()" class="text-xs text-gray-400 hover:text-emerald-600 flex items-center gap-1">← ${window._stuFromTimetable ? 'ตารางเรียน' : 'รายวิชาอื่น'}</button>
-      ${window._pp5TfbAccess?.student_visible ? `<button type="button" onclick="window._stuOpenTeacherFeedback(${Number(cls.id)})" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">🛡️ ประเมินหรือร้องเรียนวิชานี้</button>` : ''}
+      ${window._pp5TfbAccess?.student_visible ? `<button type="button" onclick="window._stuOpenTeacherFeedback(${Number(cls.id)})" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg><span>ประเมินหรือร้องเรียนวิชานี้</span></button>` : ''}
     </div>
     ${_subjectHeader()}
     ${currentTopic ? `

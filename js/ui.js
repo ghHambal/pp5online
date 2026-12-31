@@ -1,5 +1,5 @@
 import { mountTeacherHeaderTool } from './teacher-header-tools.js'
-import { APP_VERSION } from './version.js?v=10.22.1295'
+import { APP_VERSION } from './version.js?v=10.22.1296'
 
 if (typeof window !== 'undefined' && !('rootSettings' in window)) {
   Object.defineProperty(window, 'rootSettings', {
@@ -1015,6 +1015,10 @@ export function createStudentMultiSelect({ wrap, chipsWrap, students, value = []
 
 // ─── Version Changelogs List ────────────────────────────────────────────────
 const CHANGELOGS = {
+  '10.22.1296': [
+    'ออกแบบ UX/UI ระบบประเมินการสอนและเรื่องร้องเรียนใหม่แบบ mobile-first ให้ใช้งานง่ายและเหมือนแอปมือถือมากขึ้น (topbar/แถบความคืบหน้า sticky, ปุ่มคะแนน 1–5 กดง่าย, หัวข้อแยกบรรทัดอ่านชัด, 4-step stepper ติดตามสถานะ และไอคอน SVG ชุดเดียวกัน)',
+    'ปรับแดชบอร์ด “ศูนย์ประเมินและเรื่องร้องเรียน” ฝั่งแอดมินและผู้รับผิดชอบให้เข้าชุดกันทั้งสีหลัก ไอคอน SVG การ์ด KPI ตัวเลขแบบ tabular-nums และ bottom sheet บนมือถือ',
+  ],
   '10.22.1295': [
     'คะแนนความสะอาด ZeroWaste: เพิ่มระบบดึงและซิงก์คะแนนอัตโนมัติรายสัปดาห์ (ตั้งต้นทุกวันอาทิตย์ 21:00 น.) พร้อมเลือกวัน-เวลา ชุดคะแนน และดูสถานะการซิงก์ล่าสุดในแท็บความสะอาด',
   ],
